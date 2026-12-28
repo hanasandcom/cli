@@ -111,7 +111,7 @@ fn coordinate(
             });
         }
         drop(tx);
-        for (index, mut worker, answer, resume) in rx {
+        while let Some((index, mut worker, answer, resume)) = crate::interrupt::receive(&rx)? {
             replies[index] = format!("{} · Stopped", worker.name);
             match answer {
                 Err(error) => worker.log("Failed", &error.to_string()),

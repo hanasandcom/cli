@@ -94,6 +94,11 @@ fn payload(history: &[Message]) -> Result<serde_json::Value> {
 
 pub fn request(client: &Client, history: &[Message]) -> Result<Option<String>> {
     let body = payload(history)?;
+    let client = client.clone();
+    crate::interrupt::wait(move || request_body(client, body))
+}
+
+fn request_body(client: Client, body: serde_json::Value) -> Result<Option<String>> {
     with_retries(
         || {
             let restarting = || Ok(Some(Reply {
@@ -134,6 +139,7 @@ pub fn respond(
     mut execute: impl FnMut(&str) -> Option<Result<String>>,
 ) -> Result<()> {
     for _ in 0..20 {
+        ensure!(!crate::interrupt::cancelled(), "Cancelled");
         let mut size = 0;
         let mut start = 1;
         for i in (1..history.len()).rev() {
@@ -154,6 +160,7 @@ pub fn respond(
         };
         print!("          \r");
         let reply = reply?;
+        ensure!(!crate::interrupt::cancelled(), "Cancelled");
         let action = execute(&reply);
         if action.is_none() {
             println!("{}", printable(&reply))

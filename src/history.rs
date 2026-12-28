@@ -384,6 +384,10 @@ impl Library {
                 self.save(history)?;
             }
             "/delete" => {
+                ensure!(
+                    arg.is_empty(),
+                    "Use delete chat to remove the open conversation."
+                );
                 let current = self.active.as_ref().context("No saved chat is open")?;
                 let synced = current.entry.sync.created;
                 ensure!(

@@ -263,7 +263,24 @@ fn run(command: &str, timeout: Duration) -> Result<String> {
         let _ = send.send(result.map(|_| limit(&bytes)));
         let _ = io::copy(&mut reader, &mut io::sink());
     });
-    let status = match child.wait_timeout(timeout)? {
+    let watch = crate::interrupt::Watch::start();
+    let deadline = std::time::Instant::now() + timeout;
+    let finished = loop {
+        if watch.stopped() {
+            let _ = child.kill();
+            let _ = child.wait();
+            anyhow::bail!("Cancelled")
+        }
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() {
+            break None;
+        }
+        if let Some(status) = child.wait_timeout(remaining.min(Duration::from_millis(50)))? {
+            break Some(status);
+        }
+    };
+    drop(watch);
+    let status = match finished {
         Some(s) if s.success() => "Success".into(),
         Some(s) => s.to_string(),
         None => {

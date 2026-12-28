@@ -1,0 +1,258 @@
+use anyhow::{bail, ensure, Result};
+use crossterm::{
+    cursor::{MoveToColumn, MoveUp},
+    event::{
+        self, DisableBracketedPaste, EnableBracketedPaste, Event, KeyCode, KeyEvent, KeyEventKind,
+        KeyModifiers, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags,
+        PushKeyboardEnhancementFlags,
+    },
+    execute, queue,
+    terminal::{self, Clear, ClearType},
+};
+use std::io::{self, IsTerminal, Write};
+use unicode_width::UnicodeWidthChar;
+
+pub fn cancel_key(key: KeyEvent) -> bool {
+    key.kind != KeyEventKind::Release
+        && (key.code == KeyCode::Esc
+            || (matches!(key.code, KeyCode::Char('c' | 'C'))
+                && key
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::SUPER)))
+}
+
+// Avoid capability and cursor queries. Their replies can race with user input
+// and a plain PTY may never send a reply.
+struct Terminal {
+    restore_raw: bool,
+    enhanced: bool,
+}
+
+impl Terminal {
+    fn enter() -> io::Result<Self> {
+        let restore_raw = !terminal::is_raw_mode_enabled()?;
+        if restore_raw {
+            terminal::enable_raw_mode()?;
+        }
+        let mut guard = Self {
+            restore_raw,
+            enhanced: false,
+        };
+        if cfg!(unix) {
+            execute!(io::stdout(), EnableBracketedPaste)?;
+            if matches!(
+                std::env::var("TERM").as_deref(),
+                Ok("xterm-kitty" | "xterm-ghostty")
+            ) || matches!(
+                std::env::var("TERM_PROGRAM").as_deref(),
+                Ok("WezTerm" | "ghostty")
+            ) {
+                guard.enhanced = true;
+                execute!(
+                    io::stdout(),
+                    PushKeyboardEnhancementFlags(
+                        KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
+                    )
+                )?;
+            }
+        }
+        Ok(guard)
+    }
+}
+
+impl Drop for Terminal {
+    fn drop(&mut self) {
+        if self.enhanced {
+            let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
+        }
+        if cfg!(unix) {
+            let _ = execute!(io::stdout(), DisableBracketedPaste);
+        }
+        if self.restore_raw {
+            let _ = terminal::disable_raw_mode();
+        }
+    }
+}
+
+#[derive(Default)]
+struct Line {
+    text: Vec<char>,
+    cursor: usize,
+}
+
+impl Line {
+    fn insert(&mut self, text: &str) {
+        let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+        let clean = crate::printable(&normalized).replace('\t', "    ");
+        self.text.splice(self.cursor..self.cursor, clean.chars());
+        self.cursor += clean.chars().count();
+    }
+
+    fn edit(&mut self, key: KeyEvent) {
+        let control = key.modifiers.contains(KeyModifiers::CONTROL);
+        match key.code {
+            KeyCode::Left => self.cursor = self.cursor.saturating_sub(1),
+            KeyCode::Right => self.cursor = (self.cursor + 1).min(self.text.len()),
+            KeyCode::Home => self.cursor = 0,
+            KeyCode::End => self.cursor = self.text.len(),
+            KeyCode::Backspace if self.cursor > 0 => {
+                self.cursor -= 1;
+                self.text.remove(self.cursor);
+            }
+            KeyCode::Delete if self.cursor < self.text.len() => {
+                self.text.remove(self.cursor);
+            }
+            KeyCode::Char('a') if control => self.cursor = 0,
+            KeyCode::Char('e') if control => self.cursor = self.text.len(),
+            KeyCode::Char('u') if control => {
+                self.text.drain(..self.cursor);
+                self.cursor = 0;
+            }
+            KeyCode::Char(c)
+                if !c.is_control()
+                    && !key.modifiers.contains(KeyModifiers::SUPER)
+                    && (!control || key.modifiers.contains(KeyModifiers::ALT)) =>
+            {
+                self.text.insert(self.cursor, c);
+                self.cursor += 1;
+            }
+            _ => {}
+        }
+    }
+
+    fn layout(&self, prompt: &str, width: usize) -> (Vec<String>, usize, usize) {
+        let mut rows = vec![String::new()];
+        let mut column = 0;
+        let mut caret = (0, 0);
+        let index = prompt.chars().count() + self.cursor;
+        for (i, c) in prompt.chars().chain(self.text.iter().copied()).enumerate() {
+            let cells = c.width().unwrap_or(0);
+            if cells > 0 && column + cells > width {
+                rows.push(String::new());
+                column = 0;
+            }
+            if i == index {
+                caret = (rows.len() - 1, column.min(width - 1));
+            }
+            if c == '\n' {
+                rows.push(String::new());
+                column = 0;
+            } else {
+                rows.last_mut().unwrap().push(c);
+                column += cells;
+            }
+        }
+        if self.cursor == self.text.len() {
+            if column >= width {
+                rows.push(String::new());
+                column = 0;
+            }
+            caret = (rows.len() - 1, column);
+        }
+        (rows, caret.0, caret.1)
+    }
+
+    fn render(&self, prompt: &str, previous: usize) -> io::Result<usize> {
+        let (cols, lines) = terminal::size().unwrap_or((80, 24));
+        let height = if lines == 0 { 24 } else { lines as usize };
+        let (rows, row, column) = self.layout(prompt, if cols < 2 { 80 } else { cols as usize });
+        let start = (row + 1).saturating_sub(height);
+        let visible = &rows[start..rows.len().min(start + height)];
+        let mut out = io::stdout().lock();
+        if previous > 0 {
+            queue!(out, MoveUp(previous as u16))?;
+        }
+        queue!(out, MoveToColumn(0), Clear(ClearType::FromCursorDown))?;
+        write!(out, "{}", visible.join("\r\n"))?;
+        let below = visible.len() - 1 - (row - start);
+        if below > 0 {
+            queue!(out, MoveUp(below as u16))?;
+        }
+        execute!(out, MoveToColumn(column as u16))?;
+        Ok(row - start)
+    }
+}
+
+pub fn read_line(prompt: &str) -> Result<String> {
+    if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+        print!("{prompt}");
+        io::stdout().flush()?;
+        let mut input = String::new();
+        ensure!(io::stdin().read_line(&mut input)? > 0, "Input closed");
+        return Ok(input.trim().to_owned());
+    }
+    let _guard = Terminal::enter()?;
+    let prompt = if let Some((prefix, tail)) = prompt.rsplit_once('\n') {
+        write!(io::stdout(), "{}\r\n", prefix.replace('\n', "\r\n"))?;
+        tail
+    } else {
+        prompt
+    };
+    let mut line = Line::default();
+    let mut row = line.render(prompt, 0)?;
+    loop {
+        match event::read()? {
+            Event::Key(key) if key.kind == KeyEventKind::Release => {}
+            Event::Key(key) if cancel_key(key) => {
+                crate::interrupt::cancel();
+                line = Line::default();
+                break;
+            }
+            Event::Key(key) if key.code == KeyCode::Enter => break,
+            Event::Key(key)
+                if key.modifiers.contains(KeyModifiers::CONTROL)
+                    && matches!(key.code, KeyCode::Char('d' | 'D')) =>
+            {
+                if line.text.is_empty() {
+                    io::stdout().write_all(b"\r\n")?;
+                    bail!("Input closed");
+                }
+                line.edit(KeyEvent::from(KeyCode::Delete));
+            }
+            Event::Key(key) => line.edit(key),
+            Event::Paste(text) => line.insert(&text),
+            Event::Resize(..) => {}
+            _ => {}
+        }
+        // Batch ordinary key bursts on terminals without bracketed paste.
+        if !event::poll(std::time::Duration::ZERO)? {
+            row = line.render(prompt, row)?;
+        }
+    }
+    line.cursor = line.text.len();
+    line.render(prompt, row)?;
+    io::stdout().write_all(b"\r\n")?;
+    Ok(line.text.iter().collect::<String>().trim().to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cancellation_shortcuts() {
+        assert!(cancel_key(KeyCode::Esc.into()));
+        for modifier in [KeyModifiers::SUPER, KeyModifiers::CONTROL] {
+            let mut key = KeyEvent::new(KeyCode::Char('c'), modifier);
+            assert!(cancel_key(key));
+            key.kind = KeyEventKind::Release;
+            assert!(!cancel_key(key));
+        }
+        assert!(!cancel_key(KeyCode::Char('c').into()));
+    }
+
+    #[test]
+    fn edits_wrapped_and_pasted_input() {
+        let mut line = Line::default();
+        line.insert("a猫z");
+        assert_eq!(
+            line.layout("› ", 5),
+            (vec!["› a猫".into(), "z".into()], 1, 1)
+        );
+        line.edit(KeyCode::Left.into());
+        line.edit(KeyCode::Backspace.into());
+        line.insert("ø\nx");
+        assert_eq!(line.text.iter().collect::<String>(), "aø\nxz");
+        assert_eq!(line.layout("› ", 5).2, 1);
+    }
+}

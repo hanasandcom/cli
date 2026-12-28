@@ -34,6 +34,10 @@ The CLI stores a bearer session in the user configuration directory under `hanas
 
 ## Chats and subagents
 
+At the prompt, every command also works without the slash. Try `chats`, `show me my chats` or `vis meg chattene mine`, then `resume 2` and `history`. Type `help` for the command list.
+
+Press Esc or Ctrl+C to open the main menu, or type `menu`. Cmd+C works if the terminal forwards the shortcut. Many macOS terminals reserve it for Copy. Interrupting a request cannot undo changes already made.
+
 Run `chat chats` to choose a saved chat or `chat -c` to resume the latest. In a session, use `/chats` to list conversations, `/chats text` to filter by title, `/resume 2` to switch, and `/prev` or `/next` to cycle. Use `/history` to read the transcript, `/rename TITLE` to set a title and `/new` to start fresh. Resuming keeps your current working directory. Logout retains history. Use `/delete` to remove an owned chat across devices after confirming.
 
 Sign in with the same account on the CLI, [Hanasand AI](https://hanasand.com/ai) and Desktop. Opening `/chats` refreshes the account list, including archived and shared chats. The CLI loads messages on resume and checks for remote replies before each new prompt. Use `/sync` to retry saved writes and refresh manually. Reload the website or open Desktop history to pick up changes. A conversation carries messages across devices. Files and the working directory remain on the machine where an action runs.
@@ -68,4 +72,4 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.4 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.5 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.

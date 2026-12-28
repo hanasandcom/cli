@@ -2,8 +2,11 @@ mod actions;
 mod agents;
 mod auth;
 mod chat;
+mod commands;
 mod desktop;
 mod history;
+mod input;
+mod interrupt;
 mod sync;
 mod update;
 
@@ -11,15 +14,37 @@ use anyhow::{ensure, Result};
 use chat::Message;
 use std::{
     env,
-    io::{self, IsTerminal, Write},
+    io::{self, IsTerminal},
 };
 
-fn read_line(prompt: &str) -> Result<String> {
-    print!("{prompt}");
-    io::stdout().flush()?;
-    let mut s = String::new();
-    ensure!(io::stdin().read_line(&mut s)? > 0, "Input closed");
-    Ok(s.trim().to_owned())
+use input::read_line;
+
+fn menu() -> Result<String> {
+    loop {
+        println!("\nHanasand AI  ·  Main menu\n\n  1  Return to chat     2  New chat\n  3  Switch chats       4  View history\n  5  Subagents          6  Settings and help\n  7  Log out            8  Quit\n");
+        let answer = read_line("Choose a number or type a command › ")?;
+        if interrupt::take() {
+            continue;
+        }
+        let choice = match answer.as_str() {
+            "" | "1" => return Ok(String::new()),
+            "2" => "/new",
+            "3" => "/resume",
+            "4" => "/history",
+            "5" => "/agents",
+            "6" => "/help",
+            "7" => "/logout",
+            "8" => "/exit",
+            other => {
+                let routed = commands::route(other);
+                if routed == "/menu" {
+                    continue;
+                }
+                return Ok(routed);
+            }
+        };
+        return Ok(choice.into());
+    }
 }
 
 fn yes(question: &str) -> bool {
@@ -62,22 +87,23 @@ fn show_approvals() {
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 fn run() -> Result<()> {
-    let args = env::args().skip(1).collect::<Vec<_>>().join(" ");
+    let raw = env::args().skip(1).collect::<Vec<_>>().join(" ");
+    let args = commands::route(&raw);
     let mut initial = None;
     match args.as_str() {
-        "--version" | "-v" => {
+        "/version" | "--version" | "-v" => {
             println!("{VERSION}");
             return Ok(());
         }
-        "--help" | "-h" | "help" => {
+        "/help" | "--help" | "-h" | "help" => {
             println!("hanasand [prompt]    Start a chat in the current directory\nhanasand login       Sign in and start chatting\nhanasand logout      Remove saved login\nhanasand desktop     Install Hanasand Desktop\nhanasand update      Check for CLI updates now\nchat                 Start Hanasand AI\nhanasand chats       Pick an account chat\nhanasand resume N    Resume chat N\nhanasand --continue  Continue the most recent chat\nhanasand agent TASK  Start a local subagent");
             return Ok(());
         }
-        "update" => return update::manual(),
-        "desktop" => return desktop::install(),
-        "logout" => return auth::logout(),
+        "/update" | "update" => return update::manual(),
+        "/desktop" | "desktop" => return desktop::install(),
+        "/logout" | "logout" => return auth::logout(),
         "setup" | "login" | "" => {}
-        "chats" | "history" | "resume" | "--resume" => initial = Some("/resume".into()),
+        "/chats" | "/history" | "/resume" | "--resume" => initial = Some("/resume".into()),
         "--continue" | "-c" => initial = Some("/continue".into()),
         _ if args.starts_with("resume ")
             || args.starts_with("agent ")
@@ -100,7 +126,8 @@ fn run() -> Result<()> {
     if (first || args == "setup") && yes("Install Hanasand Desktop too?") {
         offer_desktop()
     }
-    println!("Account history • /chats to browse • /agents for workers • /help for commands.");
+    ctrlc::set_handler(interrupt::cancel)?;
+    println!("Esc or Ctrl+C for menu  •  Type chats, agents or help. Slashes are optional.");
     actions::set_approvals(env::var("HANASAND_APPROVALS").as_deref() == Ok("on"));
     show_approvals();
     let mut history = vec![Message::new(
@@ -114,10 +141,25 @@ fn run() -> Result<()> {
         ),
     )];
     loop {
-        let prompt = match initial.take() {
-            Some(s) => s,
-            None => read_line("\n› ")?,
+        let mut prompt = if interrupt::take() {
+            menu()?
+        } else {
+            match initial.take() {
+                Some(s) => s,
+                None => read_line("› ")?,
+            }
         };
+        if interrupt::take() {
+            prompt = menu()?
+        }
+        let mut prompt = commands::route(&prompt);
+        if prompt == "/menu" {
+            prompt = menu()?;
+        }
+        if prompt.is_empty() {
+            continue;
+        }
+
         match library.command(&prompt, &mut history) {
             Ok(true) => continue,
             Err(e) => {
@@ -128,6 +170,16 @@ fn run() -> Result<()> {
         }
         match prompt.as_str() {
             "" => continue,
+            "/version" => {
+                println!("{VERSION}");
+                continue;
+            }
+            "/update" => {
+                if let Err(e) = update::manual() {
+                    eprintln!("{}", printable(&e.to_string()))
+                }
+                continue;
+            }
             "/exit" | "/quit" => return Ok(()),
             "/approvals" | "/approvals on" | "/approvals off" => {
                 if prompt != "/approvals" {
@@ -153,6 +205,9 @@ fn run() -> Result<()> {
         }
         if let Err(e) = library.refresh(&mut history, true) {
             eprintln!("{}", printable(&e.to_string()));
+            continue;
+        }
+        if interrupt::cancelled() {
             continue;
         }
         let (cmd, tasks) = prompt.split_once(' ').unwrap_or((&prompt, ""));
@@ -234,7 +289,11 @@ fn main() {
     }
 }
 
-const HELP: &str = r#"/chats [text]     List account chats or filter by title
+const HELP: &str = r#"Type commands with or without a slash. Esc or Ctrl+C returns to the menu.
+/menu             Open the main menu
+/version          Show installed version
+/update           Check for updates
+/chats [text]     List account chats or filter by title
 /sync             Refresh shared history and retry local uploads
 /approvals on|off Ask before each local action or run directly
 /resume [number]  Pick a chat or open its number
