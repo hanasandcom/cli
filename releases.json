@@ -1,4 +1,5 @@
 [
+  ["0.1.66", "Expand worker conversations and send follow-up tasks."],
   ["0.1.65", "Complete model and agent names with Tab."],
   ["0.1.64", "Simplify the terminal header and add a responsive status bar."],
   ["0.1.63", "Reconnect interrupted text streams and recover unfinished turns."],

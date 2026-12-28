@@ -191,6 +191,15 @@ pub fn worker() -> Result<bool> {
             dashboard::gate(&workdir)?;
 recovery::disarm(&workdir,&epoch)?;
 let (message,_)=crate::live::finish(answer);
+ let inbox=workdir.join("inbox");
+ if inbox.try_exists()?{
+ let text=fs::read_to_string(&inbox)?;
+ fs::remove_file(inbox)?;
+ log.push_str(&format!("› {text}\n"));
+ write(&workdir,"log",&log)?;
+ history.push(Message::new("user",text));
+ continue;
+ }
             log.push_str(&message.content);log.push('\n');
             write(&workdir,"log",&log)?;
             write(&workdir,"progress",&format!("Turn {turn} · action"))?;
@@ -321,6 +330,35 @@ pub fn in_dir(prompt: &str, account: &str, working: &Path) -> Result<bool> {
                     printable(&status(&dir)),
                     printable(&title).replace('\n', " ")
                 );
+            }
+        }
+        "tell"
+            if arg.split_whitespace().next().is_some_and(validated) || prompt.starts_with('/') =>
+        {
+            let (id, body) = arg.split_once(' ').context("tell ID MESSAGE")?;
+            ensure!(
+                validated(id) && !body.trim().is_empty() && body.len() <= 16000,
+                "tell ID MESSAGE"
+            );
+            let base = root_in(account, working)?;
+            let dir = base.join(id);
+            ensure!(dir.is_dir(), "Unknown worker");
+            if state(&dir) == ACTIVE {
+                let mut tmp = NamedTempFile::new_in(&dir)?;
+                tmp.write_all(body.as_bytes())?;
+                tmp.persist_noclobber(dir.join("inbox"))
+                    .context("Message already pending")?;
+                println!("Queued");
+            } else {
+                let log = format!("{}\\n{}", read(&dir, "task"), read(&dir, "log"));
+                let start = log.floor_char_boundary(log.len().saturating_sub(12000));
+                let path = dir.join("destination");
+                let dest = if path.try_exists()? {
+                    fs::read_to_string(path)?
+                } else {
+                    String::new()
+                };
+                launch(&base, body, &log[start..], working, &dest)?;
             }
         }
         "task" | "cancel" if validated(arg) => {

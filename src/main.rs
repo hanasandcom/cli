@@ -872,6 +872,7 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /timeline         on · off · rewind N
 /activity [N]     Tools and results
 /parallel A | B   Isolated Git workers
+/tell ID MESSAGE  Follow up with one worker
 /workers          Live dashboard · append TASK | TASK to start
 /pause ID         Pause between actions
 /unpause ID       Resume worker

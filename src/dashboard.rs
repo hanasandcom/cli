@@ -90,6 +90,8 @@ pub(super) fn run(base: &Path, working: &Path, input: &str) -> Result<()> {
     let mut index = 0usize;
     let mut selected = None;
     let mut note = String::new();
+    let mut detail = false;
+    let mut offset = 0usize;
     loop {
         let dirs = entries(base)?;
         if dirs.is_empty() {
@@ -109,7 +111,7 @@ pub(super) fn run(base: &Path, working: &Path, input: &str) -> Result<()> {
         };
         let mut lines = vec![crate::display::paint(
             "1;36",
-            &clip("Workers   ↑↓ select   P pause/resume   C cancel   Esc back"),
+            &clip("Workers  ↑↓ select  Enter chat  P pause  C cancel  Esc back"),
         )];
         for (i, dir) in dirs.iter().enumerate().skip(start).take(rows) {
             let line = clip(&format!(
@@ -126,11 +128,26 @@ pub(super) fn run(base: &Path, working: &Path, input: &str) -> Result<()> {
             })
         }
         lines.push(clip(&format!("Log  {} {}", read(d, "error"), note)));
-        let log = tail(d).unwrap_or_default();
+        let log = if detail {
+            lines.clear();
+            lines.push(crate::display::paint(
+                "1;36",
+                &clip(&format!(
+                    "{}  ·  {}  ·  Esc back",
+                    d.file_name().unwrap().to_string_lossy(),
+                    status(d)
+                )),
+            ));
+            format!("› {}\\n{}", read(d, "task"), read(d, "log"))
+        } else {
+            tail(d).unwrap_or_default()
+        };
         let n = (h as usize).saturating_sub(lines.len() + 1);
+        offset = offset.min(log.lines().count().saturating_sub(n));
         lines.extend(
             log.lines()
                 .rev()
+                .skip(offset)
                 .take(n)
                 .map(clip)
                 .collect::<Vec<_>>()
@@ -148,10 +165,21 @@ pub(super) fn run(base: &Path, working: &Path, input: &str) -> Result<()> {
                 continue;
             }
             if crate::input::cancel_key(k) {
+                if detail {
+                    detail = false;
+                    offset = 0;
+                    continue;
+                }
                 break;
             }
             note.clear();
             match k.code {
+                KeyCode::Enter => {
+                    detail = !detail;
+                    offset = 0;
+                }
+                KeyCode::Up if detail => offset += 1,
+                KeyCode::Down if detail => offset = offset.saturating_sub(1),
                 KeyCode::Up => {
                     index = index.saturating_sub(1);
                     selected = None
