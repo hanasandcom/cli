@@ -8,7 +8,50 @@ struct Activity {
     events: Vec<String>,
 }
 thread_local! {static TURN:RefCell<Activity>=RefCell::default();}
+thread_local! {static START:RefCell<std::time::Instant>=RefCell::new(std::time::Instant::now());}
+fn pair(left: &str, right: &str, w: usize) -> String {
+    use unicode_width::UnicodeWidthStr;
+    let right = crate::nav::clip(right, w.saturating_sub(12).max(1));
+    let left = crate::nav::clip(left, w.saturating_sub(right.width() + 2).max(1));
+    if w < 16 {
+        return crate::nav::clip(&left, w.max(1));
+    }
+    let pad = w.saturating_sub(left.width() + right.width());
+    format!(
+        "{}{}{}",
+        paint("1;36", &left),
+        " ".repeat(pad),
+        paint("90", &right)
+    )
+}
+pub fn header(root: &std::path::Path, identity: &str) {
+    let w = width().saturating_sub(1).clamp(12, 108);
+    let branch = std::fs::read_to_string(root.join(".git/HEAD"))
+        .ok()
+        .map(|s| {
+            s.trim()
+                .strip_prefix("ref: refs/heads/")
+                .map(str::to_string)
+                .unwrap_or_else(|| s.chars().take(8).collect())
+        })
+        .unwrap_or_default();
+    let dir = dirs::home_dir()
+        .and_then(|h| root.strip_prefix(h).ok())
+        .map(|p| std::path::Path::new("~").join(p))
+        .unwrap_or_else(|| root.to_owned());
+    println!(
+        "{}",
+        pair(&format!("Hanasand  {}", crate::VERSION), identity, w)
+    );
+    println!("{}", pair(&dir.to_string_lossy(), &branch, w))
+}
+#[test]
+fn compact_header() {
+    assert!(pair("repo", "main", 60).contains("main"));
+    assert!(pair("Hanasand", "@account", 24).contains("@account"))
+}
 pub fn begin() {
+    START.with_borrow_mut(|s| *s = std::time::Instant::now());
     TURN.with_borrow_mut(|v| *v = Activity::default())
 }
 pub fn event(note: &str) {
@@ -65,6 +108,26 @@ pub fn status(history: &[Message]) -> String {
         .filter(|m| m.role == "user")
         .count();
     let mut label = usage(history);
+    if count > 0 {
+        let elapsed = START.with_borrow(|s| s.elapsed().as_secs());
+        let files = history
+            .iter()
+            .rev()
+            .take_while(|m| m.role != "user" || m.content.starts_with("Local result"))
+            .filter(|m| m.role == "assistant")
+            .filter_map(|m| serde_json::from_str::<serde_json::Value>(&m.content).ok())
+            .filter(|v| matches!(v["action"].as_str(), Some("create" | "edit" | "delete")))
+            .filter_map(|v| v["path"].as_str().map(str::to_owned))
+            .collect::<std::collections::BTreeSet<_>>();
+        label = format!("{elapsed}s");
+        if !files.is_empty() {
+            label.push_str(&format!(
+                "  ·  {} file{}",
+                files.len(),
+                if files.len() == 1 { "" } else { "s" }
+            ))
+        }
+    }
     if count > 0 {
         label.push_str(&format!(
             "  ·  {count} tool{}",

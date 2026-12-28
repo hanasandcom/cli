@@ -267,18 +267,7 @@ fn run() -> Result<()> {
     } else {
         label.clone()
     };
-    let folder = cwd.file_name().unwrap_or_default().to_string_lossy();
-    println!(
-        "{}  {}",
-        display::paint("1;36", "Hanasand"),
-        display::paint(
-            "90",
-            &nav::clip(
-                &printable(&format!("{identity}  ·  {folder}")),
-                ui::width().saturating_sub(10)
-            )
-        )
-    );
+    ui::header(&cwd, &identity);
     project::open(&cwd, &account)?;
     let mut history = vec![Message::new(
         "system",
@@ -685,6 +674,17 @@ fn run() -> Result<()> {
                 println!("{}", ui::usage(&history));
                 continue;
             }
+            s if s
+                .trim_start_matches('/')
+                .strip_prefix("output ")
+                .is_some_and(|n| n.parse::<usize>().is_ok()) =>
+            {
+                let n = s.split_whitespace().last().unwrap().parse::<usize>()?;
+                if let Err(e) = display::entry(n) {
+                    eprintln!("{e}")
+                }
+                continue;
+            }
             "output" | "/output" => {
                 display::output()?;
                 continue;
@@ -918,7 +918,7 @@ Tab completes commands, paths, models and agent names. Up/Down recall prompts. A
 /ship NAME        Deploy configured profile with rollback
 /deployments      Recent deployments
 /terminal NAME    Remote console
-/output           Browse recent tool output. Esc collapses it.
+/output [N]       Browse output · 1 newest · Esc back
 /more  /all       Next inventory page or full list
 /workspace status PATH Compare local and SSH files
 /workspace sync PATH   Sync safe changes both ways

@@ -243,6 +243,9 @@ pub fn diff(old: Option<&str>, new: Option<&str>) {
             }
         }
         if !rows.is_empty() {
+            if rows.len() > 4 {
+                println!("{}", paint("90", &format!("  +{} −{}", y.len(), x.len())))
+            }
             compact(rows.join("\n"))
         }
         return;
@@ -259,8 +262,14 @@ pub fn diff(old: Option<&str>, new: Option<&str>) {
     }
 }
 fn compact(text: String) {
+    let width = crate::ui::width().saturating_sub(1).max(1);
     for row in text.lines().take(4) {
-        println!("{row}")
+        let plain = strip_ansi(row);
+        if unicode_width::UnicodeWidthStr::width(plain.as_str()) > width {
+            println!("{}", crate::nav::clip(&plain, width))
+        } else {
+            println!("{row}")
+        }
     }
     if text.lines().count() > 4 {
         println!(
@@ -289,6 +298,12 @@ pub fn completed(text: &str) {
 }
 pub fn result(text: &str) {
     compact(printable(text))
+}
+pub fn entry(n: usize) -> anyhow::Result<()> {
+    let row = LOG
+        .with_borrow(|items| items.iter().rev().nth(n.wrapping_sub(1)).cloned())
+        .ok_or_else(|| anyhow::anyhow!("No output {n}"))?;
+    panel(&row)
 }
 pub fn output() -> anyhow::Result<()> {
     let text = LOG.with_borrow(|log| log.iter().cloned().collect::<Vec<_>>().join("\n────────\n"));
