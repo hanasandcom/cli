@@ -67,14 +67,16 @@ def run(engine, port):
             response = wait_for(b'\x1b[3G')
             assert b'passed' in response, response[-350:]
             os.write(fd, b'/exit\r')
-            for _ in range(100):
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
                 done, status = os.waitpid(pid, os.WNOHANG)
                 if done:
                     assert status == 0, status
                     break
                 if select.select([fd], [], [], 0.05)[0]:
                     try:
-                        os.read(fd, 65536)
+                        if not os.read(fd, 65536):
+                            time.sleep(0.05)
                     except OSError:
                         time.sleep(0.05)
             else:
