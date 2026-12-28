@@ -65,7 +65,9 @@ done
 mkdir -p "$output/cli-releases/$version"
 cp "$stage/assets/"* "$output/cli-releases/$version/"
 cp "$stage/install.sh" "$stage/install.ps1" "$output/"
-printf '}}\n' >> "$stage/latest.json"
+printf '},"history":' >> "$stage/latest.json"
+cat releases.json >> "$stage/latest.json"
+printf '}\n' >> "$stage/latest.json"
 manifest=$(mktemp "$output/cli-releases/.latest.XXXXXXXX")
 cp "$stage/latest.json" "$manifest"
 chmod 644 "$manifest"

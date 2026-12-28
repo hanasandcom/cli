@@ -112,7 +112,7 @@ fn run() -> Result<()> {
             return Ok(());
         }
         "/help" | "--help" | "-h" | "help" => {
-            println!("hanasand [prompt]    Start a chat in the current directory\nhanasand guest       Try one temporary chat without signing in\nhanasand login       Sign in and start chatting\nhanasand logout      Remove saved login\nhanasand desktop     Install Hanasand Desktop\nhanasand versions    Compare installed and latest versions\nhanasand update      Check for CLI updates now\nchat                 Start Hanasand AI\nhanasand chats       Pick an account chat\nhanasand resume N    Resume chat N\nhanasand --continue  Continue the most recent chat\nhanasand agent TASK  Start a local subagent");
+            println!("hanasand [prompt]    Start a chat in the current directory\nhanasand guest       Try one temporary chat without signing in\nhanasand login       Sign in and start chatting\nhanasand logout      Remove saved login\nhanasand desktop     Install Hanasand Desktop\nhanasand versions    Show CLI versions and release notes\nhanasand update      Check for CLI updates now\nchat                 Start Hanasand AI\nhanasand chats       Pick an account chat\nhanasand resume N    Resume chat N\nhanasand --continue  Continue the most recent chat\nhanasand agent TASK  Start a local subagent");
             return Ok(());
         }
         "/update" | "update" => return update::manual(),
@@ -353,7 +353,7 @@ const HELP: &str = r#"Type commands with or without a slash. Esc or Ctrl+C retur
 /3d SUBJECT       Ask the model for an interactive 3D scene
 /preview          Reopen the latest visualization or inventory
 /version          Show installed version
-/versions         Compare installed and latest versions
+/versions         Show CLI versions and release notes
 /update           Check for updates
 /chats [text]     List account chats or filter by title
 /sync             Refresh shared history and retry local uploads

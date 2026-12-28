@@ -17,6 +17,8 @@ const INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 
 #[derive(Deserialize)]
 struct Manifest {
+    #[serde(default)]
+    history: Option<serde_json::Value>,
     version: String,
     assets: HashMap<String, Asset>,
 }
@@ -60,7 +62,24 @@ fn latest(client: &Client) -> Result<Manifest> {
     Ok(manifest)
 }
 
+type History = Vec<(String, String)>;
+
+fn valid_history(rows: &History, latest: &str) -> bool {
+    rows.first().is_some_and(|r| r.0 == latest)
+        && rows.iter().all(|(v, text)| {
+            version(v).is_ok() && !text.trim().is_empty() && !text.chars().any(char::is_control)
+        })
+        && rows
+            .windows(2)
+            .all(|pair| version(&pair[0].0).ok() > version(&pair[1].0).ok())
+}
+
+fn bundled() -> History {
+    serde_json::from_str(include_str!("../releases.json")).expect("invalid bundled releases")
+}
+
 pub fn versions() {
+    let mut history = bundled();
     println!("Hanasand CLI  {}", crate::VERSION);
     match release_client().and_then(|client| latest(&client)) {
         Ok(m) => {
@@ -72,9 +91,21 @@ pub fn versions() {
                 std::cmp::Ordering::Equal => "Up to date",
                 std::cmp::Ordering::Less => "Local build is newer",
             };
+            if let Some(rows) = m
+                .history
+                .and_then(|v| serde_json::from_value::<History>(v).ok())
+            {
+                if valid_history(&rows, &m.version) && rows.ends_with(&history) {
+                    history = rows;
+                }
+            }
             println!("Latest release  {}  ·  {status}", m.version);
         }
         Err(_) => println!("Latest release unavailable. Try again later."),
+    }
+    println!("\nRelease history");
+    for (v, notes) in history {
+        println!("  {v:<8}  {notes}");
     }
 }
 
@@ -228,6 +259,16 @@ pub fn background() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn release_history_is_current_and_ordered() {
+        let mut rows = bundled();
+        assert!(valid_history(&rows, crate::VERSION));
+        assert_eq!(rows.last().unwrap().0, "0.1.0");
+        rows[1].1.push('\x1b');
+        assert!(!valid_history(&rows, crate::VERSION));
+        rows[1] = rows[0].clone();
+        assert!(!valid_history(&rows, crate::VERSION));
+    }
     use super::*;
     #[test]
     fn releases_are_numeric() {

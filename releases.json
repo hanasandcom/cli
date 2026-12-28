@@ -1,0 +1,14 @@
+[
+  ["0.1.11", "See every CLI release and what changed with versions, even offline."],
+  ["0.1.10", "Quieter startup, no repeat Desktop offer on reinstall, and a versions command to check for updates."],
+  ["0.1.9", "Fixed keyboard input after piped macOS installs. Local actions and subagents run without confirmation."],
+  ["0.1.8", "Watch 3D models take shape live. Rotation and zoom persist as the model changes."],
+  ["0.1.7", "Rotate and zoom generated 3D scenes. See your username, clear the screen without losing chat, and exit the menu with Esc."],
+  ["0.1.6", "Stream replies, preview 3D models and tool results, and try one temporary guest chat at 15 tokens per second."],
+  ["0.1.5", "Open the menu with Esc or Ctrl+C and type commands in English or Norwegian without a slash."],
+  ["0.1.4", "Sync chats with the web and Desktop. Local actions now run directly by default."],
+  ["0.1.3", "Save and resume local chats and run multiple local subagents in parallel."],
+  ["0.1.2", "Start with chat, update in the background, and retry temporary model failures."],
+  ["0.1.1", "Rewrote the CLI in Rust and added standalone Linux binaries for minimal NixOS systems."],
+  ["0.1.0", "First release with interactive login, AI chat, local file and shell tools, and optional Desktop installation."]
+]
