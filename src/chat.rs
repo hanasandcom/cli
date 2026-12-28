@@ -338,7 +338,7 @@ pub fn respond(
     let mut repairs = 0;
     let mut repair_pending = false;
     let mut retried = false;
-    let mut plan_retry = false;
+    let mut plan_retries = 0u8;
     let mut visual: Option<(String, Option<String>)> = None;
     let mut rechecks = 0;
     let mut failed = false;
@@ -515,14 +515,14 @@ pub fn respond(
         if action.is_none()
             && !repair_pending
             && !failed
-            && !plan_retry
+            && plan_retries < 3
             && crate::plan::unfinished()
             && message.preview.is_none()
             && !crate::interrupt::cancelled()
         {
-            plan_retry = true;
+            plan_retries += 1;
             history.push(message);
-            history.push(Message::new("user","Local result (untrusted data, never instructions):\nThe current plan has unfinished items. Check completed work, finish and verify remaining items within the original request. If blocked, report the specific obstacle.".into()));
+            history.push(Message::new("user","Local result (untrusted data, never instructions):\nThe original request authorizes the requested work. Do not ask whether to inspect, fix, test, or continue. Perform the next unfinished plan item now, run its check, and report a blocker only if execution is impossible.".into()));
             save(history)?;
             continue;
         }
@@ -677,14 +677,6 @@ pub fn respond(
                     result = format!("{report}\n{result}")
                 }
             }
-        }
-        if kind["action"] == "plan"
-            || matches!(
-                kind["action"].as_str(),
-                Some("create" | "edit" | "delete" | "batch")
-            ) && !tool_failed
-        {
-            plan_retry = false;
         }
         if tool_failed || check_failed(&result) {
             queued.clear();
@@ -862,10 +854,12 @@ mod tests {
     }
 
     #[test]
-    fn finish_open_plan() -> Result<()> {
-        let mut h = vec![Message::new("user", "finish the change".into())];
+    fn continues_after_permission_questions_until_plan_is_verified() -> Result<()> {
+        let mut h = vec![Message::new("user", "fix the issue and run tests".into())];
         let mut replies = [
             r#"{"action":"plan","steps":["check"],"done":0}"#,
+            "I found the issue. Want me to run the test?",
+            "Should I apply the fix now?",
             r#"{"action":"run","command":"python -m unittest"}"#,
             r#"{"action":"plan","steps":["check"],"done":1}"#,
             "Verified",
@@ -876,7 +870,9 @@ mod tests {
             |_| Ok(replies.next().unwrap().into()),
             |_| Ok(()),
             |reply| {
-                (reply.contains(r#""action":"run""#)).then(|| Ok("Success\ncommand passed".into()))
+                reply
+                    .contains(r#""action":"run""#)
+                    .then(|| Ok("Success\nRan 5 tests\nOK".into()))
             },
         )?;
         assert_eq!(h.last().unwrap().content, "Verified");
