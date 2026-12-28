@@ -19,6 +19,9 @@ for version, files in versions.items():
     if subprocess.check_output([exe, "--version"], text=True, timeout=15).strip() != version:
         raise SystemExit("Version mismatch")
     subprocess.run([exe, "--help"], check=True, stdout=subprocess.DEVNULL, timeout=15)
-    if os_name != "windows":
+    if os_name == "windows":
+        from windows_fixture import exercise
+        exercise(exe)
+    else:
         subprocess.run([sys.executable, "scripts/offline-smoke.py", exe], check=True, timeout=90)
     print(version, name, "passed", flush=True)

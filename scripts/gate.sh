@@ -5,7 +5,7 @@ shift
 test "$#" -gt 0
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-git archive HEAD .github/workflows/candidates.yml scripts/candidate.py scripts/offline-smoke.py | tar -xf - -C "$tmp"
+git archive HEAD .github/workflows/candidates.yml scripts/candidate.py scripts/offline-smoke.py scripts/windows_fixture.py | tar -xf - -C "$tmp"
 python3 - "$out" "$tmp" "$@" <<'END'
 from pathlib import Path
 import shutil, hashlib, json, sys, re
@@ -24,6 +24,23 @@ END
 repo=hanasandcom/cli
 branch=candidate-$(date +%s)-$$
 cd "$tmp"
+# The Apple silicon release host tests both architectures before upload.
+# Other hosts use the two hosted Mac jobs in the candidate workflow.
+if [ "$(uname -s)-$(uname -m)" = Darwin-arm64 ]; then
+    for v in "$@"; do
+        for cpu in arm64 amd64; do
+            exe="$tmp/candidates/$v/hanasand-darwin-$cpu"
+            test "$("$exe" --version)" = "$v"
+            python3 scripts/offline-smoke.py "$exe"
+            echo "macOS $v $cpu passed"
+        done
+    done
+    python3 - <<'END'
+from pathlib import Path
+f=Path('.github/workflows/candidates.yml')
+f.write_text(f.read_text().replace("macos-15, macos-15-intel, ", ""))
+END
+fi
 git init -q -b "$branch"
 git add .
 git config user.name 'Hanasand release checks'

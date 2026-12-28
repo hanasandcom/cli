@@ -350,7 +350,7 @@ Use `memory set architecture TEXT`, `memory set conventions TEXT` or `memory set
 
 With `autotest on`, failed builds and tests supply focused diagnostics to the model. It gets one additional repair prompt if it stops early. Automatic checks run at most five times per turn.
 
-`timeline on` in a trusted Git root enables snapshots before foreground prompts. `timeline` lists snapshots for this checkout. `rewind N` saves the current state then restores files without changing the branch, real index or chat. `timeline off` stops capture. Snapshots persist locally under refs/hanasand, including nonignored untracked files. Ignored files, empty directories, submodule contents and remote workspaces are outside the timeline.
+At a local Git root, task snapshots default to on. Use `timeline on` to re-enable them. `timeline` lists snapshots for this checkout. `rewind N` saves the current state then restores files without changing the branch, real index or chat. `timeline off` stops capture. Snapshots persist locally under refs/hanasand, including nonignored untracked files. Ignored files, empty directories, submodule contents and remote workspaces are outside the timeline.
 
 Drag up to six files into a prompt in terminals with bracketed paste. Ctrl+V includes a clipboard screenshot alongside files. Review the attachment list and press Enter.
 
@@ -414,7 +414,7 @@ Windows release checks run on x64 and ARM64 with the published installer and a l
 
 Windows builds link the unwind runtime statically. Packaging checks the resulting DLL imports.
 
-Before promotion run `sh scripts/gate.sh PUBLIC_DIR VERSION ...` in a clean checkout. It stages the checksummed binaries on a candidate branch and waits for all six native jobs. Promote only the unchanged files after a successful gate.
+Before promotion run `sh scripts/gate.sh PUBLIC_DIR VERSION ...` in a clean checkout. It stages the checksummed binaries on a candidate branch and waits for all checks. On Apple silicon it runs the macOS binaries locally (Intel via Rosetta) before the four hosted Windows and Linux jobs. Other release hosts use six hosted jobs. Promote only the unchanged files after a successful gate.
 
 A model outage triggers one alternate model request before output starts. Your selected model stays unchanged for later turns. Offline sessions stay local.
 
