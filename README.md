@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.41 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.42 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -268,3 +268,7 @@ In a signed-in chat, use `handoff [next step]` to post a visible progress note t
 Enter `fullscreen` to browse this conversation and write a message. The sidebar shows turns, the right pane shows the selected message and the bottom holds your draft. Under 68 columns the sidebar collapses. Minimum size is 38 × 9.
 
 Click a turn or use ↑ and ↓. Scroll the message with the wheel or Page Up and Page Down. Tab switches focus. Enter returns to the draft or submits it. Esc closes the view and discards the draft. Messages stream in the normal terminal. The split view reopens after the chat grows. Standalone commands leave their output in the terminal. Use `fullscreen` to reopen.
+
+## Model and usage
+
+`models` lists clients advertised by the live connection. Select with `/models NAME`, or `models auto` for automatic routing. Selection applies to live requests in this process and is subject to server availability. `usage` groups completed live requests by model. `~` marks estimates based on text length or custom rates. Images and tool overhead are excluded from estimates. `rates INPUT OUTPUT` specifies USD per million tokens for subsequent calls using this selection. Missing prices display as —. These session estimates are not billing records.

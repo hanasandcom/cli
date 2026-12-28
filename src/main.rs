@@ -29,6 +29,7 @@ mod remote;
 mod shells;
 mod tasks;
 mod ui;
+mod usage;
 mod viewer;
 mod web;
 fn show_preview(msg: &chat::Message) {
@@ -475,6 +476,14 @@ fn run() -> Result<()> {
             }
             _ => {}
         }
+        match usage::command(&prompt) {
+            Ok(true) => continue,
+            Err(e) => {
+                eprintln!("{}", printable(&e.to_string()));
+                continue;
+            }
+            _ => {}
+        }
         match library.command(&prompt, &mut history) {
             Ok(true) => continue,
             Err(e) => {
@@ -690,7 +699,7 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /queue drop N     Remove prompt
 /queue run        Run in order
 /summary          Last turn · steps and explanations
-/handoff [NOTE]   Sync workspace progress and show link\n/takeover URL     Open a synced chat\n/context          Model and local chat budget
+/handoff [NOTE]   Sync workspace progress and show link\n/takeover URL     Open a synced chat\n/usage            Session tokens and costs\n/models [NAME]    List models or select one · auto resets\n/rates IN OUT     USD per million tokens\n/context          Model and local chat budget
 /guidance         Project AGENTS.md
 /vms              Virtual machines
 /hosts            Hosts

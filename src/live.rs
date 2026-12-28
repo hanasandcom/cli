@@ -82,6 +82,8 @@ pub fn request(
     }
     let turn = Uuid::new_v4().to_string();
     let mut sent = false;
+    let chosen = crate::usage::selected();
+    let estimate = crate::usage::estimate(&messages);
     let mut output = Message::new("assistant", String::new());
     let mut visible = None;
     let mut last = Instant::now();
@@ -108,6 +110,9 @@ pub fn request(
         };
         let e: Value = serde_json::from_str(&data)?;
         let kind = e["type"].as_str().unwrap_or("");
+        if matches!(kind, "snapshot" | "update") {
+            crate::usage::discover(&e);
+        }
         if kind == "auth_error" {
             return Ok(None);
         }
@@ -116,7 +121,11 @@ pub fn request(
                 || (!anonymous && kind == "auth_ok")
             {
                 stream.send(String::new())?;
-                ws.send(Frame::text(json!({"type":"prompt_request","scene3d":scene,"messages":messages,"conversationId":id,"assistantMessageId":turn,"priority":"normal","temperature":0.25}).to_string()))?;
+                let mut request = json!({"type":"prompt_request","scene3d":scene,"messages":messages,"conversationId":id,"assistantMessageId":turn,"priority":"normal","temperature":0.25});
+                if !chosen.is_empty() {
+                    request["clientName"] = json!(chosen);
+                }
+                ws.send(Frame::text(request.to_string()))?;
                 sent = true;
                 last = Instant::now();
             }
@@ -248,6 +257,7 @@ pub fn request(
                     !output.content.trim().is_empty(),
                     "The model returned no answer."
                 );
+                crate::usage::record(&e, &chosen, estimate, &output.content);
                 let _ = ws.close(None);
                 return Ok(Some(output));
             }

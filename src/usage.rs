@@ -1,0 +1,197 @@
+use anyhow::{ensure, Result};
+use serde_json::Value;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::{LazyLock, Mutex},
+};
+#[derive(Default)]
+struct Stats {
+    requests: usize,
+    input: u64,
+    output: u64,
+    estimated: bool,
+    amount: f64,
+    priced: usize,
+    calculated: bool,
+}
+#[derive(Default)]
+struct Session {
+    selected: String,
+    models: BTreeSet<String>,
+    rows: BTreeMap<String, Stats>,
+    rates: BTreeMap<String, (f64, f64)>,
+}
+static SESSION: LazyLock<Mutex<Session>> = LazyLock::new(|| Mutex::new(Session::default()));
+fn name(v: &Value) -> Option<&str> {
+    v.as_str()
+        .filter(|s| !s.is_empty() && s.len() <= 128 && !s.chars().any(char::is_control))
+}
+pub fn discover(event: &Value) {
+    let mut state = SESSION.lock().unwrap();
+    for item in event["clients"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .chain(std::iter::once(&event["client"]))
+    {
+        if let Some(s) = name(&item["name"]) {
+            state.models.insert(s.into());
+        }
+    }
+}
+pub fn selected() -> String {
+    SESSION.lock().unwrap().selected.clone()
+}
+fn tokens(v: &Value, key: &str, alt: &str, estimate: u64) -> (u64, bool) {
+    for parent in [&v["usage"], v] {
+        for k in [key, alt] {
+            if let Some(n) = parent[k].as_u64() {
+                return (n, false);
+            }
+        }
+    }
+    (estimate, true)
+}
+impl Session {
+    fn add(&mut self, event: &Value, chosen: &str, input: u64, answer: &str) {
+        let model = name(&event["clientName"])
+            .or_else(|| name(&event["modelName"]))
+            .or_else(|| name(&event["model"]))
+            .unwrap_or(if chosen.is_empty() { "auto" } else { chosen });
+        let (i, a) = tokens(event, "inputTokens", "prompt_tokens", input);
+        let (o, b) = tokens(
+            event,
+            "outputTokens",
+            "completion_tokens",
+            answer.chars().count().div_ceil(4) as u64,
+        );
+        let row = self.rows.entry(model.into()).or_default();
+        row.input = row.input.saturating_add(i);
+        row.output = row.output.saturating_add(o);
+        row.requests += 1;
+        row.estimated |= a || b;
+        if let Some(cost) = event["usage"]["costUsd"]
+            .as_f64()
+            .or_else(|| event["costUsd"].as_f64())
+            .filter(|n| *n >= 0.0)
+        {
+            row.amount += cost;
+            row.priced += 1;
+        } else if let Some((x, y)) = self.rates.get(model).or_else(|| self.rates.get(chosen)) {
+            row.amount += (i as f64 * x + o as f64 * y) / 1e6;
+            row.priced += 1;
+            row.calculated = true;
+        }
+    }
+}
+pub fn record(event: &Value, chosen: &str, input: u64, answer: &str) {
+    SESSION.lock().unwrap().add(event, chosen, input, answer)
+}
+pub fn estimate(messages: &Value) -> u64 {
+    messages
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|m| {
+            let c = &m["content"];
+            c.as_str().map(|s| s.chars().count()).unwrap_or_else(|| {
+                c.as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|v| v["text"].as_str())
+                    .map(|t| t.chars().count())
+                    .sum()
+            })
+        })
+        .sum::<usize>()
+        .div_ceil(4) as u64
+}
+pub fn command(prompt: &str) -> Result<bool> {
+    let raw = prompt.strip_prefix('/').unwrap_or(prompt);
+    let mut state = SESSION.lock().unwrap();
+    if raw == "usage" {
+        if state.rows.is_empty() {
+            println!("No completed turns.");
+        }
+        for (model, r) in &state.rows {
+            let mark = if r.estimated { "~" } else { "" };
+            let price = if r.priced == 0 {
+                "—".into()
+            } else {
+                format!(
+                    "{}USD {:.5}{}",
+                    if r.calculated { "~" } else { "" },
+                    r.amount,
+                    if r.priced < r.requests {
+                        " partial"
+                    } else {
+                        ""
+                    }
+                )
+            };
+            println!(
+                "{model}  {} calls  {mark}{} in  {mark}{} out  {price}",
+                r.requests, r.input, r.output
+            );
+        }
+    } else if raw == "models" {
+        println!(
+            "{}  ·  selected",
+            if state.selected.is_empty() {
+                "auto"
+            } else {
+                &state.selected
+            }
+        );
+        for m in &state.models {
+            println!("{m}")
+        }
+    } else if let Some(value) = raw.strip_prefix("models ") {
+        ensure!(
+            value == "auto" || state.models.contains(value) || prompt.starts_with("/models "),
+            "Use models or /models NAME"
+        );
+        ensure!(
+            !value.is_empty() && value.len() <= 128 && !value.chars().any(char::is_control),
+            "Invalid model"
+        );
+        state.selected = if value == "auto" {
+            String::new()
+        } else {
+            value.into()
+        };
+        println!("{value}");
+    } else if let Some(value) = raw.strip_prefix("rates ") {
+        let mut numbers = value.split_whitespace().map(str::parse::<f64>);
+        let (Some(Ok(x)), Some(Ok(y)), None) = (numbers.next(), numbers.next(), numbers.next())
+        else {
+            anyhow::bail!("rates INPUT OUTPUT · USD per million")
+        };
+        ensure!(
+            (0.0..=1e6).contains(&x) && (0.0..=1e6).contains(&y),
+            "Invalid price"
+        );
+        let key = state.selected.clone();
+        state.rates.insert(key, (x, y));
+        println!("USD {x} in  ·  {y} out  / 1M");
+    } else {
+        return Ok(false);
+    }
+    Ok(true)
+}
+#[test]
+fn usage() {
+    let mut s = Session::default();
+    s.rates.insert("a".into(), (2., 3.));
+    s.add(
+        &serde_json::json!({"usage":{"inputTokens":1000,"outputTokens":2000}}),
+        "a",
+        12,
+        "a",
+    );
+    assert_eq!(s.rows["a"].amount, 0.008);
+    assert!(!s.rows["a"].estimated);
+    s.add(&Value::Null, "b", 50, "hello");
+    assert!(s.rows["b"].estimated);
+    assert_eq!(s.rows["b"].priced, 0);
+}

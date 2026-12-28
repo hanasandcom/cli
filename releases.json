@@ -1,4 +1,5 @@
 [
+  ["0.1.42", "Track token usage and costs and select supported models."],
   ["0.1.41", "Navigate chat and history in a full-screen split view."],
   ["0.1.40", "Hand off work through synced chats with a workspace snapshot."],
   ["0.1.39", "Schedule one-time and recurring work and receive completion notices."],
