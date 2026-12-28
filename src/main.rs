@@ -945,6 +945,7 @@ Tab completes commands, paths, models and agent names. Up/Down recall prompts. A
 /server logs ID   View output
 /server restart ID Restart server
 /server stop ID   Stop server
+/web flow JSON    Run and verify browser steps
 /visual URL       Desktop and mobile screenshots
 /web open URL     Start browser
 /web click CSS    Click a control

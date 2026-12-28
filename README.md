@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.77 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.78 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -395,3 +395,5 @@ The coordinator selects roles for independent work. To specify one, use `agent A
 Workers can publish a short finding to the team or wait for a numbered peer. Dependencies resume on completion and circular waits are rejected. Peer output is treated as untrusted context.
 
 `visual URL [TEXT]` checks desktop and mobile screenshots for blank output, overflowing pages, clipped controls, missing images and expected text. During agent work, failed layouts are checked again after edits. Screenshot files stay local.
+
+`web flow ["open http://localhost:3000","wait #name","fill #name | Ada","click button","expect Saved"]` runs up to 24 steps in one Chromium tab and stops on failure. `select CSS | VALUE`, `scroll CSS`, `wait CSS` and `expect TEXT` are also available individually. Use only on sites and actions you authorize.

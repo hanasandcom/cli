@@ -277,7 +277,23 @@ impl Page {
     fn run(&mut self, op: &str, arg: &str) -> Result<String> {
         match op{
  "text"=>return Ok(self.eval("(document.body?.innerText||'').slice(0,8192)")?.as_str().unwrap_or("").to_owned()),
- "expect"=>{ensure!(!arg.is_empty()&&self.eval(&format!("document.body.innerText.includes({})",json!(arg)))?==true,"Expected text missing");return Ok("Matched".into())},
+ "wait"|"expect"=>{
+ ensure!(!arg.is_empty(),"Missing expectation");
+ let test=if op=="wait"{format!("!!document.querySelector({})?.getClientRects().length",json!(arg))}else{format!("document.body?.innerText.includes({})",json!(arg))};
+ let start=Instant::now();
+ loop{
+ ensure!(!crate::interrupt::cancelled(),"Cancelled");
+ if self.eval(&test)?==true{return Ok("Matched".into())}
+ ensure!(start.elapsed()<Duration::from_secs(10),"Expected result missing");
+ thread::sleep(Duration::from_millis(120));
+ }
+ }
+ "scroll"|"select"=>{
+ let (css,value)=if op=="select"{arg.split_once(" | ").context("select CSS | VALUE")?}else{(arg,"")};
+ let action=if op=="select"{format!("if(e.tagName!=='SELECT'||e.disabled)throw Error('Select unavailable');e.value={};if(e.selectedIndex<0)throw Error('Option missing');for(const n of ['input','change'])e.dispatchEvent(new Event(n,{{bubbles:true}}));",json!(value))}else{String::new()};
+ self.eval(&format!("(()=>{{const e=document.querySelector({});if(!e)throw Error('Element missing');e.scrollIntoView({{block:'center'}});{action}return true}})()",json!(css)))?;
+ return Ok("Done".into())
+ }
  "console"=>{self.eval("0")?;return Ok(if self.log.is_empty(){"No console messages.".into()}else{self.log.iter().cloned().collect::<Vec<_>>().join("\n")})},
  "shot"=>return self.shot(),
  "check"=>{let prev=self.mobile;let r=self.responsive();self.size(prev)?;return r},
@@ -380,9 +396,59 @@ fn image_content() {
 pub fn frame() -> Result<Vec<u8>> {
     CURRENT.with_borrow_mut(|p| p.as_mut().context("Page closed")?.pixels())
 }
+fn steps(raw: &str) -> Result<Vec<String>> {
+    ensure!(raw.len() <= 32768, "Workflow too large");
+    let values: Vec<String> =
+        serde_json::from_str(raw).context("web flow [\"open URL\", \"expect TEXT\"]")?;
+    ensure!(
+        (1..=24).contains(&values.len())
+            && values.iter().all(|s| matches!(
+                s.split_whitespace().next(),
+                Some(
+                    "open"
+                        | "text"
+                        | "wait"
+                        | "expect"
+                        | "click"
+                        | "fill"
+                        | "select"
+                        | "scroll"
+                        | "shot"
+                        | "mobile"
+                        | "desktop"
+                        | "check"
+                        | "console"
+                )
+            )),
+        "Invalid workflow step"
+    );
+    ensure!(
+        values
+            .last()
+            .is_some_and(|s| s.trim().starts_with("expect ") || s.trim().starts_with("wait ")),
+        "End with expect TEXT or wait CSS"
+    );
+    Ok(values)
+}
+#[test]
+fn workflows() {
+    assert!(steps(r#"["click button","expect Done"]"#).is_ok());
+    assert!(steps(r#"["flow []","expect Done"]"#).is_err());
+    assert!(steps(r#"["click button"]"#).is_err());
+}
 pub fn execute(input: &str) -> Result<String> {
     ensure!(!crate::remote::active(), "Switch to local first");
     let (cmd, args) = input.trim().split_once(' ').unwrap_or((input.trim(), ""));
+    if cmd == "flow" {
+        let flow = steps(args)?;
+        for (i, step) in flow.iter().enumerate() {
+            ensure!(!crate::interrupt::cancelled(), "Cancelled");
+            if let Err(e) = execute(step) {
+                bail!("Step {} · {e}", i + 1)
+            }
+        }
+        return Ok(format!("Verified · {} steps", flow.len()));
+    }
     if cmd == "close" {
         close();
         return Ok("Closed".into());
@@ -408,6 +474,10 @@ pub fn command(prompt: &str) -> Result<bool> {
                     | "text"
                     | "click"
                     | "fill"
+                    | "flow"
+                    | "select"
+                    | "scroll"
+                    | "wait"
                     | "expect"
                     | "console"
                     | "shot"

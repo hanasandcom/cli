@@ -1,4 +1,5 @@
 [
+  ["0.1.78", "Run verified browser workflows with waits and form controls."],
   ["0.1.77", "Inspect rendered pages and recheck layout repairs automatically."],
   ["0.1.76", "Exchange worker findings and resume dependent agents when ready."],
   ["0.1.75", "Assign specialized roles to delegated local workers."],
