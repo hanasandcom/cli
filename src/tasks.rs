@@ -15,8 +15,11 @@ use tempfile::NamedTempFile;
 const WORKER: &str = "HANASAND_JOB";
 const ACTIVE: &str = "active";
 fn root(account: &str) -> Result<PathBuf> {
+    root_in(account, &env::current_dir()?)
+}
+fn root_in(account: &str, dir: &Path) -> Result<PathBuf> {
     ensure!(!account.is_empty(), "Sign in for background tasks");
-    let scope = serde_json::to_vec(&(account, env::current_dir()?.canonicalize()?))?;
+    let scope = serde_json::to_vec(&(account, dir.canonicalize()?))?;
     Ok(crate::history::root()?
         .join(".tasks")
         .join(format!("{:x}", Sha256::digest(scope))))
@@ -53,7 +56,7 @@ fn state(dir: &Path) -> String {
     }
     "interrupted".into()
 }
-fn submit(base: &Path, task: &str, context: &str) -> Result<()> {
+fn submit(base: &Path, task: &str, context: &str, working: &Path) -> Result<()> {
     ensure!(
         !task.trim().is_empty() && task.len() <= 32000,
         "Use background TASK"
@@ -71,7 +74,8 @@ fn submit(base: &Path, task: &str, context: &str) -> Result<()> {
     write(&dir, "context", context)?;
     write(&dir, "state", ACTIVE)?;
     let mut cmd = Command::new(env::current_exe()?);
-    cmd.env(WORKER, &id)
+    cmd.current_dir(working)
+        .env(WORKER, &id)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -242,12 +246,15 @@ fn watch(dir: &Path) -> Result<()> {
     }
 }
 pub fn command(prompt: &str, account: &str) -> Result<bool> {
+    in_dir(prompt, account, &env::current_dir()?)
+}
+pub fn in_dir(prompt: &str, account: &str, working: &Path) -> Result<bool> {
     let raw = prompt.strip_prefix('/').unwrap_or(prompt);
     let (cmd, arg) = raw.split_once(' ').unwrap_or((raw, ""));
     match cmd {
-        "background" if !arg.is_empty() => submit(&root(account)?, arg, "")?,
+        "background" if !arg.is_empty() => submit(&root_in(account, working)?, arg, "", working)?,
         "tasks" if arg.is_empty() => {
-            let dirs = entries(&root(account)?)?;
+            let dirs = entries(&root_in(account, working)?)?;
             if dirs.is_empty() {
                 println!("No tasks.")
             }
@@ -266,7 +273,7 @@ pub fn command(prompt: &str, account: &str) -> Result<bool> {
             }
         }
         "task" | "cancel" if validated(arg) => {
-            let dir = root(account)?.join(arg);
+            let dir = root_in(account, working)?.join(arg);
             ensure!(dir.is_dir(), "Unknown task");
             if cmd == "task" {
                 watch(&dir)?
@@ -277,7 +284,7 @@ pub fn command(prompt: &str, account: &str) -> Result<bool> {
             }
         }
         "retry" if validated(arg) => {
-            let base = root(account)?;
+            let base = root_in(account, working)?;
             let dir = base.join(arg);
             ensure!(
                 dir.is_dir()
@@ -286,7 +293,7 @@ pub fn command(prompt: &str, account: &str) -> Result<bool> {
             );
             let log = read(&dir, "log");
             let offset = log.floor_char_boundary(log.len().saturating_sub(12000));
-            submit(&base, &read(&dir, "task"), &log[offset..])?;
+            submit(&base, &read(&dir, "task"), &log[offset..], working)?;
             let _ = write(&dir, "seen", "");
         }
         _ => return Ok(false),

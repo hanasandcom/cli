@@ -6,6 +6,7 @@ mod checkpoints;
 mod coding;
 mod commands;
 mod desktop;
+mod dev;
 mod display;
 mod guest;
 mod history;
@@ -229,6 +230,7 @@ fn run() -> Result<()> {
         }
 
         if prompt == "/restart" {
+            dev::shutdown();
             drop(library);
             drop(_guest_lock);
             drop(_checkpoint_guard);
@@ -250,6 +252,14 @@ fn run() -> Result<()> {
         if prompt == "/clear" {
             input::clear_screen()?;
             continue;
+        }
+        match dev::command(&prompt, &account) {
+            Ok(true) => continue,
+            Err(e) => {
+                eprintln!("{}", printable(&e.to_string()));
+                continue;
+            }
+            _ => {}
         }
         match tasks::command(&prompt, &account) {
             Ok(true) => continue,
@@ -524,6 +534,15 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /index [text]     Refresh and filter project source paths
 /git status       Branch and local changes
 /git diff         Working diff or --cached for staged changes
+/project NAME PATH Register directory
+/projects         List projects
+/in NAME TASK     Start work or view tasks
+/servers          List servers
+/server start CMD Start server · optional @NAME before command
+/server logs ID   View output
+/server restart ID Restart server
+/server stop ID   Stop server
+/visual URL       Desktop and mobile screenshots
 /browser URL      Inspect page text or append expected text to check
 /screenshot URL   Save a PNG
 /autotest on|off  Run project tests after file edits (default on)

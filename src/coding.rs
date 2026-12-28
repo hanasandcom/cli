@@ -234,6 +234,26 @@ fn text(dom: &str) -> String {
         .join(" ")
 }
 pub fn browser(input: &str, expect: Option<&str>, shot: bool) -> Result<String> {
+    page(input, expect, shot, false)
+}
+pub fn visual(input: &str, expect: Option<&str>) -> Result<String> {
+    let mut rows = Vec::new();
+    for (mobile, label) in [(false, "Desktop"), (true, "Mobile")] {
+        page(input, expect, false, mobile)?;
+        let saved = page(input, None, true, mobile)?;
+        let path = saved.strip_prefix("Saved ").context("No screenshot")?;
+        let pic = image::open(path)?.to_rgb8();
+        let blank = pic.pixels().all(|p| *p == pic[(0, 0)]);
+        rows.push(format!(
+            "{label}  {}×{}  {}{path}",
+            pic.width(),
+            pic.height(),
+            if blank { "blank  " } else { "" }
+        ));
+    }
+    Ok(rows.join("\n"))
+}
+fn page(input: &str, expect: Option<&str>, shot: bool, mobile: bool) -> Result<String> {
     let url = address(input)?;
     let dir = tempfile::tempdir()?;
     let file = dir.path().join("capture.png");
@@ -247,10 +267,17 @@ pub fn browser(input: &str, expect: Option<&str>, shot: bool) -> Result<String> 
         "--no-default-browser-check",
         "--disable-background-networking",
         "--disable-extensions",
-        "--window-size=1440,960",
+        if mobile {
+            "--window-size=390,844"
+        } else {
+            "--window-size=1440,960"
+        },
         "--virtual-time-budget=4000",
     ])
     .arg(format!("--user-data-dir={}", dir.path().display()));
+    if mobile {
+        cmd.arg("--user-agent=Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36");
+    }
     if shot {
         cmd.arg(format!("--screenshot={}", file.display()));
     } else {

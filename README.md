@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.21 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.22 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -129,3 +129,9 @@ Background jobs survive terminal exit. Use `retry ID` for an interrupted, cancel
 ## Terminal
 
 Type `/` for the command palette. Arrow keys select, Tab completes and Esc closes it. `summary` expands recent steps and any public explanation returned by the provider. `output` opens tool results. `context` shows usage of the CLI’s 48,000-byte recent-message budget. When the service omits a model name, the label defaults to Hanasand AI.
+
+## Development
+
+Register a directory with `project api ./api`. Use `in api TASK` for signed-in background work and `in api tasks` to inspect it. Projects and servers belong to this session. Use `server start @api npm run dev`, then `server logs ID` to read the last 16 KiB. Ask the agent to diagnose startup failures and retry after fixes.
+
+`visual URL [expected text]` uses Chrome or Chromium to check page text, save desktop and phone-width screenshots and flag blank images.
