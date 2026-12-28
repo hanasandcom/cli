@@ -18,6 +18,7 @@ pub fn route(text: &str) -> String {
         .find_map(|p| phrase.strip_prefix(p))
         .unwrap_or(phrase);
     let command = match phrase {
+        "preview" | "show preview" | "forhåndsvisning" => "/preview",
         "menu" | "meny" | "show menu" | "vis meny" => "/menu",
         "help" | "--help" | "-h" | "hjelp" | "commands" | "kommandoer" | "show commands"
         | "vis kommandoer" => "/help",
@@ -136,6 +137,7 @@ fn with_arguments(raw: &str, explicit: bool) -> Option<String> {
     }
     let verb = verb.to_lowercase();
     match verb.as_str() {
+        "3d" => Some(format!("/3d {arg}")),
         "agent" => Some(format!("/agent {arg}")),
         "agents" | "team" | "agenter" => Some(format!("/agents {arg}")),
         "chats" | "samtaler" | "chatter" => Some(format!("/chats {arg}")),

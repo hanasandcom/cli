@@ -28,11 +28,17 @@ irm https://hanasand.com/install.ps1 | iex
 
 ## First session
 
+Press Enter at the username prompt to try a guest chat, or run `chat guest` even if you already have a saved login. Guests can use local tools and subagents. One guest session can run per local configuration directory. It shares a 15 output token/s delivery limit across workers. The server uses generated token counts when available and estimates other replies. Signed-in chats are unaffected.
+
+Guest history stays in memory in the CLI. Prompts, context and tool results still go to the AI service. Use `history` to review the current chat. Starting a new chat, exiting or switching to sign-in discards it. Local file changes remain. Type `login` to open a signed-in session with saved chats and sync.
+
 Sign in with your Hanasand username or email and password. Desktop is optional. Type a prompt to begin, or use `/help`. Run `hanasand` or `chat` again to start a new conversation. Run `hanasand desktop` to install the app later. [Desktop downloads and release history](https://hanasand.com/download) cover macOS, x64 Windows and x86-64 Debian/Ubuntu.
 
 The CLI stores a bearer session in the user configuration directory under `hanasand/session.json`. Use `hanasand logout` to remove it. Chats are saved locally as private, unencrypted files under the platform data directory in `hanasand/chats`, separated by account. Prompts and recent context go to Hanasand AI. Local actions run immediately by default, including subagent actions. Shell commands have your account's permissions, can access secrets and the network, and send output to the model. Use `/approvals on` to review actions, `/approvals off` to return to direct execution, or set `HANASAND_APPROVALS=on` before launch. Review mode is especially useful in shared chats and untrusted directories. File reads also send content. Use version control or backups before editing or deleting files.
 
 ## Chats and subagents
+
+The CLI streams web model replies and shows tool events as they arrive. Ask “How many VMs do I have?” or “List my hosts” when signed in. Ask for a 3D visualization to see a shaded static terminal view. Try `3d blue sports car` for an immediate procedural vehicle, or `3d SUBJECT` to ask the model for other geometry. If the web model rejects a car scene, the CLI can show its local vehicle instead. Use `preview` to repeat the most recent inventory or visualization, including a saved web preview. The terminal buffers local JSON actions until they are complete. If the WebSocket upgrade is unavailable, standard HTTP chat has fewer tools.
 
 At the prompt, every command also works without the slash. Try `chats`, `show me my chats` or `vis meg chattene mine`, then `resume 2` and `history`. Type `help` for the command list.
 
@@ -72,4 +78,4 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.5 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.6 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.

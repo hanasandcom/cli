@@ -98,6 +98,15 @@ pub fn root() -> Result<PathBuf> {
 
 impl Library {
     pub fn open(account: &str, cloud: Cloud) -> Result<Self> {
+        if account.is_empty() {
+            return Ok(Self {
+                root: PathBuf::new(),
+                active: None,
+                listed: vec![],
+                cloud: None,
+                remote: HashMap::new(),
+            });
+        }
         let mut lib = Self::at(root()?.join(format!("{:x}", Sha256::digest(account.as_bytes()))))?;
         lib.cloud = Some(cloud);
         lib.flush()?;
@@ -120,7 +129,15 @@ impl Library {
         })
     }
 
+    pub fn chat_id(&self) -> &str {
+        self.active
+            .as_ref()
+            .map_or("", |active| active.entry.sync.id.as_str())
+    }
     pub fn save(&mut self, history: &[Message]) -> Result<()> {
+        if self.root.as_os_str().is_empty() {
+            return Ok(());
+        }
         if history.len() < 2 && self.active.is_none() {
             return Ok(());
         }
@@ -352,6 +369,25 @@ impl Library {
     pub fn command(&mut self, prompt: &str, history: &mut Vec<Message>) -> Result<bool> {
         let (cmd, arg) = prompt.split_once(' ').unwrap_or((prompt, ""));
         let arg = arg.trim();
+        if self.root.as_os_str().is_empty() {
+            return Ok(match cmd {
+                "/history" => {
+                    display(history, usize::MAX);
+                    true
+                }
+                "/new" | "/clear" | "/delete" => {
+                    history.truncate(1);
+                    println!("Started a fresh guest chat.");
+                    true
+                }
+                "/chats" | "/sync" | "/resume" | "/switch" | "/continue" | "/prev" | "/next"
+                | "/rename" => {
+                    println!("One temporary guest chat. Type history to read it, new to start over or login for saved chats.");
+                    true
+                }
+                _ => false,
+            });
+        }
         match cmd {
             "/chats" => self.list(arg, true)?,
             "/sync" => {
@@ -531,6 +567,7 @@ fn display(history: &[Message], limit: usize) {
             "You"
         };
         println!("\n{label}  {}", printable(&m.content));
+        crate::show_preview(m);
     }
 }
 

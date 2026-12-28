@@ -1,10 +1,11 @@
 [package]
 name = "hanasand"
-version = "0.1.5"
+version = "0.1.6"
 edition = "2021"
 publish = false
 
 [dependencies]
+tungstenite = { version = "0.28", features = ["rustls-tls-webpki-roots"] }
 anyhow = "1"
 crossterm = "0.29"
 unicode-width = "0.2"

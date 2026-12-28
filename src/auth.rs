@@ -12,6 +12,14 @@ use std::{
     time::Duration,
 };
 
+static CURRENT: std::sync::Mutex<Option<serde_json::Value>> = std::sync::Mutex::new(None);
+pub fn socket_auth() -> Result<serde_json::Value> {
+    CURRENT
+        .lock()
+        .unwrap()
+        .clone()
+        .context("Sign in to use account tools")
+}
 const IDENTITY: &str = "https://identity.hanasand.com/api/auth/";
 const AUTH_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -108,8 +116,15 @@ fn save(path: &Path, session: &Session) -> Result<()> {
     Ok(())
 }
 
-fn prompt_login() -> Result<Session> {
-    let name = crate::read_line("Hanasand username or email: ")?;
+fn prompt_login(allow_guest: bool) -> Result<Option<Session>> {
+    let name = crate::read_line(if allow_guest {
+        "Hanasand username or email (Enter to try as guest): "
+    } else {
+        "Hanasand username or email: "
+    })?;
+    if allow_guest && name.trim().is_empty() {
+        return Ok(None);
+    }
     ensure!(!name.trim().is_empty(), "Enter a username or email");
     let password = rpassword::prompt_password("Password: ")?;
     let response = client(None)?
@@ -122,7 +137,7 @@ fn prompt_login() -> Result<Session> {
         bail!("Incorrect username or password");
     }
     ensure!(status.is_success(), "Hanasand login failed ({status})");
-    Ok(response.json()?)
+    Ok(Some(response.json()?))
 }
 
 fn refresh(session: &Session) -> Result<Option<Session>> {
@@ -141,18 +156,31 @@ fn refresh(session: &Session) -> Result<Option<Session>> {
 }
 
 pub fn login() -> Result<(Client, bool, String)> {
+    start(false)
+}
+
+pub fn guest() -> Result<(Client, bool, String)> {
+    Ok((client(None)?, true, String::new()))
+}
+
+pub fn start(allow_guest: bool) -> Result<(Client, bool, String)> {
     let path = session_path()?;
     let saved = load(&path)?;
     let valid = saved.as_ref().map(refresh).transpose()?.flatten();
     let fresh = valid.is_none();
     let session = match valid {
         Some(s) => s,
-        None => prompt_login()?,
+        None => match prompt_login(allow_guest)? {
+            Some(s) => s,
+            None => return guest(),
+        },
     };
     let authenticated = client(Some(&session))?;
     if saved.as_ref() != Some(&session) {
         save(&path, &session)?;
     }
+    *CURRENT.lock().unwrap() =
+        Some(serde_json::json!({"type":"auth","id":session.id,"token":session.token}));
     Ok((authenticated, fresh, session.id))
 }
 

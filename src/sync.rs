@@ -44,6 +44,52 @@ pub struct Turn {
     pub content: String,
     #[serde(default)]
     pub pending: bool,
+    #[serde(default)]
+    metadata: serde_json::Value,
+}
+
+fn preview_metadata(message: &Message) -> serde_json::Value {
+    let mut meta = json!({});
+    if message.role == "assistant" {
+        if let Some(card) = &message.preview {
+            meta["artifacts"] =
+                json!([{"kind":"visualization","title":"Hanasand preview","data":card}]);
+        }
+        if let Some(targets) = message.targets.as_ref().and_then(|t| t.as_array()) {
+            meta["toolActivities"] = json!([{"id":"cli-inventory","label":"Inventory","state":"completed","targets":targets}]);
+        }
+    }
+    meta
+}
+
+impl Turn {
+    fn to_message(&self) -> Message {
+        let mut m = Message::new(&self.role, self.content.clone());
+        if self.role == "assistant" {
+            m.preview = self.metadata["artifacts"]
+                .as_array()
+                .and_then(|items| {
+                    items.iter().find(|a| {
+                        a["kind"] == "visualization"
+                            && a["data"]["version"] == 1
+                            && a["data"]["sections"].is_array()
+                    })
+                })
+                .map(|a| a["data"].clone());
+            let targets: Vec<_> = self.metadata["toolActivities"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .flat_map(|a| a["targets"].as_array().into_iter().flatten())
+                .filter(|t| t["name"].is_string() && t["type"].is_string())
+                .cloned()
+                .collect();
+            if !targets.is_empty() {
+                m.targets = Some(serde_json::Value::Array(targets));
+            }
+        }
+        m
+    }
 }
 
 #[derive(Serialize, Deserialize, Default, Clone)]
@@ -160,8 +206,8 @@ impl State {
         for (index, turn) in turns.iter().enumerate().skip(self.sent) {
             if let Some(id) = &self.keys[index] {
                 let content = visible(turn);
-                if !content.is_empty() {
-                    send(client.put(url.clone()).json(&json!({"id":id,"role":turn.role,"content":content,"pending":false,"error":false})))?;
+                if !content.is_empty() || turn.preview.is_some() || turn.targets.is_some() {
+                    send(client.put(url.clone()).json(&json!({"id":id,"role":turn.role,"content":content,"metadata":preview_metadata(turn),"pending":false,"error":false})))?;
                 }
             }
             self.sent = index + 1;
@@ -200,7 +246,7 @@ impl State {
             let turn = if let Some(r) = local {
                 (*r).clone()
             } else {
-                Message::new(&m.role, m.content)
+                m.to_message()
             };
             result.push(turn);
             if let Some(actions) = steps.remove(m.id.as_str()) {
@@ -257,6 +303,7 @@ mod tests {
                     id: k.clone()?,
                     role: m.role.clone(),
                     content: m.content.clone(),
+                    metadata: preview_metadata(m),
                     pending: false,
                 })
             })
@@ -265,6 +312,7 @@ mod tests {
             id: "web".into(),
             role: "user".into(),
             content: "continued".into(),
+            metadata: json!({}),
             pending: false,
         });
         let remote = Conversation {
@@ -349,4 +397,18 @@ fn live_sync_roundtrip() -> Result<()> {
         cloud.delete(&state.id)?;
     }
     outcome
+}
+
+#[test]
+fn web_previews_round_trip() {
+    let mut m = Message::new("assistant", String::new());
+    m.preview = Some(json!({"version":1,"sections":[{"type":"scene3d","objects":[]}]}));
+    m.targets = Some(json!([{"type":"vm","name":"demo","id":"1"}]));
+    let row: Turn = serde_json::from_value(
+        json!({"role":"assistant","content":"","id":"a","metadata":preview_metadata(&m)}),
+    )
+    .unwrap();
+    let imported = row.to_message();
+    assert_eq!(m.preview, imported.preview);
+    assert_eq!(m.targets, imported.targets);
 }

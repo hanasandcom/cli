@@ -4,7 +4,20 @@ mod auth;
 mod chat;
 mod commands;
 mod desktop;
+mod guest;
 mod history;
+mod live;
+mod preview;
+mod scene;
+mod vehicle;
+fn show_preview(msg: &chat::Message) {
+    if let Some(rows) = &msg.targets {
+        print!("{}", live::targets(rows));
+    }
+    if let Some(card) = &msg.preview {
+        print!("{}", preview::render(card));
+    }
+}
 mod input;
 mod interrupt;
 mod sync;
@@ -21,7 +34,12 @@ use input::read_line;
 
 fn menu() -> Result<String> {
     loop {
-        println!("\nHanasand AI  ·  Main menu\n\n  1  Return to chat     2  New chat\n  3  Switch chats       4  View history\n  5  Subagents          6  Settings and help\n  7  Log out            8  Quit\n");
+        let account_action = if guest::active() {
+            "Sign in"
+        } else {
+            "Log out"
+        };
+        println!("\nHanasand AI  ·  Main menu\n\n  1  Return to chat     2  New chat\n  3  Switch chats       4  View history\n  5  Subagents          6  Settings and help\n  7  {account_action}            8  Quit\n");
         let answer = read_line("Choose a number or type a command › ")?;
         if interrupt::take() {
             continue;
@@ -33,6 +51,7 @@ fn menu() -> Result<String> {
             "4" => "/history",
             "5" => "/agents",
             "6" => "/help",
+            "7" if guest::active() => "/login",
             "7" => "/logout",
             "8" => "/exit",
             other => {
@@ -96,13 +115,13 @@ fn run() -> Result<()> {
             return Ok(());
         }
         "/help" | "--help" | "-h" | "help" => {
-            println!("hanasand [prompt]    Start a chat in the current directory\nhanasand login       Sign in and start chatting\nhanasand logout      Remove saved login\nhanasand desktop     Install Hanasand Desktop\nhanasand update      Check for CLI updates now\nchat                 Start Hanasand AI\nhanasand chats       Pick an account chat\nhanasand resume N    Resume chat N\nhanasand --continue  Continue the most recent chat\nhanasand agent TASK  Start a local subagent");
+            println!("hanasand [prompt]    Start a chat in the current directory\nhanasand guest       Try one temporary chat without signing in\nhanasand login       Sign in and start chatting\nhanasand logout      Remove saved login\nhanasand desktop     Install Hanasand Desktop\nhanasand update      Check for CLI updates now\nchat                 Start Hanasand AI\nhanasand chats       Pick an account chat\nhanasand resume N    Resume chat N\nhanasand --continue  Continue the most recent chat\nhanasand agent TASK  Start a local subagent");
             return Ok(());
         }
         "/update" | "update" => return update::manual(),
         "/desktop" | "desktop" => return desktop::install(),
         "/logout" | "logout" => return auth::logout(),
-        "setup" | "login" | "" => {}
+        "guest" | "--guest" | "setup" | "login" | "" => {}
         "/chats" | "/history" | "/resume" | "--resume" => initial = Some("/resume".into()),
         "--continue" | "-c" => initial = Some("/continue".into()),
         _ if args.starts_with("resume ")
@@ -120,11 +139,20 @@ fn run() -> Result<()> {
     update::background();
     let cwd = env::current_dir()?;
     println!("Hanasand AI  {VERSION}  •  {:?}", cwd);
-    let (client, first, account) = auth::login()?;
+    let (client, first, account) = if matches!(args.as_str(), "guest" | "--guest") {
+        auth::guest()?
+    } else {
+        auth::start(args != "login")?
+    };
+    let guest = account.is_empty();
+    let _guest_lock = if guest { Some(guest::acquire()?) } else { None };
     let client = std::rc::Rc::new(std::cell::RefCell::new(client));
     let mut library = history::Library::open(&account, sync::Cloud(client.clone()))?;
-    if (first || args == "setup") && yes("Install Hanasand Desktop too?") {
+    if (first && !guest || args == "setup") && yes("Install Hanasand Desktop too?") {
         offer_desktop()
+    }
+    if guest {
+        println!("Guest • 15 tokens/s • One temporary chat. New or exit clears it.\nTry asking me to build a small webpage here. Type login for saved chats and sync.");
     }
     ctrlc::set_handler(interrupt::cancel)?;
     println!("Esc or Ctrl+C for menu  •  Type chats, agents or help. Slashes are optional.");
@@ -170,6 +198,18 @@ fn run() -> Result<()> {
         }
         match prompt.as_str() {
             "" => continue,
+            "/preview" => {
+                if let Some(m) = history
+                    .iter()
+                    .rev()
+                    .find(|m| m.preview.is_some() || m.targets.is_some())
+                {
+                    show_preview(m)
+                } else {
+                    println!("No model or tool preview in this chat yet.")
+                }
+                continue;
+            }
             "/version" => {
                 println!("{VERSION}");
                 continue;
@@ -191,6 +231,15 @@ fn run() -> Result<()> {
             "/agents" | "/agent" | "/team" => {
                 println!("{}\n/agent TASK runs one worker. /agents TASK | TASK runs up to four.\nEach worker starts in this directory with its own context. Describe paths explicitly.",agents::ROSTER);
                 continue;
+            }
+            "/logout" if guest => return Ok(()),
+            "login" | "/login" | "sign in" | "logg inn" if guest => {
+                drop(_guest_lock);
+                let status = std::process::Command::new(env::current_exe()?)
+                    .arg("login")
+                    .status()?;
+                ensure!(status.success(), "Sign-in session ended unsuccessfully");
+                return Ok(());
             }
             "/logout" => return auth::logout(),
             "/desktop" => {
@@ -241,6 +290,7 @@ fn run() -> Result<()> {
         }
         history.push(Message::new("user", prompt));
         library.save(&history)?;
+        live::conversation(library.chat_id());
         if let Err(e) = chat::respond(
             &mut history,
             |turns| {
@@ -248,6 +298,7 @@ fn run() -> Result<()> {
                 if let Some(reply) = reply {
                     return Ok(reply);
                 }
+                ensure!(!guest, "Guest access unavailable. Try again later.");
                 auth::logout()?;
                 println!("Session expired. Sign in again.");
                 let (renewed, _, id) = auth::login()?;
@@ -291,6 +342,8 @@ fn main() {
 
 const HELP: &str = r#"Type commands with or without a slash. Esc or Ctrl+C returns to the menu.
 /menu             Open the main menu
+/3d SUBJECT       Generate a compact 3D scene
+/preview          Show the last visualization or inventory again
 /version          Show installed version
 /update           Check for updates
 /chats [text]     List account chats or filter by title

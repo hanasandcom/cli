@@ -1,5 +1,5 @@
 use crate::printable;
-use anyhow::{bail, ensure, Result};
+use anyhow::{bail, ensure, Context, Result};
 use reqwest::{blocking::Client, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -9,12 +9,18 @@ use std::io::{self, Read, Write};
 pub struct Message {
     pub role: String,
     pub content: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub targets: Option<serde_json::Value>,
 }
 impl Message {
     pub fn new(role: &str, content: String) -> Self {
         Self {
             role: role.into(),
             content,
+            preview: None,
+            targets: None,
         }
     }
 }
@@ -39,7 +45,10 @@ fn with_retries(
         let Some(reply) = send()? else {
             return Ok(None);
         };
-        if matches!(reply.status.as_str(), "connecting" | "restarting" | "starting") {
+        if matches!(
+            reply.status.as_str(),
+            "connecting" | "restarting" | "starting"
+        ) {
             if !restarting {
                 eprintln!("Restarting… Message queued.");
             }
@@ -93,23 +102,95 @@ fn payload(history: &[Message]) -> Result<serde_json::Value> {
 }
 
 pub fn request(client: &Client, history: &[Message]) -> Result<Option<String>> {
-    let body = payload(history)?;
+    let id = crate::live::chat_id();
+    let clean: Vec<_> = history
+        .iter()
+        .map(|m| Message::new(&m.role, m.content.clone()))
+        .collect();
+    let messages = serde_json::to_value(&clean)?;
     let client = client.clone();
-    crate::interrupt::wait(move || request_body(client, body))
+    let latest = clean.last().context("No prompt")?.content.clone();
+    let answer = crate::guest::wait(move |stream| {
+        if let Some(subject) = latest.strip_prefix("/3d ") {
+            return scene_request(client, subject, stream);
+        }
+        match crate::live::request(id, messages, &stream) {
+            Ok(answer) => Ok(answer),
+            Err(error)
+                if error.downcast_ref::<tungstenite::Error>().is_some_and(|e| {
+                    matches!(e, tungstenite::Error::Http(_) | tungstenite::Error::Tls(_))
+                }) =>
+            {
+                stream.send("\0Live connection unavailable. Using standard chat.\n".into())?;
+                Ok(request_body(client, payload(&clean)?, stream)?
+                    .map(|s| Message::new("assistant", s)))
+            }
+            Err(error)
+                if (error.to_string().contains("valid visualization")
+                    || error.to_string().contains("unverified geometry"))
+                    && !latest.starts_with("Local result") =>
+            {
+                stream.send("\0Retrying with simpler 3D shapes…\n".into())?;
+                scene_request(client, &latest, stream)
+            }
+            Err(error)
+                if error
+                    .to_string()
+                    .contains("requested tool call was invalid")
+                    && !latest.starts_with("Local result") =>
+            {
+                stream.send("\0Retrying with the local terminal tool format…\n".into())?;
+                Ok(request_body(client, payload(&clean)?, stream)?
+                    .map(|text| Message::new("assistant", text)))
+            }
+            Err(error) => Err(error),
+        }
+    })?;
+    Ok(crate::live::remember(answer))
 }
 
-fn request_body(client: Client, body: serde_json::Value) -> Result<Option<String>> {
+fn scene_request(
+    client: Client,
+    subject: &str,
+    stream: std::sync::mpsc::Sender<String>,
+) -> Result<Option<Message>> {
+    if let Some(model) = crate::vehicle::build(subject) {
+        return Ok(Some(model));
+    }
+    stream.send("\0◇ Building 3D geometry…\n".into())?;
+    request_body(client, crate::scene::prompt(subject), stream)?
+        .as_deref()
+        .map(crate::scene::parse)
+        .transpose()
+}
+
+fn request_body(
+    client: Client,
+    body: serde_json::Value,
+    stream: std::sync::mpsc::Sender<String>,
+) -> Result<Option<String>> {
     with_retries(
         || {
-            let restarting = || Ok(Some(Reply {
-                status: "restarting".into(),
-                message: String::new(),
-            }));
-            let response = match client
+            if crate::guest::active() {
+                stream.send(String::new())?;
+            }
+            let restarting = || {
+                Ok(Some(Reply {
+                    status: "restarting".into(),
+                    message: String::new(),
+                }))
+            };
+            let request = client
                 .post("https://api.hanasand.com/api/tools/ai")
-                .json(&body)
-                .send()
-            {
+                .json(&body);
+            let request = if crate::guest::active() {
+                request
+                    .header(reqwest::header::ACCEPT, "application/x-hanasand-guest")
+                    .timeout(std::time::Duration::from_secs(600))
+            } else {
+                request
+            };
+            let response = match request.send() {
                 Ok(response) => response,
                 Err(error) if error.is_connect() => return restarting(),
                 Err(error) => return Err(error.into()),
@@ -123,10 +204,22 @@ fn request_body(client: Client, body: serde_json::Value) -> Result<Option<String
                 StatusCode::OK => {}
                 code => bail!("Hanasand AI request failed ({code})"),
             }
+            if response.headers().contains_key("x-hanasand-guest-stream") {
+                let message = crate::guest::read(response, &stream)?;
+                return Ok(Some(Reply {
+                    status: "completed".into(),
+                    message,
+                }));
+            }
             let mut bytes = Vec::new();
             response.take(1048577).read_to_end(&mut bytes)?;
             ensure!(bytes.len() <= 1048576, "AI response too large");
-            Ok(Some(serde_json::from_slice(&bytes)?))
+            let reply: Reply = serde_json::from_slice(&bytes)?;
+            ensure!(
+                !crate::guest::active() || reply.status != "completed",
+                "Guest streaming is temporarily unavailable. Try again shortly."
+            );
+            Ok(Some(reply))
         },
         std::thread::sleep,
     )
@@ -149,7 +242,7 @@ pub fn respond(
                 break;
             }
         }
-        print!("Thinking…\r");
+        print!("Connecting…\r");
         io::stdout().flush()?;
         let reply = if start == 1 {
             send(history)
@@ -158,14 +251,16 @@ pub fn respond(
             context.extend_from_slice(&history[start..]);
             send(&context)
         };
-        print!("          \r");
+        print!("\r\x1b[2K");
         let reply = reply?;
         ensure!(!crate::interrupt::cancelled(), "Cancelled");
         let action = execute(&reply);
-        if action.is_none() {
+        if action.is_none() && !crate::guest::printed() {
             println!("{}", printable(&reply))
         }
-        history.push(Message::new("assistant", reply));
+        let message = crate::live::finish(reply);
+        crate::show_preview(&message);
+        history.push(message);
         let Some(result) = action else {
             return save(history);
         };
@@ -220,7 +315,14 @@ mod tests {
 
     #[test]
     fn restart_holds_the_same_turn_until_ready() {
-        let mut states = ["connecting", "starting", "restarting", "connecting", "completed"].into_iter();
+        let mut states = [
+            "connecting",
+            "starting",
+            "restarting",
+            "connecting",
+            "completed",
+        ]
+        .into_iter();
         let answer = with_retries(|| reply(states.next().unwrap()), |_| {}).unwrap();
         assert_eq!(answer.as_deref(), Some("proposal"));
     }

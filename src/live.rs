@@ -1,0 +1,236 @@
+use crate::{chat::Message, guest, printable};
+use anyhow::{bail, ensure, Result};
+use serde_json::{json, Value};
+use std::{
+    cell::RefCell,
+    sync::mpsc::Sender,
+    time::{Duration, Instant},
+};
+use tungstenite::{client_tls, stream::MaybeTlsStream, Message as Frame};
+use uuid::Uuid;
+
+thread_local! {
+ static LAST:RefCell<Option<Message>>=const{RefCell::new(None)};
+ static CHAT:RefCell<String>=RefCell::new(Uuid::new_v4().to_string());
+}
+pub fn conversation(id: &str) {
+    CHAT.with(|c| {
+        *c.borrow_mut() = if id.is_empty() {
+            Uuid::new_v4().to_string()
+        } else {
+            id.into()
+        }
+    });
+}
+pub fn remember(reply: Option<Message>) -> Option<String> {
+    LAST.with(|last| {
+        *last.borrow_mut() = reply;
+        last.borrow().as_ref().map(|m| m.content.clone())
+    })
+}
+pub fn finish(text: String) -> Message {
+    LAST.take()
+        .filter(|m| m.content == text)
+        .unwrap_or_else(|| Message::new("assistant", text))
+}
+pub fn chat_id() -> String {
+    CHAT.with(|c| c.borrow().clone())
+}
+pub fn targets(rows: &Value) -> String {
+    let Some(rows) = rows.as_array() else {
+        return String::new();
+    };
+    let mut out = String::new();
+    for row in rows.iter().take(40) {
+        let fields = ["type", "name", "state", "os", "cpu", "memory"]
+            .iter()
+            .filter_map(|k| row[*k].as_str())
+            .map(|v| {
+                printable(v)
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .collect::<Vec<_>>();
+        if !fields.is_empty() {
+            out += &format!("  • {}\n", fields.join("  ·  "));
+        }
+    }
+    if rows.len() > 40 {
+        out += &format!("  … {} more\n", rows.len() - 40);
+    }
+    out
+}
+pub fn request(id: String, messages: Value, stream: &Sender<String>) -> Result<Option<Message>> {
+    let anonymous = guest::active();
+    let url = if anonymous {
+        "wss://api.hanasand.com/api/client/ws/gpt?guest=1&cli=1"
+    } else {
+        "wss://api.hanasand.com/api/client/ws/gpt"
+    };
+    use std::net::{TcpStream, ToSocketAddrs};
+    let mut addresses: Vec<_> = ("api.hanasand.com", 443).to_socket_addrs()?.collect();
+    addresses.sort_by_key(|addr| addr.is_ipv6());
+    let tcp = addresses
+        .into_iter()
+        .find_map(|a| TcpStream::connect_timeout(&a, Duration::from_secs(3)).ok())
+        .ok_or_else(|| anyhow::anyhow!("Could not reach the AI service"))?;
+    tcp.set_read_timeout(Some(Duration::from_secs(10)))?;
+    tcp.set_write_timeout(Some(Duration::from_secs(10)))?;
+    let (mut ws, _) = client_tls(url, tcp).map_err(|e| match e {
+        tungstenite::HandshakeError::Failure(e) => anyhow::Error::new(e),
+        _ => anyhow::anyhow!("WebSocket handshake interrupted"),
+    })?;
+    let socket = match ws.get_mut() {
+        MaybeTlsStream::Rustls(t) => t.get_mut(),
+        MaybeTlsStream::Plain(t) => t,
+        _ => bail!("Unsupported connection"),
+    };
+    socket.set_read_timeout(Some(Duration::from_millis(500)))?;
+    if !anonymous {
+        ws.send(Frame::text(crate::auth::socket_auth()?.to_string()))?;
+    }
+    let turn = Uuid::new_v4().to_string();
+    let mut sent = false;
+    let mut output = Message::new("assistant", String::new());
+    let mut visible = None;
+    let mut last = Instant::now();
+    let mut progress = String::new();
+    loop {
+        stream.send(String::new())?;
+        ensure!(
+            last.elapsed() < Duration::from_secs(if sent { 240 } else { 12 }),
+            "Model connection timed out"
+        );
+        let data = match ws.read() {
+            Ok(Frame::Text(data)) => data,
+            Ok(Frame::Close(_)) => bail!("Model disconnected"),
+            Ok(_) => continue,
+            Err(tungstenite::Error::Io(e))
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                continue
+            }
+            Err(e) => return Err(e.into()),
+        };
+        let e: Value = serde_json::from_str(&data)?;
+        let kind = e["type"].as_str().unwrap_or("");
+        if kind == "auth_error" {
+            return Ok(None);
+        }
+        if !sent {
+            if (anonymous && kind == "guest_ready" && e["tps"] == 15)
+                || (!anonymous && kind == "auth_ok")
+            {
+                stream.send(String::new())?;
+                ws.send(Frame::text(json!({"type":"prompt_request","messages":messages,"conversationId":id,"assistantMessageId":turn,"priority":"normal","temperature":0.25}).to_string()))?;
+                sent = true;
+                last = Instant::now();
+            }
+            continue;
+        }
+        if e["conversationId"] != id || e["assistantMessageId"] != turn {
+            continue;
+        }
+        last = Instant::now();
+        match kind {
+            "prompt_error" => bail!(
+                "{}",
+                printable(e["error"].as_str().unwrap_or("Model error"))
+            ),
+            "prompt_tool" => {
+                let label = e["toolProgressLabel"]
+                    .as_str()
+                    .or(e["toolId"].as_str())
+                    .unwrap_or("Tool");
+                let state = e["toolState"].as_str().unwrap_or("running");
+                let label = match label {
+                    "inventory-vms" => "List virtual machines",
+                    "inventory-hosts" => "List hosts",
+                    "inventory-both" => "List hosts and virtual machines",
+                    "forgejo-repositories" => "List repositories",
+                    name if name.starts_with("hanasand_host_tool_") => "Host tool",
+                    name if name.starts_with("hanasand_vm_tool_") => "VM tool",
+                    other => other,
+                };
+                let name = e["toolTargetName"].as_str().unwrap_or("");
+                let line = format!("◇ {label} {name} · {state}");
+                if progress != line {
+                    stream.send(format!("\0{line}\n"))?;
+                    progress = line;
+                }
+                if let Some(rows) = e["toolTargets"].as_array() {
+                    let all = output
+                        .targets
+                        .get_or_insert(json!([]))
+                        .as_array_mut()
+                        .unwrap();
+                    for row in rows {
+                        if let Some(old) = all
+                            .iter_mut()
+                            .find(|x| x["id"] == row["id"] && x["type"] == row["type"])
+                        {
+                            *old = row.clone()
+                        } else if all.len() < 2000 {
+                            all.push(row.clone())
+                        }
+                    }
+                }
+            }
+            "prompt_delta" => {
+                let delta = e["delta"].as_str().unwrap_or("");
+                output.content.push_str(delta);
+                ensure!(output.content.len() <= 1048576, "Reply too large");
+                if visible.is_none() && !output.content.trim().is_empty() {
+                    let start = output.content.trim_start();
+                    if ["```json", "```\n{", "<tool_call>"]
+                        .iter()
+                        .any(|prefix| prefix.starts_with(start))
+                    {
+                        continue;
+                    }
+                    visible = Some(
+                        !start.starts_with('{')
+                            && !start.starts_with("```json")
+                            && !start.starts_with("```\n{")
+                            && !start.starts_with("<tool_call>"),
+                    );
+                    if visible == Some(true) {
+                        stream.send(output.content.clone())?;
+                    }
+                } else if visible == Some(true) {
+                    stream.send(delta.into())?;
+                }
+            }
+            "prompt_complete" => {
+                output.preview = e["artifacts"]
+                    .as_array()
+                    .and_then(|items| items.iter().find(|a| a["kind"] == "visualization"))
+                    .map(|a| a["data"].clone());
+                if let Some(text) = e["content"].as_str().filter(|s| !s.is_empty()) {
+                    if visible == Some(true) && output.content != text {
+                        if let Some(rest) = text.strip_prefix(&output.content) {
+                            stream.send(rest.into())?;
+                        } else if text.trim() != output.content.trim() {
+                            stream.send(format!("\n{text}"))?;
+                        }
+                    }
+                    output.content = text.into();
+                }
+                if output.content.trim().is_empty() && output.preview.is_some() {
+                    output.content = "3D / visualization preview".into();
+                }
+                ensure!(
+                    !output.content.trim().is_empty(),
+                    "The model returned no answer."
+                );
+                let _ = ws.close(None);
+                return Ok(Some(output));
+            }
+            _ => {}
+        }
+    }
+}

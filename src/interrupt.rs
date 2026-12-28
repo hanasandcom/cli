@@ -7,7 +7,7 @@ use std::{
     io::{self, IsTerminal},
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc::{self, Receiver, RecvTimeoutError},
+        mpsc::{Receiver, RecvTimeoutError},
     },
     thread,
     time::Duration,
@@ -72,12 +72,4 @@ pub fn receive<T>(rx: &Receiver<T>) -> Result<Option<T>> {
             Err(RecvTimeoutError::Disconnected) => return Ok(None),
         }
     }
-}
-
-pub fn wait<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
-    let (tx, rx) = mpsc::channel();
-    thread::spawn(move || {
-        let _ = tx.send(work());
-    });
-    receive(&rx)?.ok_or_else(|| anyhow::anyhow!("Request stopped"))?
 }
