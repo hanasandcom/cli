@@ -16,7 +16,6 @@ use std::{
     sync::mpsc,
     time::Duration,
 };
-use tempfile::NamedTempFile;
 use wait_timeout::ChildExt;
 
 const MAX_OUTPUT: usize = 16 * 1024;
@@ -91,9 +90,7 @@ fn apply(action: Action) -> Result<String> {
     if let Action::Create { content, .. } = action {
         fs::create_dir_all(parent)?;
         check_target(&path, &session, &chats)?;
-        let mut tmp = NamedTempFile::new_in(parent)?;
-        tmp.write_all(content.as_bytes())?;
-        tmp.persist_noclobber(path)?;
+        crate::checkpoints::change(&path, None, Some(content.as_bytes()))?;
         crate::display::diff(None, Some(&content));
         return Ok("Created".into());
     }
@@ -102,7 +99,7 @@ fn apply(action: Action) -> Result<String> {
     check_target(&path, &session, &chats)?;
     if matches!(action, Action::Delete { .. }) {
         let deleted = read_text(&path).ok();
-        fs::remove_file(path)?;
+        crate::checkpoints::delete(&path)?;
         crate::display::diff(deleted.as_deref(), None);
         return Ok("Deleted".into());
     }
@@ -113,14 +110,11 @@ fn apply(action: Action) -> Result<String> {
             !old.is_empty() && first.is_some() && first == data.rfind(&old),
             "expected one exact match"
         );
-        let mut tmp = NamedTempFile::new_in(parent)?;
-        tmp.write_all(data.replacen(&old, &content, 1).as_bytes())?;
-        tmp.as_file().set_permissions(info.permissions())?;
-        ensure!(
-            path.symlink_metadata()?.is_file() && read_text(&path)? == data,
-            "file changed during edit"
-        );
-        tmp.persist(path)?;
+        crate::checkpoints::change(
+            &path,
+            Some(data.as_bytes()),
+            Some(data.replacen(&old, &content, 1).as_bytes()),
+        )?;
         crate::display::diff(Some(&old), Some(&content));
         Ok("Edited".into())
     } else {
@@ -129,7 +123,7 @@ fn apply(action: Action) -> Result<String> {
 }
 
 // Resolve existing directory aliases even for files that have not been created yet.
-fn resolved(path: &Path) -> Result<std::path::PathBuf> {
+pub(crate) fn resolved(path: &Path) -> Result<std::path::PathBuf> {
     for ancestor in path.ancestors() {
         if ancestor.try_exists()? {
             let suffix = path.strip_prefix(ancestor)?;
@@ -173,7 +167,7 @@ fn chat_alias(path: &Path, chats: &Path) -> Result<bool> {
     Ok(false)
 }
 
-fn check_target(path: &Path, session: &Path, chats: &Path) -> Result<()> {
+pub(crate) fn check_target(path: &Path, session: &Path, chats: &Path) -> Result<()> {
     let target = resolved(path)?;
     ensure!(
         !path.starts_with(chats)

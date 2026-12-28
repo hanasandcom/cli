@@ -2,6 +2,7 @@ mod actions;
 mod agents;
 mod auth;
 mod chat;
+mod checkpoints;
 mod commands;
 mod desktop;
 mod display;
@@ -143,6 +144,7 @@ fn run() -> Result<()> {
         auth::start(args != "login")?
     };
     let guest = account.is_empty();
+    let _checkpoint_guard = checkpoints::init(&account)?;
 
     let _guest_lock = if guest { Some(guest::acquire()?) } else { None };
     let client = std::rc::Rc::new(std::cell::RefCell::new(client));
@@ -211,6 +213,14 @@ fn run() -> Result<()> {
         }
         if guest && matches!(prompt.as_str(), "/new" | "/delete") {
             project::open(&cwd, &account)?;
+        }
+        match checkpoints::command(&prompt) {
+            Ok(true) => continue,
+            Ok(false) => {}
+            Err(err) => {
+                eprintln!("{}", printable(&err.to_string()));
+                continue;
+            }
         }
         match library.command(&prompt, &mut history) {
             Ok(true) => continue,
@@ -399,6 +409,9 @@ Up/Down recall prompts. Alt+Enter or Shift+Enter adds a line.
 /resume [number]  Pick a chat or open its number
 /prev  /next      Switch between saved chats
 /history          Read the current transcript
+/undo             Undo the most recent direct file change
+/checkpoints      List file snapshots in this directory
+/restore NUMBER   Restore one file to before a checkpoint
 /clear            Clear screen without leaving chat (Ctrl+L)
 /new              Start a new chat
 /rename TITLE     Change this chat's title

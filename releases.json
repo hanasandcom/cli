@@ -1,4 +1,5 @@
 [
+  ["0.1.14", "Undo direct file changes, browse checkpoints and restore a file by number."],
   ["0.1.13", "Project notes and indexing, worker progress, automatic tests and interrupted task recovery."],
   ["0.1.12", "Render Markdown, highlighted code and diffs. Browse tool output, recall prompts, enter multiple lines and see estimated streaming speed."],
   ["0.1.11", "See every CLI release and what changed with versions, even offline."],

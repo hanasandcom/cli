@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.13 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.14 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -93,3 +93,7 @@ Use Up and Down to recall prompts in this session. Alt+Enter or Shift+Enter inse
 Start in a project directory. Use `remember NOTE`, `memory` and `forget` for local project notes. Notes and up to 24 matching filenames go to the model. The path index skips hidden and generated directories. Refresh with `index` or filter with `index TEXT`. Signed-in notes persist by account and directory. Guest notes are temporary.
 
 Use `resume-task` to continue an interrupted saved task in the same directory. Automatic tests run with your permissions after recognized source edits in Rust, Go, Python and JavaScript or TypeScript projects, up to twice per task context. Failures return to the model for repair. Use `autotest off` in untrusted projects. Shell writes do not trigger automatic tests.
+
+## File recovery
+
+`undo` reverses the latest direct file creation, edit or deletion. `checkpoints` lists changes. `restore NUMBER` returns one file to the state immediately before that change. Restores are reversible and refuse to overwrite external edits. Local snapshots are unencrypted under the CLI chat data directory in .checkpoints, scoped to account and starting directory. Guest backups are temporary. Each file is limited to 64 MiB. Shell commands and remote actions are outside this journal.
