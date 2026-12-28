@@ -35,20 +35,77 @@ fn merge(root: &Path, tree: &Path, base: &str) -> Result<()> {
         ensure!(cmd.status()?.success(), "Patch failed");
     }
     if patch.metadata()?.len() > 0 {
-        ensure!(
-            Command::new("git")
+        let shadow = tmp.path().join("shadow");
+        let run = |args: &[&str]| -> Result<Vec<u8>> {
+            let out = Command::new("git")
                 .current_dir(root)
-                .args(["apply", "--whitespace=nowarn"])
-                .arg(patch)
-                .status()?
-                .success(),
-            "Conflict"
-        );
+                .env("GIT_INDEX_FILE", &shadow)
+                .args(args)
+                .output()?;
+            ensure!(out.status.success(), "Conflict");
+            Ok(out.stdout)
+        };
+        run(&["read-tree", base])?;
+        run(&["add", "-A", "--", "."])?;
+        let current = String::from_utf8(run(&["write-tree"])?)?;
+        run(&[
+            "apply",
+            "--cached",
+            "--3way",
+            "--whitespace=nowarn",
+            patch.to_str().context("Path")?,
+        ])?;
+        let delta = run(&[
+            "diff",
+            "--cached",
+            "--binary",
+            "--no-ext-diff",
+            "--no-textconv",
+            current.trim(),
+        ])?;
+        if !delta.is_empty() {
+            fs::write(&patch, delta)?;
+            ensure!(
+                Command::new("git")
+                    .current_dir(root)
+                    .args(["apply", "--whitespace=nowarn"])
+                    .arg(&patch)
+                    .status()?
+                    .success(),
+                "Conflict"
+            )
+        }
     }
     Ok(())
 }
 pub(super) fn run(account: &str, root: &Path, args: &str) -> Result<()> {
     ensure!(!crate::remote::active(), "Switch to local first");
+    execute(account, root, args).map(|_| ())
+}
+pub(crate) fn auto(account: &str, tasks: &[String]) -> Option<Result<crate::agents::Report>> {
+    if account.is_empty()
+        || crate::remote::active()
+        || !(2..=4).contains(&tasks.len())
+        || tasks.iter().any(|t| t.contains('|'))
+    {
+        return None;
+    }
+    let root = env::current_dir().ok()?;
+    if !root.join(".git").exists()
+        || !git(&root, &["status", "--porcelain"]).ok()?.is_empty()
+        || git(&root, &["rev-parse", "HEAD"]).is_err()
+    {
+        return None;
+    }
+    Some(
+        execute(account, &root, &tasks.join("|")).map(|text| crate::agents::Report {
+            replies: text.clone(),
+            transcript: text,
+        }),
+    )
+}
+fn execute(account: &str, root: &Path, args: &str) -> Result<String> {
+    let mut report = String::new();
     let tasks = args.split('|').map(str::trim).collect::<Vec<_>>();
     ensure!(
         (2..=4).contains(&tasks.len()) && tasks.iter().all(|s| !s.is_empty()),
@@ -98,6 +155,11 @@ pub(super) fn run(account: &str, root: &Path, args: &str) -> Result<()> {
             match merge(root, &tree, &base) {
                 Ok(()) => {
                     println!("{id}  merged");
+                    let log = read(&dir, "log");
+                    report.push_str(&format!(
+                        "{id} merged\n{}\n",
+                        &log[log.ceil_char_boundary(log.len().saturating_sub(2400))..]
+                    ));
                     if git(&tree, &["rev-parse", "HEAD"])? == base
                         && git(&tree, &["status", "--porcelain", "--ignored"])?.is_empty()
                     {
@@ -110,9 +172,13 @@ pub(super) fn run(account: &str, root: &Path, args: &str) -> Result<()> {
                 Err(e) => eprintln!("{id}  {e}"),
             }
         }
+        report.push_str(&format!(
+            "Failed: {id} {status} unmerged at {}\n",
+            tree.display()
+        ));
         println!("{id}  {status}  {}", tree.display())
     }
-    Ok(())
+    Ok(report)
 }
 #[test]
 fn merge_or_keep() -> Result<()> {
@@ -120,7 +186,8 @@ fn merge_or_keep() -> Result<()> {
     let root = d.path();
     git(root, &["init", "-q"])?;
     fs::write(root.join("a"), "old\n")?;
-    git(root, &["add", "a"])?;
+    fs::write(root.join("b"), "1\n2\n3\n4\n")?;
+    git(root, &["add", "a", "b"])?;
     git(
         root,
         &[
@@ -143,7 +210,10 @@ fn merge_or_keep() -> Result<()> {
         &["worktree", "add", "--detach", tree.to_str().unwrap(), &base],
     )?;
     fs::write(tree.join("a"), "first\n")?;
+    fs::write(root.join("b"), "one\n2\n3\n4\n")?;
+    fs::write(tree.join("b"), "1\n2\n3\nfour\n")?;
     merge(root, &tree, &base)?;
+    assert_eq!(fs::read_to_string(root.join("b"))?, "one\n2\n3\nfour\n");
     fs::write(tree.join("a"), "second\n")?;
     assert!(merge(root, &tree, &base).is_err());
     assert_eq!(fs::read_to_string(root.join("a"))?, "first\n");

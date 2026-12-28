@@ -19,6 +19,9 @@ pub struct Report {
     pub transcript: String,
     pub replies: String,
 }
+pub fn dispatch(account: &str, client: &Client, tasks: Vec<String>) -> Result<Report> {
+    crate::tasks::parallel::auto(account, &tasks).unwrap_or_else(|| run(client, tasks))
+}
 pub fn run(client: &Client, tasks: Vec<String>) -> Result<Report> {
     coordinate(
         tasks,

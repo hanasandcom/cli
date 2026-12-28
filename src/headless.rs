@@ -61,7 +61,7 @@ pub fn run(prompt: &str) -> Result<()> {
         |_| Ok(()),
         |reply| {
             if let Some(tasks) = crate::delegation(reply) {
-                return Some(agents::run(&client, tasks).map(|r| r.transcript));
+                return Some(agents::dispatch(&account, &client, tasks).map(|r| r.transcript));
             }
             actions::execute(reply)
         },

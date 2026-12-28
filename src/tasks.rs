@@ -2,7 +2,7 @@
 #[path = "dashboard.rs"]
 mod dashboard;
 #[path = "parallel.rs"]
-mod parallel;
+pub(crate) mod parallel;
 #[path = "recovery.rs"]
 pub mod recovery;
 #[path = "schedule.rs"]
