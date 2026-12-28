@@ -224,6 +224,7 @@ fn run() -> Result<()> {
     if let Err(e) = tasks::schedule::resume(&account) {
         eprintln!("Schedules · {}", printable(&e.to_string()));
     }
+    let mut fullscreen = None;
     let base_system = history[0].content.clone();
     loop {
         for message in tasks::notices(&account) {
@@ -234,6 +235,22 @@ fn run() -> Result<()> {
         } else {
             match initial.take() {
                 Some(s) => s,
+                None if fullscreen
+                    .take()
+                    .is_some_and(|previous| previous != history.len()) =>
+                {
+                    match input::screen::open(&history, &account, &label) {
+                        Ok(s) if s.is_empty() => continue,
+                        Ok(s) => {
+                            fullscreen = Some(history.len());
+                            s
+                        }
+                        Err(e) => {
+                            eprintln!("{}", printable(&e.to_string()));
+                            continue;
+                        }
+                    }
+                }
                 None => input::chat(&account)?,
             }
         };
@@ -241,6 +258,10 @@ fn run() -> Result<()> {
             prompt = menu(&label)?
         }
         let mut prompt = commands::route(&prompt);
+        if matches!(prompt.as_str(), "fullscreen" | "/fullscreen") {
+            fullscreen = Some(usize::MAX);
+            continue;
+        }
         if prompt == "/menu" {
             prompt = menu(&label)?;
         }
@@ -692,6 +713,7 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /schedule every 2h TASK Repeat
 /schedules        List timers
 /unschedule ID    Remove timer
+/fullscreen       Split chat and message view
 /voice            Dictate into prompt
 /paste            Send clipboard image with optional question
 /attach PATH      Files and PDFs · PATH ; PATH | question

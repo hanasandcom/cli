@@ -203,6 +203,8 @@ pub fn clear_screen() -> io::Result<()> {
 pub fn read_line(prompt: &str) -> Result<String> {
     read_prompt(prompt, "")
 }
+#[path = "screen.rs"]
+pub mod screen;
 pub fn chat(account: &str) -> Result<String> {
     read_prompt(&crate::remote::prompt(), account)
 }
