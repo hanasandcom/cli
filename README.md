@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.29 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.30 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -182,3 +182,11 @@ Use `task ID` for full logs, `pause ID`, `unpause ID` or `cancel ID` from chat. 
 ## Context
 
 Long chats keep the original transcript. Requests include recent turns and short excerpts from older messages when space allows. `guidance` shows project instructions from the starting directory’s regular `AGENTS.md` file (UTF-8, up to 32 KiB). It is read on each local turn. Use `remember NOTE` for persistent project knowledge and `memory` to review it.
+
+## Git
+
+Use `git branches`, `git branch NAME` to create and switch, or `git switch NAME`. Review changes with `git diff`, then use `git stage PATH` for one file and `git commit MESSAGE` for the staged set. `git publish` pushes the current branch to origin and sets its upstream.
+
+Use `git pr`, `git pr NUMBER` or `git pr create TITLE` with authenticated GitHub CLI and a published branch matching its upstream. Creation uses the repository's default base.
+
+`git conflicts` lists unmerged files. `git resolve ours PATH`, `git resolve theirs PATH` and `git resolve both PATH` replace all standard text conflict blocks in a file, preserving surrounding edits. Ours selects the top block, theirs the bottom. Both concatenates them. Review before staging. Local workspace only.

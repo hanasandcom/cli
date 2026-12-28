@@ -10,6 +10,7 @@ mod desktop;
 mod dev;
 mod display;
 mod editing;
+mod git_tools;
 mod guest;
 mod history;
 mod live;
@@ -301,6 +302,14 @@ fn run() -> Result<()> {
             Ok(false) => {}
         }
         match editing::command(&prompt) {
+            Ok(true) => continue,
+            Err(e) => {
+                eprintln!("{}", printable(&e.to_string()));
+                continue;
+            }
+            Ok(false) => {}
+        }
+        match git_tools::command(&prompt) {
             Ok(true) => continue,
             Err(e) => {
                 eprintln!("{}", printable(&e.to_string()));
@@ -611,6 +620,16 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /forget           Clear notes for this project
 /index [text]     Refresh and filter project source paths
 /git status       Branch and local changes
+/git branches     List branches
+/git branch NAME  Create and switch
+/git switch NAME  Switch branch
+/git stage PATH   Stage one file
+/git commit MSG   Commit staged changes
+/git publish      Push current branch to origin
+/git pr           List PRs or append NUMBER to view
+/git pr create TITLE  Open pull request
+/git conflicts    List unmerged files
+/git resolve SIDE PATH  Pick ours, theirs or both
 /git diff         Working diff or --cached for staged changes
 /project NAME PATH Register directory
 /projects         List projects

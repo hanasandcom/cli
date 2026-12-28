@@ -42,7 +42,7 @@ pub fn retry() -> Option<&'static str> {
     RETRY.take()
 }
 
-fn capture(cmd: &mut Command, seconds: u64, limit: u64, chrome: bool) -> Result<String> {
+pub(crate) fn capture(cmd: &mut Command, seconds: u64, limit: u64, chrome: bool) -> Result<String> {
     let mut out = tempfile::tempfile()?;
     let mut child = cmd
         .stdin(Stdio::null())
