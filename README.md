@@ -82,7 +82,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.85 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.86 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -413,3 +413,5 @@ Matching active jobs share an ID. Background work resumes on project reopen from
 Windows release checks run on x64 and ARM64 with the published installer and a loopback test model.
 
 Windows builds link the unwind runtime statically. Packaging checks the resulting DLL imports.
+
+Before promotion run `sh scripts/gate.sh PUBLIC_DIR VERSION ...` in a clean checkout. It stages the checksummed binaries on a candidate branch and waits for all six native jobs. Promote only the unchanged files after a successful gate.
