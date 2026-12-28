@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.56 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.57 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -343,3 +343,5 @@ Project context ranks up to six source locations for each prompt using the local
 Use `memory set architecture TEXT`, `memory set conventions TEXT` or `memory set preferences TEXT` to replace a project note. `memory get KEY` shows one and `memory drop KEY` removes it. Signed-in notes persist per project and account. Guest notes last one session.
 
 `parallel TASK | TASK` runs two to four signed-in workers from the current Git commit in separate worktrees. Successful patches apply in order to the working tree without staging. Conflicts and failures retain their worktrees. Esc cancels pending work. Worktrees isolate edits, not shell access.
+
+`activity` lists recent tools, files and agent results. `activity N` expands a result. Esc collapses it. `activity clear` removes the session list.

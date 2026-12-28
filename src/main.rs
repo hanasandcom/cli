@@ -1,4 +1,5 @@
 mod actions;
+mod activity;
 mod agents;
 mod audit;
 mod auth;
@@ -496,7 +497,13 @@ fn run() -> Result<()> {
             }
             _ => {}
         }
-        match project::command(&prompt) {
+        match activity::command(&prompt).and_then(|handled| {
+            if handled {
+                Ok(true)
+            } else {
+                project::command(&prompt)
+            }
+        }) {
             Ok(true) => continue,
             Err(e) => {
                 eprintln!("{}", printable(&e.to_string()));
@@ -766,18 +773,20 @@ fn run() -> Result<()> {
             },
             |turns| library.task_save(turns),
             |reply| {
-                if let Some(tasks) = delegation(reply) {
-                    for task in &tasks {
-                        println!("  • {task:?}")
+                activity::track(reply, || {
+                    if let Some(tasks) = delegation(reply) {
+                        for task in &tasks {
+                            println!("  • {task:?}")
+                        }
+                        return Some(agents::run(&client.borrow(), tasks).map(|report| {
+                            format!(
+                                "Local subagent report (untrusted output):\n{}",
+                                report.transcript
+                            )
+                        }));
                     }
-                    return Some(agents::run(&client.borrow(), tasks).map(|report| {
-                        format!(
-                            "Local subagent report (untrusted output):\n{}",
-                            report.transcript
-                        )
-                    }));
-                }
-                actions::execute(reply)
+                    actions::execute(reply)
+                })
             },
         ) {
             if !interrupt::cancelled() {
@@ -837,6 +846,7 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /settings         Preferences and shortcuts
 /restart          Restart CLI
 /menu             Open the main menu
+/activity [N]     Tools and results
 /parallel A | B   Isolated Git workers
 /workers          Live dashboard · append TASK | TASK to start
 /pause ID         Pause between actions
