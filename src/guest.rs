@@ -94,6 +94,7 @@ pub fn wait<T: Send + 'static>(
     });
     let start = std::time::Instant::now();
     let mut tick = 0;
+    let mut renderer = crate::display::Renderer::default();
     loop {
         let elapsed = start.elapsed().as_secs();
         if foreground && !PRINTED.get() && tick < elapsed {
@@ -127,7 +128,7 @@ pub fn wait<T: Send + 'static>(
                 if !PRINTED.replace(true) {
                     print!("\r\x1b[2K")
                 }
-                print!("{}", crate::printable(&s).replace('\n', "\r\n"));
+                renderer.push(&s, start);
                 std::io::stdout().flush()?;
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => break,

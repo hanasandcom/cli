@@ -1,4 +1,5 @@
 [
+  ["0.1.12", "Render Markdown, highlighted code and diffs. Browse tool output, recall prompts, enter multiple lines and see estimated streaming speed."],
   ["0.1.11", "See every CLI release and what changed with versions, even offline."],
   ["0.1.10", "Quieter startup, no repeat Desktop offer on reinstall, and a versions command to check for updates."],
   ["0.1.9", "Fixed keyboard input after piped macOS installs. Local actions and subagents run without confirmation."],

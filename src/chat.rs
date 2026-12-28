@@ -1,4 +1,3 @@
-use crate::printable;
 use anyhow::{bail, ensure, Context, Result};
 use reqwest::{blocking::Client, StatusCode};
 use serde::{Deserialize, Serialize};
@@ -263,7 +262,7 @@ pub fn respond(
             execute(&message.content)
         };
         if action.is_none() && !crate::guest::printed() {
-            println!("{}", printable(&message.content))
+            crate::display::markdown(&message.content)
         }
         crate::show_preview(&message);
         history.push(message);
@@ -273,7 +272,7 @@ pub fn respond(
         };
         let result = result.unwrap_or_else(|e| format!("Failed: {e}"));
         if !result.starts_with("Local subagent report") {
-            println!("{}", printable(&result));
+            crate::display::result(&result);
         }
         history.push(Message::new(
             "user",
@@ -447,7 +446,7 @@ mod tests {
             .timeout(std::time::Duration::from_secs(300))
             .build()?;
         let reply = request(&client, &h)?.unwrap();
-        println!("{}", printable(&reply));
+        println!("{}", crate::printable(&reply));
         let proposal: serde_json::Value = serde_json::from_str(&reply)?;
         ensure!(
             proposal == json!({"action":"create","path":"hello.txt","content":"hello"}),

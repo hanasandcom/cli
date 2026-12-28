@@ -75,11 +75,6 @@ fn apply(action: Action) -> Result<String> {
     let chats = crate::history::root()?;
     check_target(&path, &session, &chats)?;
     println!("{verb} {path:?}");
-    match &action {
-        Action::Create { content, .. } => println!("+ {content:?}"),
-        Action::Edit { old, content, .. } => println!("- {old:?}\n+ {content:?}"),
-        _ => {}
-    }
     let parent = path
         .parent()
         .ok_or_else(|| anyhow::anyhow!("expected a file path"))?;
@@ -89,13 +84,16 @@ fn apply(action: Action) -> Result<String> {
         let mut tmp = NamedTempFile::new_in(parent)?;
         tmp.write_all(content.as_bytes())?;
         tmp.persist_noclobber(path)?;
+        crate::display::diff(None, Some(&content));
         return Ok("Created".into());
     }
     let info = path.symlink_metadata()?;
     ensure!(info.is_file(), "expected a regular file");
     check_target(&path, &session, &chats)?;
     if matches!(action, Action::Delete { .. }) {
+        let deleted = read_text(&path).ok();
         fs::remove_file(path)?;
+        crate::display::diff(deleted.as_deref(), None);
         return Ok("Deleted".into());
     }
     let data = read_text(&path)?;
@@ -113,6 +111,7 @@ fn apply(action: Action) -> Result<String> {
             "file changed during edit"
         );
         tmp.persist(path)?;
+        crate::display::diff(Some(&old), Some(&content));
         Ok("Edited".into())
     } else {
         Ok(limit(data.as_bytes()))
@@ -227,18 +226,51 @@ fn run(command: &str, timeout: Duration) -> Result<String> {
     // Drain both streams through one pipe. A background process may retain
     // the write end after the shell exits, so do not wait indefinitely for EOF.
     let (send, receive) = mpsc::channel();
+    let (live, updates) = mpsc::sync_channel(8);
     std::thread::spawn(move || {
         let mut bytes = Vec::new();
-        let result = reader
-            .by_ref()
-            .take(MAX_OUTPUT as u64 + 1)
-            .read_to_end(&mut bytes);
+        let mut buf = [0u8; 2048];
+        let result = loop {
+            match reader.read(&mut buf) {
+                Ok(0) => break Ok(()),
+                Ok(n) => {
+                    bytes.extend_from_slice(&buf[..n]);
+                    let _ = live.try_send(String::from_utf8_lossy(&buf[..n]).into_owned());
+                    if bytes.len() > MAX_OUTPUT {
+                        break Ok(());
+                    }
+                }
+                Err(e) => break Err(e),
+            }
+        };
         let _ = send.send(result.map(|_| limit(&bytes)));
         let _ = io::copy(&mut reader, &mut io::sink());
     });
     let watch = crate::interrupt::Watch::start();
     let deadline = std::time::Instant::now() + timeout;
+    let mut preview = String::new();
+    let mut tick = std::time::Instant::now();
     let finished = loop {
+        for part in updates.try_iter() {
+            preview = crate::printable(&part)
+                .lines()
+                .last()
+                .unwrap_or("")
+                .chars()
+                .take(48)
+                .collect();
+        }
+        if tick.elapsed() >= Duration::from_millis(150) {
+            print!(
+                "\r\x1b[2KRunning · {:.1}s  {}",
+                timeout
+                    .saturating_sub(deadline.saturating_duration_since(std::time::Instant::now()))
+                    .as_secs_f64(),
+                preview
+            );
+            let _ = io::stdout().flush();
+            tick = std::time::Instant::now();
+        }
         if watch.stopped() {
             let _ = child.kill();
             let _ = child.wait();
@@ -252,6 +284,7 @@ fn run(command: &str, timeout: Duration) -> Result<String> {
             break Some(status);
         }
     };
+    print!("\r\x1b[2K");
     drop(watch);
     let status = match finished {
         Some(s) if s.success() => "Success".into(),

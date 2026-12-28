@@ -65,7 +65,12 @@ impl Worker {
 
     fn log(&mut self, label: &str, text: &str) {
         self.transcript.push_str(&format!("{label}\n{text}\n"));
-        println!("{} · {label}\n{}", self.name, printable(text));
+        println!("{} · {label}", self.name);
+        if label == "Outcome" {
+            crate::display::result(text)
+        } else {
+            crate::display::markdown(text)
+        }
     }
 }
 

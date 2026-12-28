@@ -74,6 +74,7 @@ impl Drop for Terminal {
     }
 }
 
+thread_local! {static PAST:std::cell::RefCell<Vec<String>>=const{std::cell::RefCell::new(Vec::new())};}
 #[derive(Default)]
 struct Line {
     text: Vec<char>,
@@ -201,6 +202,9 @@ fn read_prompt(prompt: &str, menu: bool) -> Result<String> {
     } else {
         prompt
     };
+    let recall = prompt == "› " && !menu;
+    let mut at = PAST.with_borrow(Vec::len);
+    let mut draft = String::new();
     let mut line = Line::default();
     let mut row = line.render(prompt, 0)?;
     loop {
@@ -214,6 +218,36 @@ fn read_prompt(prompt: &str, menu: bool) -> Result<String> {
                 crate::interrupt::cancel();
                 line = Line::default();
                 break;
+            }
+            Event::Key(key) if recall && matches!(key.code, KeyCode::Up | KeyCode::Down) => {
+                PAST.with_borrow(|items| {
+                    if at == items.len() {
+                        draft = line.text.iter().collect()
+                    }
+                    at = if key.code == KeyCode::Up {
+                        at.saturating_sub(1)
+                    } else {
+                        (at + 1).min(items.len())
+                    };
+                    line = Line::default();
+                    line.insert(items.get(at).unwrap_or(&draft));
+                });
+            }
+            Event::Key(key)
+                if recall
+                    && key.code == KeyCode::Enter
+                    && key
+                        .modifiers
+                        .intersects(KeyModifiers::ALT | KeyModifiers::SHIFT) =>
+            {
+                line.insert("\n")
+            }
+            Event::Key(key)
+                if recall
+                    && key.code == KeyCode::Char('j')
+                    && key.modifiers.contains(KeyModifiers::CONTROL) =>
+            {
+                line.insert("\n")
             }
             Event::Key(key) if key.code == KeyCode::Enter => break,
             Event::Key(key)
@@ -246,7 +280,18 @@ fn read_prompt(prompt: &str, menu: bool) -> Result<String> {
     line.cursor = line.text.len();
     line.render(prompt, row)?;
     io::stdout().write_all(b"\r\n")?;
-    Ok(line.text.iter().collect::<String>().trim().to_owned())
+    let answer = line.text.iter().collect::<String>().trim().to_owned();
+    if recall && !answer.is_empty() {
+        PAST.with_borrow_mut(|items| {
+            if items.last() != Some(&answer) {
+                if items.len() >= 100 {
+                    items.remove(0);
+                }
+                items.push(answer.clone());
+            }
+        });
+    }
+    Ok(answer)
 }
 
 #[cfg(test)]

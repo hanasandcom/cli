@@ -80,6 +80,10 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.11 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.12 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
+
+## Terminal controls
+
+Use Up and Down to recall prompts in this session. Alt+Enter or Shift+Enter inserts a line break when supported by the terminal. You can also paste multiple lines. Replies support headings, lists, bold text, inline code and highlighted code fences. Set NO_COLOR to disable styling. Streaming rates use an estimate of one output token per four characters. Use `output` to expand recent tool output, the arrow keys to scroll and Esc to collapse it.

@@ -4,6 +4,7 @@ mod auth;
 mod chat;
 mod commands;
 mod desktop;
+mod display;
 mod guest;
 mod history;
 mod live;
@@ -198,6 +199,10 @@ fn run() -> Result<()> {
         }
         match prompt.as_str() {
             "" => continue,
+            "output" | "/output" => {
+                display::output()?;
+                continue;
+            }
             "/3d" => {
                 if let Some(m) = history.iter().rev().find(|m| viewer::has_scene(m)) {
                     viewer::open(m)?;
@@ -348,6 +353,9 @@ fn main() {
 }
 
 const HELP: &str = r#"Type commands with or without a slash. Esc or Ctrl+C returns to the menu. Esc in the menu quits.
+Up/Down recall prompts. Alt+Enter or Shift+Enter adds a line.
+~ indicates estimated output tokens (four characters per token).
+/output           Browse recent tool output. Esc collapses it.
 /menu             Open the main menu
 /3d               Reopen the latest 3D scene in this chat
 /3d SUBJECT       Ask the model for an interactive 3D scene
