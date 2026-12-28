@@ -82,7 +82,16 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.105 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend one version and its notes to `releases.json`. Update `Cargo.toml` and `Cargo.lock`. In a clean checkout, build and test the package in a fresh directory outside the repository.
+
+```sh
+version=$(awk -F '"' '/^version = / { print $2; exit }' Cargo.toml)
+out="../cli-$version"
+./scripts/package.sh "$version" "$out"
+sh scripts/gate.sh "$out" "$version"
+```
+
+After the checks pass, sign in with the site owner account at [Download](https://hanasand.com/download). Under Hanasand CLI, open **Publish CLI release**, select the output directory and publish the displayed version. The site checks the installers, Nix archive, release history and six binaries before switching downloads. No website build is needed. Verify the live files against the output and update `nix-assets.json` in this repository for GitHub flake users.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
