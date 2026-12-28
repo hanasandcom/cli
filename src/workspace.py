@@ -90,11 +90,47 @@ def workspace(q):
     return out
 
 
+def inspect_vm(query):
+    import http.client, re, shutil
+    parts=query.split()
+    if parts==['resources']:
+        disk=shutil.disk_usage('.')
+        rows=['CPU  '+str(os.cpu_count()), 'Load  '+'  '.join('%.2f'%v for v in os.getloadavg()),
+              'Disk  %.1f / %.1f GiB free'%(disk.free/2**30,disk.total/2**30)]
+        if Path('/proc/meminfo').is_file():
+            memory={v.split(':')[0]:int(v.split()[1]) for v in Path('/proc/meminfo').read_text().splitlines() if v.startswith(('MemAvailable:','MemTotal:'))}
+            if len(memory)==2:
+                rows.append('RAM  %.1f / %.1f GiB available'%(memory['MemAvailable']/2**20,memory['MemTotal']/2**20))
+        return '\n'.join(rows)
+    if len(parts) in (2,3) and parts[0]=='health':
+        port=int(parts[1])
+        path=parts[2] if len(parts)==3 else '/'
+        check(0<port<65536 and path.startswith('/') and not path.startswith('//'),'health PORT /path')
+        client=http.client.HTTPConnection('127.0.0.1',port,timeout=5)
+        try:
+            client.request('GET',path)
+            status=client.getresponse().status
+            return ('Healthy' if 200<=status<300 else 'Failed: unhealthy')+' · HTTP '+str(status)
+        finally:
+            client.close()
+    if parts==['services']:
+        args=['systemctl','list-units','--type=service','--no-pager','--plain','--no-legend']
+    else:
+        check(len(parts)==2 and parts[0] in ('service','logs') and re.fullmatch(r'[a-zA-Z0-9_][\w.@-]{0,160}',parts[1]),'service NAME or logs NAME')
+        args=(['journalctl','--no-pager','-n','60','-u',parts[1]] if parts[0]=='logs' else
+              ['systemctl','show','--no-pager','-p','ActiveState,SubState,Result,MainPID,MemoryCurrent,NRestarts',parts[1]])
+    with tempfile.TemporaryFile() as f:
+        status=subprocess.run(args,stdout=f,stderr=subprocess.STDOUT,stdin=subprocess.DEVNULL,timeout=10)
+        f.seek(0)
+        return ('Failed: ' if status.returncode else '')+f.read(16384).decode(errors='replace')
+
 def main(q):
     os.chdir(q['root'] or os.path.expanduser('~'))
     op=q['op']
     if op in ('workspace','workspace-push'):
         return workspace(q)
+    if op=='inspect':
+        return inspect_vm(q['query'])
     if op=='open':
         return os.getcwd()
     if op=='run':

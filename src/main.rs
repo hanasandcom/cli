@@ -870,6 +870,7 @@ Tab completes commands, paths, models and agent names. Up/Down recall prompts. A
 /more  /all       Next inventory page or full list
 /workspace status PATH Compare local and SSH files
 /workspace sync PATH   Sync safe changes both ways
+/inspect          SSH resources · services · logs NAME · health PORT /path
 /remote ALIAS [PATH] Open SSH workspace
 /local            Return to local
 /run COMMAND      Run in remote workspace

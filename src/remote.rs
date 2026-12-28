@@ -54,7 +54,7 @@ pub fn prompt() -> String {
 }
 pub fn context(local: &str, task: &str) -> String {
     if let Some(vm) = target() {
-        format!("{}\nOnly work on the selected POSIX SSH VM {:?}, directory {:?}. All run, file and Git actions execute there. Use relative file paths. Never assume a prior local result describes this VM. Browser tools unavailable.",crate::actions::INSTRUCTIONS,vm.alias,vm.root)
+        format!("{}\nOnly work on the selected POSIX SSH VM {:?}, directory {:?}. All run, file and Git actions execute there. Use relative file paths. Never assume a prior local result describes this VM. Use the inspect action with command resources, services, service NAME, logs NAME or health PORT /path for requested read-only diagnostics. Browser tools unavailable.",crate::actions::INSTRUCTIONS,vm.alias,vm.root)
     } else {
         format!("{}{}", local, crate::project::context(task))
     }
@@ -133,6 +133,7 @@ impl Target {
     }
     fn execute(&self, a: &Action) -> Result<String> {
         let q = match a {
+            Action::Inspect { command } => json!({"op":"inspect","query":command}),
             Action::Run { command } => json!({"op":"run","cmd":command}),
             Action::Read { path } => json!({"op":"read","path":path}),
             Action::Create { path, content } => {
@@ -330,6 +331,14 @@ pub fn command(prompt: &str, guest: bool) -> Result<bool> {
     }
     let Some(t) = target() else { return Ok(false) };
     let result = match cmd {
+        "inspect"
+            if matches!(
+                arg.split_whitespace().next(),
+                Some("resources" | "services" | "service" | "logs" | "health")
+            ) =>
+        {
+            t.text(json!({"op":"inspect","query":arg}))?
+        }
         "push" | "pull" if prompt.starts_with('/') => sync(&t, cmd, arg)?,
         "run" if prompt.starts_with('/') => t.text(json!({"op":"run","cmd":arg}))?,
         "git"

@@ -57,6 +57,9 @@ pub(crate) enum Action {
     Symbols {
         query: String,
     },
+    Inspect {
+        command: String,
+    },
     Github {
         command: String,
     },
@@ -148,6 +151,7 @@ fn apply(action: Action) -> Result<String> {
             println!("Visual");
             return crate::coding::visual(url, expect.as_deref());
         }
+        Action::Inspect { .. } => anyhow::bail!("Select a remote workspace"),
         Action::Github { command } => return crate::github::run(command),
         Action::Git { mode } => {
             println!("Git {mode:?}");
