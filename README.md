@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.43 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.44 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -276,3 +276,9 @@ Click a turn or use ↑ and ↓. Scroll the message with the wheel or Page Up an
 ## Verification
 
 `hanasand doctor` checks tool discovery without signing in. `hanasand benchmark` measures seven version launches, context compaction on synthetic messages and source indexing in the current directory. No prompt is sent. Run `python3 scripts/smoke.py target/debug/hanasand` on Unix to exercise guest mode, queue editing, usage and fullscreen input with a temporary profile. Completed actions keep lengthy output under `output`.
+
+## Nix flakes
+
+On Linux with flakes enabled use `nix run github:hanasandcom/cli` or `nix profile install github:hanasandcom/cli`. Both command names are installed. Use Nix to upgrade the profile. The flake follows the latest verified binary manifest, which may trail the source while a release is being published.
+
+For Home Manager, add `inputs.hanasand.url = "github:hanasandcom/cli";` to the flake, include `inputs.hanasand.homeManagerModules.default` in the modules list and set `programs.hanasand.enable = true;`.
