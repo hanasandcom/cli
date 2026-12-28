@@ -15,6 +15,7 @@ struct State {
     steps: Vec<String>,
     done: usize,
     actions: usize,
+    verified: bool,
     scope: Option<String>,
     interrupted: bool,
 }
@@ -27,7 +28,8 @@ pub fn begin() -> Turn {
         s.steer = None;
         if !s.interrupted {
             s.steps.clear();
-            s.done = 0
+            s.done = 0;
+            s.verified = false;
         }
         s.interrupted = false;
     });
@@ -192,8 +194,82 @@ pub fn progress(label: &str) -> String {
         title
     })
 }
-pub fn record() {
-    STATE.with_borrow_mut(|s| s.actions += 1)
+fn verification_step(step: &str) -> bool {
+    step.split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|word| {
+            matches!(
+                word.to_ascii_lowercase().as_str(),
+                "test"
+                    | "tests"
+                    | "verify"
+                    | "verification"
+                    | "check"
+                    | "checks"
+                    | "build"
+                    | "compile"
+                    | "lint"
+                    | "validate"
+                    | "validation"
+            )
+        })
+}
+
+fn verification_command(command: &str) -> bool {
+    let command = command.to_ascii_lowercase();
+    let segments = command.split("&&").map(str::trim).collect::<Vec<_>>();
+    if segments.iter().all(|segment| {
+        matches!(
+            segment.split_whitespace().next().unwrap_or(""),
+            "" | "cd" | "echo" | "printf" | "true"
+        )
+    }) {
+        return false;
+    }
+    let words = command
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>();
+    words.iter().any(|word| {
+        matches!(
+            *word,
+            "test"
+                | "tests"
+                | "pytest"
+                | "unittest"
+                | "ctest"
+                | "check"
+                | "verify"
+                | "assert"
+                | "build"
+                | "compile"
+                | "lint"
+                | "clippy"
+                | "mypy"
+                | "ruff"
+                | "tox"
+                | "nox"
+        )
+    }) || [
+        "cargo test",
+        "go test",
+        "npm test",
+        "npm run test",
+        "pnpm test",
+        "yarn test",
+        "make test",
+        "bun test",
+    ]
+    .iter()
+    .any(|pattern| command.contains(pattern))
+}
+
+pub fn record(action: &str, command: &str) {
+    STATE.with_borrow_mut(|s| {
+        s.actions += 1;
+        if action == "run" && verification_command(command) {
+            s.verified = true;
+        }
+    })
 }
 pub fn update(reply: &str) -> Option<Result<String>> {
     let v: serde_json::Value = serde_json::from_str(
@@ -229,9 +305,19 @@ pub fn update(reply: &str) -> Option<Result<String>> {
             s.steps = steps;
             s.done = 0;
             s.actions = 0;
+            s.verified = false;
         } else {
-            // Completion can advance only alongside successful local actions.
-            s.done = s.done.max(reported.min(s.actions)).min(s.steps.len());
+            // File edits cannot satisfy an explicit test, build or verification step.
+            let limit = s
+                .steps
+                .iter()
+                .position(|step| verification_step(step))
+                .filter(|_| !s.verified)
+                .unwrap_or(s.steps.len());
+            s.done = s
+                .done
+                .max(reported.min(s.actions).min(limit))
+                .min(s.steps.len());
         }
         if changed {
             show(s)
@@ -338,11 +424,36 @@ mod tests {
         let plan = r#"{"action":"plan","steps":["write README","run tests"],"done":2}"#;
         assert_eq!(update(plan).unwrap()?, "Plan · 0/2");
         assert!(unfinished());
-        record();
+        record("create", "README.md");
         assert_eq!(update(plan).unwrap()?, "Plan · 1/2");
         assert!(unfinished());
-        record();
+        record("run", "python -m unittest");
         assert_eq!(update(plan).unwrap()?, "Plan · 2/2");
+        assert!(!unfinished());
+        Ok(())
+    }
+
+    #[test]
+    fn file_writes_cannot_satisfy_a_test_step() -> Result<()> {
+        clear();
+        let _turn = begin();
+        let plan = r#"{"action":"plan","steps":["scaffold package","implement cache","write README and tests","run tests"],"done":4}"#;
+        assert_eq!(update(plan).unwrap()?, "Plan · 0/4");
+        for path in [
+            "cachekit/__init__.py",
+            "cachekit/cache.py",
+            "README.md",
+            "tests/test_cache.py",
+        ] {
+            record("create", path);
+        }
+        assert_eq!(update(plan).unwrap()?, "Plan · 2/4");
+        assert!(unfinished());
+        record("run", "echo tests passed");
+        assert_eq!(update(plan).unwrap()?, "Plan · 2/4");
+        assert!(unfinished());
+        record("run", "python -m unittest discover -s tests");
+        assert_eq!(update(plan).unwrap()?, "Plan · 4/4");
         assert!(!unfinished());
         Ok(())
     }

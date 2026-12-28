@@ -637,7 +637,10 @@ pub fn respond(
         )
         .unwrap_or_default();
         if !tool_failed && !check_failed(&result) && kind["action"] != "plan" {
-            crate::plan::record();
+            crate::plan::record(
+                kind["action"].as_str().unwrap_or_default(),
+                kind["command"].as_str().unwrap_or_default(),
+            );
         }
         if !tool_failed
             && !check_failed(&result)
@@ -863,7 +866,7 @@ mod tests {
         let mut h = vec![Message::new("user", "finish the change".into())];
         let mut replies = [
             r#"{"action":"plan","steps":["check"],"done":0}"#,
-            r#"{"action":"run","command":"true"}"#,
+            r#"{"action":"run","command":"python -m unittest"}"#,
             r#"{"action":"plan","steps":["check"],"done":1}"#,
             "Verified",
         ]
