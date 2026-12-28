@@ -65,7 +65,7 @@ fn syntax(mut s: &str) -> String {
     }
     out
 }
-fn line(s: &str, code: bool) -> String {
+pub(crate) fn line(s: &str, code: bool) -> String {
     if let Some(lang) = s.trim_start().strip_prefix("```") {
         return paint("90", &format!("─ {}", lang.trim()));
     }

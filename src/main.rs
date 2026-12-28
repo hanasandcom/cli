@@ -40,6 +40,7 @@ mod timeline;
 mod ui;
 mod usage;
 mod viewer;
+mod watch;
 mod web;
 fn show_preview(msg: &chat::Message) {
     if let Some(rows) = &msg.targets {
@@ -572,7 +573,8 @@ fn run() -> Result<()> {
             }
             viewer::clear();
         }
-        if let Some(result) = viewer::command(&prompt, &history) {
+        if let Some(result) = watch::command(&prompt).or_else(|| viewer::command(&prompt, &history))
+        {
             if let Err(e) = result {
                 eprintln!("{}", printable(&e.to_string()));
             }
@@ -921,7 +923,7 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /export [N] FILE  Save scene as .obj, .stl or .gltf
 /3d               Reopen the latest 3D scene in this chat
 /3d SUBJECT       Ask the model for an interactive 3D scene
-/preview          Reopen the latest visualization or inventory
+/preview [URL|FILE]  Live preview or latest result
 /offline          Local model
 /version          Show installed version
 /versions         Show CLI versions and release notes

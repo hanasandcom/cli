@@ -224,7 +224,7 @@ impl Page {
         thread::sleep(Duration::from_millis(180));
         Ok(())
     }
-    fn shot(&mut self) -> Result<String> {
+    fn pixels(&mut self) -> Result<Vec<u8>> {
         let r = self.call(
             "Page.captureScreenshot",
             json!({"format":"png","captureBeyondViewport":false}),
@@ -234,6 +234,10 @@ impl Page {
             bytes.len() < 32 * 1024 * 1024 && bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
             "Invalid screenshot"
         );
+        Ok(bytes)
+    }
+    fn shot(&mut self) -> Result<String> {
+        let bytes = self.pixels()?;
         let path = std::env::current_dir()?.join(format!(
             "{}-{}.png",
             if self.mobile { "mobile" } else { "desktop" },
@@ -296,6 +300,9 @@ impl Page {
             .take(160)
             .collect())
     }
+}
+pub fn frame() -> Result<Vec<u8>> {
+    CURRENT.with_borrow_mut(|p| p.as_mut().context("Page closed")?.pixels())
 }
 pub fn execute(input: &str) -> Result<String> {
     ensure!(!crate::remote::active(), "Switch to local first");

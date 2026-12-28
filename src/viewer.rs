@@ -84,7 +84,7 @@ fn local(models: Vec<Model>) -> Result<()> {
     }
     CURRENT.with_borrow_mut(|list| {
         anyhow::ensure!(!list.is_empty(), "No model");
-        view(list, Camera::default(), None, 0, 0).map(|_| ())
+        view(list, Camera::default(), None, 0, 0, None).map(|_| ())
     })
 }
 pub fn command(prompt: &str, history: &[Message]) -> Option<Result<()>> {
@@ -183,11 +183,16 @@ fn show(
     }
     let mut models = models_for(m);
     if updates.is_none() {
-        let result = view(&mut models, cam, None, attempt, count(m));
+        let result = view(&mut models, cam, None, attempt, count(m), None);
         CURRENT.with_borrow_mut(|old| *old = models);
         return result;
     }
-    view(&mut models, cam, updates, attempt, count(m))
+    view(&mut models, cam, updates, attempt, count(m), None)
+}
+pub fn watch(path: &std::path::Path) -> Result<()> {
+    let mut models = vec![crate::mesh::load(path)?];
+    view(&mut models, Camera::default(), None, 0, 0, Some(path))?;
+    Ok(())
 }
 fn view(
     models: &mut Vec<Model>,
@@ -195,10 +200,13 @@ fn view(
     updates: Option<&Receiver<Update>>,
     mut attempt: u64,
     mut parts: usize,
+    source: Option<&std::path::Path>,
 ) -> Result<Resume> {
+    let modified = || source.and_then(|p| p.metadata().ok()?.modified().ok());
+    let mut stamp = modified();
     let mut selected = 0;
     let mut inspect = false;
-    let original = if updates.is_some() {
+    let mut original = if updates.is_some() {
         vec![]
     } else {
         models.clone()
@@ -292,6 +300,19 @@ fn view(
         loop {
             if crate::interrupt::cancelled() {
                 return Ok(Resume::Fresh);
+            }
+            if let Some(path) = source {
+                let next = modified();
+                if next.is_some() && next != stamp {
+                    if let Ok(m) = crate::mesh::load(path) {
+                        *models = vec![m];
+                        original = models.clone();
+                        index = 0;
+                        selected = 0;
+                        stamp = next;
+                        break;
+                    }
+                }
             }
             if let Some(rx) = updates {
                 let mut changed = false;

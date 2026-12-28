@@ -144,6 +144,16 @@ pub fn show(path: &Path) -> Result<()> {
         }
     }
 }
+pub fn screenshot(data: &[u8], w: usize, h: usize) -> Result<String> {
+    let image = image::load_from_memory_with_format(data, image::ImageFormat::Png)?.into_rgba8();
+    Ok(View::default().frame(
+        &image,
+        w.min(320),
+        h.min(140) * 2,
+        std::env::var_os("NO_COLOR").is_none(),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,4 +1,5 @@
 [
+  ["0.1.61", "Refresh web, Markdown, flowchart and 3D previews in the terminal."],
   ["0.1.60", "Combine dragged files, screenshots and typed prompts."],
   ["0.1.59", "Snapshot Git workspaces before turns and support reversible rewind."],
   ["0.1.58", "Diagnose failed checks and retry repairs within the turn."],
