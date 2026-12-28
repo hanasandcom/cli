@@ -315,13 +315,22 @@ pub fn command(prompt: &str) -> Result<bool> {
     let input = lower.strip_prefix('/').unwrap_or(&lower);
     let id = input
         .strip_prefix("restore ")
+        .or_else(|| input.strip_prefix("undo "))
         .and_then(|s| s.trim().parse::<u64>().ok());
     if id.is_none() && !matches!(input, "undo" | "checkpoints" | "restore") {
         return Ok(false);
     }
     let mut j = journal()?;
     if let Some(id) = id {
-        j.restore(id, false)?;
+        let undo = input.starts_with("undo ");
+        if undo {
+            anyhow::ensure!(
+                j.entries.iter().any(|r| r.id == id && r.undo.is_none())
+                    && !j.entries.iter().any(|r| r.undo == Some(id)),
+                "No pending change #{id}"
+            );
+        }
+        j.restore(id, undo)?;
     } else if input == "undo" {
         let Some(id) = j.next_undo() else {
             println!("Nothing to undo.");

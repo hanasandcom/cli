@@ -189,6 +189,64 @@ fn record(s: String) {
 }
 pub fn diff(old: Option<&str>, new: Option<&str>) {
     let mut rows = Vec::new();
+    if let (Some(a), Some(b)) = (old, new) {
+        let x = a.split_inclusive('\n').collect::<Vec<_>>();
+        let y = b.split_inclusive('\n').collect::<Vec<_>>();
+        let start = x.iter().zip(&y).take_while(|(a, b)| a == b).count();
+        let tail = x[start..]
+            .iter()
+            .rev()
+            .zip(y[start..].iter().rev())
+            .take_while(|(a, b)| a == b)
+            .count();
+        let x = &x[start..x.len() - tail];
+        let y = &y[start..y.len() - tail];
+        let mut count = 0;
+        for i in 0..x.len().max(y.len()) {
+            if x.get(i) == y.get(i) {
+                continue;
+            }
+            if count >= 1000 {
+                rows.push("…".into());
+                break;
+            }
+            count += 1;
+            let a = x.get(i).copied().unwrap_or("");
+            let b = y.get(i).copied().unwrap_or("");
+            let left = a.chars().zip(b.chars()).take_while(|(a, b)| a == b).count();
+            let right = a
+                .chars()
+                .rev()
+                .zip(b.chars().rev())
+                .take(a.chars().count().min(b.chars().count()) - left)
+                .take_while(|(a, b)| a == b)
+                .count();
+            for (s, sign, col, bold) in [(a, "-", "31", "1;31"), (b, "+", "32", "1;32")] {
+                if s.is_empty() {
+                    continue;
+                }
+                let l = s.chars().take(left).map(char::len_utf8).sum::<usize>();
+                let r = s.len()
+                    - s.chars()
+                        .rev()
+                        .take(right)
+                        .map(char::len_utf8)
+                        .sum::<usize>();
+                let part = |s: &str| printable(s.trim_end_matches('\n'));
+                rows.push(format!(
+                    "{}{}{}{}",
+                    paint(col, &format!("{:>4} {sign} ", start + i + 1)),
+                    paint(col, &part(&s[..l])),
+                    paint(bold, &part(&s[l..r])),
+                    paint(col, &part(&s[r..]))
+                ));
+            }
+        }
+        if !rows.is_empty() {
+            compact(rows.join("\n"))
+        }
+        return;
+    }
     for (side, sign, color) in [(old, "-", "31"), (new, "+", "32")] {
         if let Some(text) = side {
             for row in printable(text).split_terminator('\n').take(2000) {

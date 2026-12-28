@@ -40,7 +40,7 @@ fn project_root(dir: &Path) -> bool {
 }
 
 // Only relative source filenames enter the index. Never follow directory links.
-fn scan(root: &Path) -> Vec<String> {
+pub(crate) fn scan(root: &Path) -> Vec<String> {
     let mut files = Vec::new();
     let mut dirs = vec![root.to_path_buf()];
     let mut remaining = 16000usize;

@@ -8,6 +8,7 @@ mod commands;
 mod desktop;
 mod dev;
 mod display;
+mod editing;
 mod guest;
 mod history;
 mod live;
@@ -291,6 +292,14 @@ fn run() -> Result<()> {
             }
         }
         match tasks::command(&prompt, &account) {
+            Ok(true) => continue,
+            Err(e) => {
+                eprintln!("{}", printable(&e.to_string()));
+                continue;
+            }
+            Ok(false) => {}
+        }
+        match editing::command(&prompt) {
             Ok(true) => continue,
             Err(e) => {
                 eprintln!("{}", printable(&e.to_string()));
@@ -627,7 +636,8 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /resume [number]  Pick a chat or open its number
 /prev  /next      Switch between saved chats
 /history          Read the current transcript
-/undo             Undo the most recent direct file change
+/symbols NAME     Find declarations
+/undo [NUMBER]    Undo latest or selected change
 /checkpoints      List file snapshots in this directory
 /restore NUMBER   Restore one file to before a checkpoint
 /clear            Clear screen without leaving chat (Ctrl+L)

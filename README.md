@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.26 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.27 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -166,3 +166,9 @@ macOS uses Dictation (English or Norwegian Edit menu, Accessibility permission).
 ## Recovery
 
 Use `retry` to reopen interrupted work in the same workspace. `continue` resumes an unfinished turn in the open chat. Connection retries happen before sending a prompt. The CLI verifies local file writes and deletions, flags failed checks and pauses after three consecutive identical failed commands.
+
+## Editing
+
+Use `symbols NAME` for case-insensitive declaration search in the local source index. It uses syntax heuristics, scans up to 4,000 files and 64 MiB, and returns up to 60 matches. Use `output` for expanded results.
+
+The agent can preflight up to 16 replacements together and show numbered changes. Each file gets a checkpoint. A write failure can leave earlier files saved. Use `checkpoints`, then `undo NUMBER` to undo one change if that file still matches. Undo newer edits to the same file first.
