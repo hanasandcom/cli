@@ -20,6 +20,7 @@ fn show_preview(msg: &chat::Message) {
         print!("{}", preview::render(card));
     }
 }
+mod infra;
 mod input;
 mod interrupt;
 mod sync;
@@ -222,6 +223,14 @@ fn run() -> Result<()> {
                 continue;
             }
         }
+        match infra::command(&prompt, &client.borrow(), library.chat_id(), guest) {
+            Ok(true) => continue,
+            Err(e) => {
+                eprintln!("{}", printable(&e.to_string()));
+                continue;
+            }
+            Ok(false) => {}
+        }
         match library.command(&prompt, &mut history) {
             Ok(true) => continue,
             Err(e) => {
@@ -390,6 +399,7 @@ const HELP: &str = r#"Type commands with or without a slash. Esc or Ctrl+C retur
 Up/Down recall prompts. Alt+Enter or Shift+Enter adds a line.
 ~ indicates estimated output tokens (four characters per token).
 /output           Browse recent tool output. Esc collapses it.
+/infra            VM, host, deployment and console commands
 /menu             Open the main menu
 /remember NOTE    Save a local project note included in model context
 /memory           Show project notes (guests use temporary notes)
