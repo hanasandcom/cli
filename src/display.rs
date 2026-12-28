@@ -12,7 +12,10 @@ use std::{
 use unicode_width::UnicodeWidthStr;
 
 pub(crate) fn paint(code: &str, text: &str) -> String {
-    if std::env::var_os("NO_COLOR").is_some() || !io::stdout().is_terminal() {
+    if !crate::productivity::color()
+        || std::env::var_os("NO_COLOR").is_some()
+        || !io::stdout().is_terminal()
+    {
         text.into()
     } else {
         format!("\x1b[{code}m{text}\x1b[0m")

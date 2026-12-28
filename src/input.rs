@@ -225,6 +225,9 @@ fn read_prompt(prompt: &str, account: &str) -> Result<String> {
     let mut at = PAST.with_borrow(Vec::len);
     let mut draft = String::new();
     let mut line = Line::default();
+    if recall {
+        line.insert(&crate::productivity::draft());
+    }
     let mut row = line.render(prompt, 0, recall)?;
     loop {
         if recall && !account.is_empty() && !event::poll(std::time::Duration::from_secs(2))? {
@@ -275,6 +278,21 @@ fn read_prompt(prompt: &str, account: &str) -> Result<String> {
                 line.insert(&value);
                 if key.code == KeyCode::Enter && !value.ends_with(' ') {
                     break;
+                }
+            }
+            Event::Key(key) if recall && crate::productivity::shortcut(key).is_some() => {
+                let cmd = crate::productivity::shortcut(key).unwrap();
+                if cmd == "paste" {
+                    let before = line.text.iter().collect::<String>();
+                    line = Line::default();
+                    line.insert(&format!("/paste {before}"));
+                } else if line.text.is_empty() {
+                    line.insert(&format!("/{cmd}"));
+                    if cmd == "attach" {
+                        line.insert(" ")
+                    } else {
+                        break;
+                    }
                 }
             }
             Event::Key(key) if cancel_key(key) => {
@@ -341,6 +359,9 @@ fn read_prompt(prompt: &str, account: &str) -> Result<String> {
             Event::Key(key) => {
                 line.selected = 0;
                 line.edit(key)
+            }
+            Event::Paste(text) if recall && line.text.is_empty() => {
+                line.insert(&crate::productivity::dropped(&text).unwrap_or(text))
             }
             Event::Paste(text) => line.insert(&text),
             Event::Resize(..) => {}

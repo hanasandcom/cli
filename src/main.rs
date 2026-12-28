@@ -16,6 +16,7 @@ mod model_export;
 mod nav;
 mod picture;
 mod preview;
+mod productivity;
 mod project;
 mod remote;
 mod tasks;
@@ -170,6 +171,7 @@ fn run() -> Result<()> {
         "Use an interactive terminal for chat"
     );
     let executable = env::current_exe()?;
+    productivity::load();
     update::background();
     let cwd = env::current_dir()?;
     let (client, _, account, label) = if matches!(args.as_str(), "guest" | "--guest") {
@@ -250,6 +252,19 @@ fn run() -> Result<()> {
                 ensure!(cmd.status()?.success(), "Restart failed");
                 return Ok(());
             }
+        }
+        let cmd = prompt.strip_prefix('/').unwrap_or(&prompt);
+        if cmd == "voice" {
+            if let Err(e) = productivity::voice() {
+                eprintln!("{}", printable(&e.to_string()));
+            }
+            continue;
+        }
+        if cmd == "settings" || cmd.starts_with("settings ") {
+            if let Err(e) = productivity::settings(cmd.strip_prefix("settings").unwrap().trim()) {
+                eprintln!("{}", printable(&e.to_string()));
+            }
+            continue;
         }
         if prompt == "/clear" {
             input::clear_screen()?;
@@ -467,6 +482,17 @@ fn run() -> Result<()> {
             library.task_save(&history)?;
             continue;
         }
+        let attachment = match productivity::attach(&prompt) {
+            Ok(Some((title, body))) => {
+                prompt = title;
+                Some(body)
+            }
+            Ok(None) => None,
+            Err(e) => {
+                eprintln!("{}", printable(&e.to_string()));
+                continue;
+            }
+        };
         if prompt.starts_with('/') && !prompt.contains(' ') && !prompt[1..].contains('/') {
             println!("Unknown command. Type /help for commands.");
             continue;
@@ -478,7 +504,12 @@ fn run() -> Result<()> {
         if let Err(e) = chat::respond(
             &mut history,
             |turns| {
-                let reply = chat::request(&client.borrow(), turns)?;
+                let body = attachment.as_ref().filter(|_| {
+                    turns
+                        .last()
+                        .is_some_and(|m| m.role == "user" && !m.content.starts_with("Local result"))
+                });
+                let reply = chat::request_attached(&client.borrow(), turns, body)?;
                 if let Some(reply) = reply {
                     return Ok(reply);
                 }
@@ -491,7 +522,7 @@ fn run() -> Result<()> {
                     std::process::exit(1)
                 }
                 client.replace(renewed);
-                chat::request(&client.borrow(), turns)?
+                chat::request_attached(&client.borrow(), turns, body)?
                     .ok_or_else(|| anyhow::anyhow!("Sign-in required"))
             },
             |turns| library.task_save(turns),
@@ -541,6 +572,10 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /push PATH        Copy local to remote
 /pull PATH        Copy remote to local
 /infra            VM, host, deployment and console commands
+/voice            Dictate into prompt
+/paste            Send clipboard image with optional question
+/attach PATH      Send file · append | question
+/settings         Preferences and shortcuts
 /restart          Restart CLI
 /menu             Open the main menu
 /background TASK  Start a local agent

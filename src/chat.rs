@@ -101,12 +101,27 @@ fn payload(history: &[Message]) -> Result<serde_json::Value> {
 }
 
 pub fn request(client: &Client, history: &[Message]) -> Result<Option<String>> {
+    request_attached(client, history, None)
+}
+pub fn request_attached(
+    client: &Client,
+    history: &[Message],
+    body: Option<&serde_json::Value>,
+) -> Result<Option<String>> {
     let id = crate::live::chat_id();
     let clean: Vec<_> = history
         .iter()
         .map(|m| Message::new(&m.role, m.content.clone()))
         .collect();
-    let messages = serde_json::to_value(&clean)?;
+    let mut messages = serde_json::to_value(&clean)?;
+    let attached = body.is_some();
+    if let Some(content) = body {
+        let last = messages
+            .as_array_mut()
+            .and_then(|a| a.last_mut())
+            .context("No attachment prompt")?;
+        last["content"] = content.clone();
+    }
     let client = client.clone();
     let latest = clean.last().context("No prompt")?.content.clone();
     let answer = crate::guest::wait(move |stream| {
@@ -115,6 +130,7 @@ pub fn request(client: &Client, history: &[Message]) -> Result<Option<String>> {
         }
         match crate::live::request(id.clone(), messages, false, &stream) {
             Ok(answer) => Ok(answer),
+            Err(e) if attached => Err(e),
             Err(error)
                 if error.downcast_ref::<tungstenite::Error>().is_some_and(|e| {
                     matches!(e, tungstenite::Error::Http(_) | tungstenite::Error::Tls(_))

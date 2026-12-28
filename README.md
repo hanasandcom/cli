@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.24 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.25 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -149,3 +149,16 @@ Signed in, use `remote build-vm /srv/project` or `remote user@alias` for the rem
 Agent file operations, foreground subagents and shell commands run on the selected VM. Use `/run cargo test`, `/run npm run build` or `git status` directly. Shell commands run with your SSH permissions and can leave the project directory. Responses time out after 180 seconds. Check remote state after disconnects. Remote changes are not journalled. Background agents and local browser tools require local mode.
 
 `/push src` and `/pull src` copy a relative file or directory between the launch directory and the VM. Existing differences are skipped. Use `/pull --replace src` or `/push --replace src` to overwrite them. No deletions. Pulls create local checkpoints. Limits are 500 files and 16 MiB per transfer. Only contents are copied. Hidden files, symlinks and common build directories are excluded. Transfers can partially complete on error.
+### Input
+
+| Key | Command | Action |
+| --- | --- | --- |
+| F2 | `/voice` | Dictate a draft. Press Enter to send. |
+| F3 or Ctrl+V | `/paste describe this` | Send a clipboard image with the question on Enter. |
+| F4 | `/attach PATH \| question` | Attach one file. Drop a file at an empty prompt in terminals with bracketed paste, or press F4 before dropping. |
+
+PNG and JPEG up to 3 MiB, UTF-8 text up to 32 KiB. Attachments go to the model on Enter. CLI chat history stores the filename and question. Remote sessions disable local attachments and dictation.
+
+macOS uses Dictation (English or Norwegian Edit menu, Accessibility permission). Windows uses System.Speech. On Linux set `HANASAND_VOICE` to the absolute path of an executable that records and prints a transcript within 60 seconds. This overrides the default on any platform. Linux clipboard images need `wl-paste` or `xclip`.
+
+`/settings` shows local preferences. Use `/settings color off`, `/settings bind F5 chats`, `/settings bind F5 off` or `/settings reset`. Bind F1–F12 to voice, paste, attach, chats, menu, help, tasks, clear, history, output, vms, hosts or settings.
