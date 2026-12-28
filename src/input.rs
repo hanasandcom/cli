@@ -184,9 +184,6 @@ pub fn clear_screen() -> io::Result<()> {
 pub fn read_line(prompt: &str) -> Result<String> {
     read_prompt(prompt, false)
 }
-pub fn read_menu() -> Result<String> {
-    read_prompt("Choose a number or type a command (Esc quits) › ", true)
-}
 fn read_prompt(prompt: &str, menu: bool) -> Result<String> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         print!("{prompt}");
@@ -218,6 +215,14 @@ fn read_prompt(prompt: &str, menu: bool) -> Result<String> {
                 crate::interrupt::cancel();
                 line = Line::default();
                 break;
+            }
+            Event::Key(key) if recall && key.code == KeyCode::Tab => {
+                let before = line.text[..line.cursor].iter().collect::<String>();
+                if let Some(new) = crate::nav::complete(&before)? {
+                    line.text.drain(..line.cursor);
+                    line.cursor = 0;
+                    line.insert(&new);
+                }
             }
             Event::Key(key) if recall && matches!(key.code, KeyCode::Up | KeyCode::Down) => {
                 PAST.with_borrow(|items| {

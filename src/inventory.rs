@@ -238,6 +238,43 @@ pub fn page(all: bool) {
         )
     })
 }
+pub fn browse(title: &str, rows: &[Value]) -> anyhow::Result<()> {
+    if rows.is_empty() || !crate::nav::interactive() {
+        show(rows);
+        return Ok(());
+    }
+    let t = Table::new(rows);
+    let labels = t
+        .rows
+        .iter()
+        .map(|r| {
+            format!(
+                "{} {:<11} {:<30} {}  {}  {}",
+                status(&r[1]).0,
+                r[1],
+                r[0],
+                r[2],
+                r[3],
+                r[4]
+            )
+        })
+        .collect::<Vec<_>>();
+    let choice = crate::nav::pick(title, &labels, false)?;
+    if let crate::nav::Pick::Index(i) = choice {
+        let mut detail = Table {
+            rows: vec![t.rows[i].clone()],
+            next: 0,
+        };
+        let w = crossterm::terminal::size()?.0;
+        print!(
+            "{}",
+            detail.render(if w < 10 { 80 } else { w.into() }, 24, true)
+        );
+    }
+    LAST.with_borrow_mut(|last| *last = t);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

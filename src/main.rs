@@ -9,6 +9,7 @@ mod display;
 mod guest;
 mod history;
 mod live;
+mod nav;
 mod preview;
 mod project;
 mod viewer;
@@ -45,11 +46,26 @@ fn menu(label: &str) -> Result<String> {
         } else {
             "Log out"
         };
-        println!("\nHanasand AI  ·  Main menu  ·  {label}\n\n  1  Return to chat     2  New chat\n  3  Switch chats       4  View history\n  5  Subagents          6  Settings and help\n  7  {account_action}            8  Quit\n");
-        let answer = input::read_menu()?;
-        if interrupt::take() {
-            continue;
-        }
+        let items = [
+            "Chat",
+            "New chat",
+            "Switch chats",
+            "History",
+            "Subagents",
+            "Help",
+            account_action,
+            "Quit",
+            "Restart",
+        ]
+        .iter()
+        .enumerate()
+        .map(|(i, s)| format!("{}  {s}", i + 1))
+        .collect::<Vec<_>>();
+        let answer = match nav::pick(&format!("Hanasand AI  ·  {label}"), &items, true)? {
+            nav::Pick::Index(i) => (i + 1).to_string(),
+            nav::Pick::Back => return Ok("/exit".into()),
+            nav::Pick::Command(cmd) => cmd,
+        };
         let choice = match answer.as_str() {
             "" | "1" => return Ok(String::new()),
             "2" => "/new",
@@ -60,6 +76,7 @@ fn menu(label: &str) -> Result<String> {
             "7" if guest::active() => "/login",
             "7" => "/logout",
             "8" => "/exit",
+            "9" => "/restart",
             other => {
                 let routed = commands::route(other);
                 if routed == "/menu" {
@@ -140,6 +157,7 @@ fn run() -> Result<()> {
         io::stdin().is_terminal(),
         "Use an interactive terminal for chat"
     );
+    let executable = env::current_exe()?;
     update::background();
     let cwd = env::current_dir()?;
     let (client, _, account, label) = if matches!(args.as_str(), "guest" | "--guest") {
@@ -194,6 +212,25 @@ fn run() -> Result<()> {
             continue;
         }
 
+        if prompt == "/restart" {
+            drop(library);
+            drop(_guest_lock);
+            drop(_checkpoint_guard);
+            let mut cmd = std::process::Command::new(&executable);
+            if guest {
+                cmd.arg("guest");
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::process::CommandExt;
+                return Err(cmd.exec().into());
+            }
+            #[cfg(not(unix))]
+            {
+                ensure!(cmd.status()?.success(), "Restart failed");
+                return Ok(());
+            }
+        }
         if prompt == "/clear" {
             input::clear_screen()?;
             continue;
@@ -400,7 +437,9 @@ fn run() -> Result<()> {
                 actions::execute(reply)
             },
         ) {
-            eprintln!("{}", printable(&e.to_string()))
+            if !interrupt::cancelled() {
+                eprintln!("{}", printable(&e.to_string()))
+            }
         }
     }
 }
@@ -412,12 +451,12 @@ fn main() {
 }
 
 const HELP: &str = r#"Type commands with or without a slash. Esc or Ctrl+C returns to the menu. Esc in the menu quits.
-Up/Down recall prompts. Alt+Enter or Shift+Enter adds a line.
+Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Enter adds a line.
 ~ indicates estimated output tokens (four characters per token).
 /output           Browse recent tool output. Esc collapses it.
 /more  /all       Next inventory page or full list
 /infra            VM, host, deployment and console commands
-/menu             Open the main menu
+/restart          Restart CLI\n/menu             Open the main menu
 /remember NOTE    Save a local project note included in model context
 /memory           Show project notes (guests use temporary notes)
 /forget           Clear notes for this project

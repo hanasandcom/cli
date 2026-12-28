@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.16 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.17 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -105,3 +105,5 @@ Sign in, then type infra to see infrastructure commands. Try “show my vms”, 
 Use dashboard or dashboard VM for the latest VM samples. Tab switches between compute and network, arrows scroll, R requests a refresh and Q exits. Dashes indicate missing data. The network view includes sample timestamps. Terminal consoles use authenticated sessions and F10 or Ctrl+] to disconnect. Desktop-only VMs require a graphical client. The console allows basic ANSI colors and cursor motion and filters terminal queries and clipboard operations. Direct terminal sessions and resource actions stay out of chat history.
 
 VM and host lists show active resources first. Use `/more` for the next page and `/all` for complete values.
+
+Use `restart` to relaunch the CLI. Guest sessions start fresh. Type to filter chats, VMs and hosts, use arrows to move, Enter to open and Esc to go back. Tab completes commands and paths.

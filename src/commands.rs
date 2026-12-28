@@ -18,6 +18,7 @@ pub fn route(text: &str) -> String {
         .find_map(|p| phrase.strip_prefix(p))
         .unwrap_or(phrase);
     let command = match phrase {
+        "restart" | "restart cli" | "start på nytt" => "/restart",
         "3d" => "/3d",
         "preview" | "show preview" | "forhåndsvisning" => "/preview",
         "menu" | "meny" | "show menu" | "vis meny" => "/menu",
@@ -235,6 +236,8 @@ mod tests {
             ("quit", "/exit"),
             ("3d", "/3d"),
             ("3d An Object", "/3d An Object"),
+            ("restart", "/restart"),
+            ("restart vm demo", "restart vm demo"),
             ("clear", "/clear"),
             ("/clear", "/clear"),
             ("new", "/new"),

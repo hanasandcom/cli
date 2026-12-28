@@ -39,6 +39,7 @@ pub struct Library {
     root: PathBuf,
     active: Option<Active>,
     // Keep numbers stable between /chats and /resume even when a chat is edited.
+    labels: Vec<String>,
     listed: Vec<PathBuf>,
     cloud: Option<Cloud>,
     remote: HashMap<PathBuf, Summary>,
@@ -102,6 +103,7 @@ impl Library {
             return Ok(Self {
                 root: PathBuf::new(),
                 active: None,
+                labels: vec![],
                 listed: vec![],
                 cloud: None,
                 remote: HashMap::new(),
@@ -123,6 +125,7 @@ impl Library {
         Ok(Self {
             root,
             active: None,
+            labels: vec![],
             listed: vec![],
             cloud: None,
             remote: HashMap::new(),
@@ -319,6 +322,7 @@ impl Library {
         }
         rows.retain(|(entry, _)| entry.title.to_lowercase().contains(&filter.to_lowercase()));
         rows.sort_by(|(a, p), (b, q)| b.updated.cmp(&a.updated).then(q.cmp(p)));
+        self.labels.clear();
         self.listed.clear();
         for (entry, path) in rows {
             let marker = if self.active.as_ref().is_some_and(|c| c.path == path) {
@@ -334,6 +338,12 @@ impl Library {
                 None => " [local]",
             };
             self.listed.push(path);
+            self.labels.push(format!(
+                "{marker} {:>3}  {:<9}  {}{tag}",
+                self.listed.len(),
+                age(entry.updated),
+                printable(&entry.title)
+            ));
             if show {
                 println!(
                     "{marker} {:>3}  {:<9} {:>3} messages  {}{tag}",
@@ -453,6 +463,16 @@ impl Library {
             });
         }
         match cmd {
+            "/chats" if crate::nav::interactive() => {
+                self.list(arg, false)?;
+                if self.listed.is_empty() {
+                    println!("No chats.");
+                } else if let crate::nav::Pick::Index(i) =
+                    crate::nav::pick("Chats", &self.labels, false)?
+                {
+                    self.resume(i, history)?
+                }
+            }
             "/chats" => self.list(arg, true)?,
             "/sync" => {
                 self.flush()?;
@@ -518,7 +538,7 @@ impl Library {
             "/resume" | "/switch" | "/continue" | "/prev" | "/next" => {
                 let pick = matches!(cmd, "/resume" | "/switch") && arg.is_empty();
                 if pick || self.listed.is_empty() || cmd == "/continue" {
-                    self.list("", pick)?
+                    self.list("", pick && !crate::nav::interactive())?
                 }
                 if self.listed.is_empty() {
                     println!("Start by sending a prompt.");
@@ -535,7 +555,12 @@ impl Library {
                         current.map_or(0, |i| (i + self.listed.len() - 1) % self.listed.len())
                     }
                     _ => {
-                        let choice = if pick {
+                        let choice = if pick && crate::nav::interactive() {
+                            match crate::nav::pick("Chats", &self.labels, false)? {
+                                crate::nav::Pick::Index(i) => (i + 1).to_string(),
+                                _ => return Ok(true),
+                            }
+                        } else if pick {
                             read_line("Chat number (Enter to cancel): ")?
                         } else {
                             arg.to_owned()
