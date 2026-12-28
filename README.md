@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.42 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.43 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -272,3 +272,7 @@ Click a turn or use ↑ and ↓. Scroll the message with the wheel or Page Up an
 ## Model and usage
 
 `models` lists clients advertised by the live connection. Select with `/models NAME`, or `models auto` for automatic routing. Selection applies to live requests in this process and is subject to server availability. `usage` groups completed live requests by model. `~` marks estimates based on text length or custom rates. Images and tool overhead are excluded from estimates. `rates INPUT OUTPUT` specifies USD per million tokens for subsequent calls using this selection. Missing prices display as —. These session estimates are not billing records.
+
+## Verification
+
+`hanasand doctor` checks tool discovery without signing in. `hanasand benchmark` measures seven version launches, context compaction on synthetic messages and source indexing in the current directory. No prompt is sent. Run `python3 scripts/smoke.py target/debug/hanasand` on Unix to exercise guest mode, queue editing, usage and fullscreen input with a temporary profile. Completed actions keep lengthy output under `output`.

@@ -243,7 +243,11 @@ pub fn key(first: Event) -> std::io::Result<()> {
             Event::Key(k) if crate::input::cancel_key(k) => {
                 STATE.with_borrow_mut(|s| {
                     if !text.trim().is_empty() {
-                        s.queue.push_front(text.trim().to_owned())
+                        if s.queue.len() < 32 {
+                            s.queue.push_front(text.trim().to_owned())
+                        } else {
+                            println!("Queue full")
+                        }
                     }
                 });
                 crate::interrupt::cancel();

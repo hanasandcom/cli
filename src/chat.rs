@@ -347,6 +347,7 @@ pub fn respond(
             return Ok(());
         };
         crate::plan::record();
+        let tool_failed = result.is_err();
         let mut result = result.unwrap_or_else(|e| format!("Failed: {e}"));
         let raw = &history.last().unwrap().content;
         let kind = serde_json::from_str::<serde_json::Value>(
@@ -356,10 +357,12 @@ pub fn respond(
                 .trim(),
         )
         .unwrap_or_default();
-        if matches!(
-            kind["action"].as_str(),
-            Some("run" | "create" | "edit" | "delete" | "visual" | "browser")
-        ) {
+        if tool_failed
+            || matches!(
+                kind["action"].as_str(),
+                Some("run" | "create" | "edit" | "delete" | "visual" | "browser")
+            )
+        {
             if check_failed(&result) {
                 failed = true;
                 if *raw == last_failure {
@@ -381,7 +384,7 @@ pub fn respond(
             }
         }
         if !crate::interrupt::cancelled() && !result.starts_with("Local subagent report") {
-            crate::display::result(&result);
+            crate::display::completed(&result);
         }
         history.push(Message::new(
             "user",

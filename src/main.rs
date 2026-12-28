@@ -1,5 +1,6 @@
 mod actions;
 mod agents;
+mod audit;
 mod auth;
 mod bridge;
 mod chat;
@@ -151,6 +152,9 @@ fn run() -> Result<()> {
     }
     let raw = env::args().skip(1).collect::<Vec<_>>().join(" ");
     let args = commands::route(&raw);
+    if audit::command(&args)? {
+        return Ok(());
+    }
     let mut initial = None;
     match args.as_str() {
         "/versions" => {
@@ -476,6 +480,14 @@ fn run() -> Result<()> {
             }
             _ => {}
         }
+        match audit::command(&prompt) {
+            Ok(true) => continue,
+            Err(e) => {
+                eprintln!("{}", printable(&e.to_string()));
+                continue;
+            }
+            _ => {}
+        }
         match usage::command(&prompt) {
             Ok(true) => continue,
             Err(e) => {
@@ -699,7 +711,7 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /queue drop N     Remove prompt
 /queue run        Run in order
 /summary          Last turn · steps and explanations
-/handoff [NOTE]   Sync workspace progress and show link\n/takeover URL     Open a synced chat\n/usage            Session tokens and costs\n/models [NAME]    List models or select one · auto resets\n/rates IN OUT     USD per million tokens\n/context          Model and local chat budget
+/handoff [NOTE]   Sync workspace progress and show link\n/takeover URL     Open a synced chat\n/doctor           Check local tools\n/benchmark        Measure local performance\n/usage            Session tokens and costs\n/models [NAME]    List models or select one · auto resets\n/rates IN OUT     USD per million tokens\n/context          Model and local chat budget
 /guidance         Project AGENTS.md
 /vms              Virtual machines
 /hosts            Hosts

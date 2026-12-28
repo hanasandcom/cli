@@ -130,8 +130,11 @@ pub fn command(prompt: &str) -> Result<bool> {
                 )
             };
             println!(
-                "{model}  {} calls  {mark}{} in  {mark}{} out  {price}",
-                r.requests, r.input, r.output
+                "{model}  {} {}  {mark}{} in  {mark}{} out  {price}",
+                r.requests,
+                if r.requests == 1 { "call" } else { "calls" },
+                r.input,
+                r.output
             );
         }
     } else if raw == "models" {

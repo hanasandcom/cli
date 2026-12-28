@@ -273,6 +273,20 @@ fn compact(text: String) {
     }
     record(text)
 }
+pub fn completed(text: &str) {
+    let safe = printable(text);
+    if safe.lines().count() > 2 {
+        let first = safe.lines().next().unwrap_or("");
+        println!(
+            "{}  {}",
+            crate::nav::clip(first, 64),
+            paint("90", "/output")
+        );
+        record(safe)
+    } else {
+        compact(safe)
+    }
+}
 pub fn result(text: &str) {
     compact(printable(text))
 }

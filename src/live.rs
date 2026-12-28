@@ -223,7 +223,8 @@ pub fn request(
                     e["modelName"]
                         .as_str()
                         .or(e["model"].as_str())
-                        .unwrap_or(""),
+                        .or(e["clientName"].as_str())
+                        .unwrap_or(&chosen),
                     e["reasoningSummary"].as_str().unwrap_or(""),
                 );
                 output.preview = e["artifacts"]

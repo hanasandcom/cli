@@ -30,7 +30,10 @@ fn running(dir: &Path) -> bool {
 }
 fn send(dir: &Path, bytes: &[u8]) -> Result<()> {
     ensure!(running(dir), "Terminal stopped");
-    let f = File::options().append(true).open(dir.join("input"))?;
+    let f = File::options()
+        .read(true)
+        .append(true)
+        .open(dir.join("input"))?;
     f.lock()?;
     (&f).write_all(bytes)?;
     Ok(())
@@ -344,7 +347,11 @@ pub fn command(prompt: &str, account: &str) -> Result<bool> {
             fs::write(dir.join("stop"), [])?;
             println!("{name}  stopping")
         }
-        "logs" => crate::display::result(&logs(&dir)?),
+        "logs" => {
+            let text = logs(&dir)?;
+            let skip = text.lines().count().saturating_sub(16);
+            println!("{}", text.lines().skip(skip).collect::<Vec<_>>().join("\n"));
+        }
         _ => {
             ensure!(running(&dir), "Terminal stopped");
             attach(&dir)?
