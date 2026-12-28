@@ -103,7 +103,7 @@ impl Board {
                 .filter_map(|e| e["path"].as_str())
                 .map(key)
                 .collect::<Result<Vec<_>>>()?,
-            Some("run" | "extension" | "web" | "server") => {
+            Some("run" | "extension" | "web" | "server" | "lsp") => {
                 ensure!(
                     self.exclusive.is_none_or(|i| i == id)
                         && self.owners.values().all(|&i| i == id),

@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.36 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.37 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -240,3 +240,9 @@ Use `queue add TEXT`, `queue edit N TEXT`, `queue drop N`, `queue clear`, `queue
 Signed-in chats automatically split independent inspection prompts such as `Review src/app.rs; Inspect src/db.rs`. The model can also delegate separate assignments. Use `agents A | B` for an explicit split.
 
 Foreground teammates receive the assignment list, project context and short, untrusted peer updates between actions. The coordinator serializes actions and reserves structured edit paths per worker. An overlapping write is rejected. Shell, extension, server and interactive browser actions claim the workspace for one worker. Ask the coordinator to run shared builds after integration. These reservations last for one foreground group and do not lock out other processes or background jobs.
+
+## Language servers
+
+In a trusted local project, use `lsp diagnostics src/main.rs`, `lsp definition src/main.rs:12:5`, `lsp refs src/main.rs:12:5` or `lsp rename src/main.rs:12:5 new_name`. Lines and UTF-16 columns start at 1. Rename accepts text-only edits to up to 16 files in this directory. Each write has a checkpoint. Resource operations and complex replacements are rejected.
+
+Install the server for your language on PATH (rust-analyzer, clangd, pyright-langserver, gopls or typescript-language-server). Alternatively set HANASAND_LSP to an absolute stdio server or wrapper. Each call starts a fresh server and waits up to 40 seconds. Results depend on indexing and server capabilities. Servers may run project build tools.

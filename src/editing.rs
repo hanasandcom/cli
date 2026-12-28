@@ -8,6 +8,11 @@ pub(crate) struct Replacement {
     old: String,
     content: String,
 }
+impl Replacement {
+    pub(crate) fn whole(path: String, old: String, content: String) -> Self {
+        Self { path, old, content }
+    }
+}
 fn replace(text: &str, old: &str, new: &str) -> Result<String> {
     ensure!(
         !old.is_empty() && text.contains(old) && text.find(old) == text.rfind(old),

@@ -15,6 +15,7 @@ mod git_tools;
 mod guest;
 mod history;
 mod live;
+mod lsp;
 mod mesh;
 mod model_export;
 mod nav;
@@ -318,6 +319,14 @@ fn run() -> Result<()> {
             }
         }
         match tasks::command(&prompt, &account) {
+            Ok(true) => continue,
+            Err(e) => {
+                eprintln!("{}", printable(&e.to_string()));
+                continue;
+            }
+            Ok(false) => {}
+        }
+        match lsp::command(&prompt) {
             Ok(true) => continue,
             Err(e) => {
                 eprintln!("{}", printable(&e.to_string()));
@@ -735,6 +744,10 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /resume [number]  Pick a chat or open its number
 /prev  /next      Switch between saved chats
 /history          Read the current transcript
+/lsp diagnostics FILE  File diagnostics
+/lsp refs FILE:L:C  References
+/lsp definition FILE:L:C  Definition
+/lsp rename FILE:L:C NAME  Rename symbol
 /symbols NAME     Find declarations
 /undo [NUMBER]    Undo latest or selected change
 /checkpoints      List file snapshots in this directory
