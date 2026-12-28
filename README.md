@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.23 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.24 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -141,3 +141,11 @@ Register a directory with `project api ./api`. Use `in api TASK` for signed-in b
 `import PATH` opens OBJ, binary or ASCII STL, glTF or GLB in the terminal. Use triangle meshes with positions and embedded buffers or sibling .bin files. Imports support static node transforms and flat colors. Textures, animations, sparse accessors, skins and OBJ material libraries are not applied. OBJ polygons use fan triangulation. Each import accepts up to 100,000 triangles, 4,096 parts and 32 MiB per file and buffer set.
 
 Press I to inspect XYZ bounding dimensions in scene units. [ and ] cycle between all parts and individual objects. With inspection open, X/Y/Z moves by one tenth of the largest dimension (Shift reverses), T turns 15° around Y, < and > scale, C changes color and U resets the scene. L rotates the light and G toggles gloss in shaded mode. Esc closes the viewer. Use `model` to reopen and `export FILE.gltf` to save edited geometry and colors. Lighting and gloss are preview settings. Edits stay local until another scene opens, the chat changes or the process exits.
+
+## Remote workspace
+
+Signed in, use `remote build-vm /srv/project` or `remote user@alias` for the remote home directory. The VM name must resolve through your existing OpenSSH setup, with a trusted host key, noninteractive authentication and Python 3 on the POSIX target. No SSH credentials are sent to the model. The alias appears in the prompt. Use `local` to disconnect. Start a new chat to separate previous context.
+
+Agent file operations, foreground subagents and shell commands run on the selected VM. Use `/run cargo test`, `/run npm run build` or `git status` directly. Shell commands run with your SSH permissions and can leave the project directory. Responses time out after 180 seconds. Check remote state after disconnects. Remote changes are not journalled. Background agents and local browser tools require local mode.
+
+`/push src` and `/pull src` copy a relative file or directory between the launch directory and the VM. Existing differences are skipped. Use `/pull --replace src` or `/push --replace src` to overwrite them. No deletions. Pulls create local checkpoints. Limits are 500 files and 16 MiB per transfer. Only contents are copied. Hidden files, symlinks and common build directories are excluded. Transfers can partially complete on error.

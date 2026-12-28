@@ -155,6 +155,9 @@ impl Library {
     fn task_key(history: &[Message]) -> Result<Vec<u8>> {
         let mut hash = Sha256::new();
         hash.update(std::env::current_dir()?.as_os_str().as_encoded_bytes());
+        if let Some(scope) = crate::remote::scope() {
+            hash.update(scope.as_bytes());
+        }
         hash.update([0]);
         for m in history.iter().skip(1) {
             hash.update(m.role.as_bytes());

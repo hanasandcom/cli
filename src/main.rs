@@ -17,6 +17,7 @@ mod nav;
 mod picture;
 mod preview;
 mod project;
+mod remote;
 mod tasks;
 mod ui;
 mod viewer;
@@ -254,13 +255,25 @@ fn run() -> Result<()> {
             input::clear_screen()?;
             continue;
         }
-        match dev::command(&prompt, &account) {
+        match if remote::active() {
+            Ok(false)
+        } else {
+            dev::command(&prompt, &account)
+        } {
             Ok(true) => continue,
             Err(e) => {
                 eprintln!("{}", printable(&e.to_string()));
                 continue;
             }
             _ => {}
+        }
+        match remote::command(&prompt, guest) {
+            Ok(true) => continue,
+            Ok(false) => {}
+            Err(e) => {
+                eprintln!("{}", printable(&e.to_string()));
+                continue;
+            }
         }
         match tasks::command(&prompt, &account) {
             Ok(true) => continue,
@@ -427,7 +440,7 @@ fn run() -> Result<()> {
         if interrupt::cancelled() {
             continue;
         }
-        history[0].content = format!("{}{}", base_system, project::context(&prompt));
+        history[0].content = remote::context(&base_system, &prompt);
         let (cmd, tasks) = prompt.split_once(' ').unwrap_or((&prompt, ""));
         if matches!(cmd, "/agent" | "/agents" | "/team") {
             let tasks = if cmd == "/agent" {
@@ -522,6 +535,11 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /terminal NAME    Remote console
 /output           Browse recent tool output. Esc collapses it.
 /more  /all       Next inventory page or full list
+/remote ALIAS [PATH] Open SSH workspace
+/local            Return to local
+/run COMMAND      Run in remote workspace
+/push PATH        Copy local to remote
+/pull PATH        Copy remote to local
 /infra            VM, host, deployment and console commands
 /restart          Restart CLI
 /menu             Open the main menu

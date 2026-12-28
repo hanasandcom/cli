@@ -29,7 +29,7 @@ const MAX_FILE: u64 = 1024 * 1024;
 
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "lowercase", deny_unknown_fields)]
-enum Action {
+pub(crate) enum Action {
     Git {
         mode: String,
     },
@@ -79,6 +79,9 @@ fn parse(reply: &str) -> Option<Action> {
 
 pub fn execute(reply: &str) -> Option<Result<String>> {
     let action = parse(reply)?;
+    if let Some(result) = crate::remote::execute(&action) {
+        return Some(result);
+    }
     let path = match &action {
         Action::Create { path, .. } | Action::Edit { path, .. } | Action::Delete { path } => {
             std::path::absolute(path).ok()

@@ -204,7 +204,7 @@ pub fn read_line(prompt: &str) -> Result<String> {
     read_prompt(prompt, "")
 }
 pub fn chat(account: &str) -> Result<String> {
-    read_prompt("› ", account)
+    read_prompt(&crate::remote::prompt(), account)
 }
 fn read_prompt(prompt: &str, account: &str) -> Result<String> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
@@ -221,7 +221,7 @@ fn read_prompt(prompt: &str, account: &str) -> Result<String> {
     } else {
         prompt
     };
-    let recall = prompt == "› ";
+    let recall = prompt.ends_with("› ");
     let mut at = PAST.with_borrow(Vec::len);
     let mut draft = String::new();
     let mut line = Line::default();

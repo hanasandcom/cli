@@ -84,17 +84,21 @@ fn coordinate(
         (1..=names.len()).contains(&tasks.len()) && tasks.iter().all(|t| !t.trim().is_empty()),
         "Provide one to four nonempty tasks."
     );
-    let system = format!(
-        "{}\nPlatform {}/{}. Working directory {:?}.",
-        format_args!(
-            "{}{}",
-            actions::INSTRUCTIONS,
-            crate::project::context(&tasks.join(" "))
-        ),
-        env::consts::OS,
-        env::consts::ARCH,
-        env::current_dir()?
-    );
+    let system = if crate::remote::active() {
+        crate::remote::context("", &tasks.join(" "))
+    } else {
+        format!(
+            "{}\nPlatform {}/{}. Working directory {:?}.",
+            format_args!(
+                "{}{}",
+                actions::INSTRUCTIONS,
+                crate::project::context(&tasks.join(" "))
+            ),
+            env::consts::OS,
+            env::consts::ARCH,
+            env::current_dir()?
+        )
+    };
     let mut replies = vec![String::new(); tasks.len()];
     let mut transcripts = vec![String::new(); tasks.len()];
     thread::scope(|scope| -> Result<()> {
