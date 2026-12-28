@@ -46,13 +46,13 @@ fn project_root(dir: &Path) -> bool {
 pub(crate) fn scan(root: &Path) -> Vec<String> {
     let mut files = Vec::new();
     let mut dirs = vec![root.to_path_buf()];
-    let mut remaining = 16000usize;
+    let mut remaining = 100000usize;
     while let Some(dir) = dirs.pop() {
         let Ok(entries) = fs::read_dir(&dir) else {
             continue;
         };
         for entry in entries.flatten() {
-            if remaining == 0 || files.len() >= 4000 {
+            if remaining == 0 || files.len() >= 25000 {
                 break;
             }
             remaining -= 1;
@@ -130,7 +130,7 @@ pub(crate) fn scan(root: &Path) -> Vec<String> {
                 );
             }
         }
-        if remaining == 0 || files.len() >= 4000 {
+        if remaining == 0 || files.len() >= 25000 {
             break;
         }
     }

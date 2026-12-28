@@ -190,7 +190,34 @@ impl Index {
                 })
                 .unwrap_or((0, ""));
             if locations {
-                let row = format!("{}:{}", c.file, c.line + n);
+                let mut row = format!("{}:{}", c.file, c.line + n);
+                let line = s
+                    .trim_start()
+                    .trim_start_matches("pub ")
+                    .trim_start_matches("async ");
+                if [
+                    "fn ",
+                    "def ",
+                    "class ",
+                    "function ",
+                    "struct ",
+                    "interface ",
+                ]
+                .iter()
+                .any(|v| line.starts_with(v))
+                {
+                    let name = line
+                        .split_whitespace()
+                        .nth(1)
+                        .unwrap_or("")
+                        .chars()
+                        .take_while(|c| c.is_alphanumeric() || *c == '_')
+                        .take(64)
+                        .collect::<String>();
+                    if !name.is_empty() {
+                        row.push_str(&format!(" ({name})"))
+                    }
+                }
                 if !rows.contains(&row) {
                     rows.push(row)
                 }
@@ -248,6 +275,12 @@ fn lookup(q: &str, locations: bool) -> Result<String> {
             continue;
         }
         stamp.push((file, meta.len(), meta.modified().ok()))
+    }
+    if stamp.len() > 512 {
+        let mut paths: Vec<_> = stamp.iter().map(|s| s.0.clone()).collect();
+        prioritize(&mut paths, q);
+        let ranks: HashMap<_, _> = paths.iter().enumerate().map(|(i, p)| (p, i)).collect();
+        stamp.sort_by_key(|f| ranks[&f.0]);
     }
     INDEX.with_borrow_mut(|store| {
         if q == "--refresh"
@@ -394,7 +427,7 @@ mod tests {
         assert!(i.rank("delete").starts_with("b.rs:2"));
         assert_eq!(
             i.results("removeUser", true).split(", ").next(),
-            Some("b.rs:2")
+            Some("b.rs:2 (removeUser)")
         );
         assert!(i.rank("fn remove").starts_with("b.rs:2"));
     }
@@ -402,4 +435,19 @@ mod tests {
     fn guide() {
         assert!(docs("nixos").contains("NixOS"));
     }
+}
+
+fn prioritize(paths: &mut [String], query: &str) {
+    let terms = words(query);
+    paths.sort_by_cached_key(|path| {
+        let tokens = words(path);
+        std::cmp::Reverse(tokens.intersection(&terms).filter(|t| t.len() > 2).count())
+    })
+}
+#[test]
+fn deep_matches_first() {
+    let mut paths: Vec<_> = (0..5000).map(|i| format!("lib/file{i}.rs")).collect();
+    paths.push("src/payments/refunds.rs".into());
+    prioritize(&mut paths, "inspect refunds in payments");
+    assert_eq!(paths[0], "src/payments/refunds.rs");
 }
