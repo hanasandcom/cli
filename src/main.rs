@@ -18,6 +18,7 @@ mod environment;
 mod extensions;
 mod files;
 mod git_tools;
+mod github;
 mod guest;
 mod history;
 mod live;
@@ -449,7 +450,13 @@ fn run() -> Result<()> {
             }
             Ok(false) => {}
         }
-        match lsp::command(&prompt) {
+        match github::command(&prompt).and_then(|done| {
+            if done {
+                Ok(true)
+            } else {
+                lsp::command(&prompt)
+            }
+        }) {
             Ok(true) => continue,
             Err(e) => {
                 eprintln!("{}", printable(&e.to_string()));
@@ -886,6 +893,7 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /memory           Project notes · set KEY TEXT, get KEY, drop KEY
 /forget           Clear notes for this project
 /index [text]     Refresh and filter project source paths
+/github           issues · prs · reviews N · diff N · runs · logs ID
 /git status       Branch and local changes
 /git branches     List branches
 /git branch NAME  Create and switch

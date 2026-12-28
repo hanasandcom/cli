@@ -1,4 +1,5 @@
 [
+  ["0.1.68", "Inspect GitHub issues, pull requests, reviews and CI logs."],
   ["0.1.67", "Manage MCP servers and browse resources and prompts."],
   ["0.1.66", "Expand worker conversations and send follow-up tasks."],
   ["0.1.65", "Complete model and agent names with Tab."],
