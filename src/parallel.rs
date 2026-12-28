@@ -48,13 +48,17 @@ fn merge(root: &Path, tree: &Path, base: &str) -> Result<()> {
         run(&["read-tree", base])?;
         run(&["add", "-A", "--", "."])?;
         let current = String::from_utf8(run(&["write-tree"])?)?;
-        run(&[
+        if run(&[
             "apply",
             "--cached",
             "--3way",
             "--whitespace=nowarn",
             patch.to_str().context("Path")?,
-        ])?;
+        ])
+        .is_err()
+        {
+            resolve_index(root, &shadow, &run)?;
+        }
         let delta = run(&[
             "diff",
             "--cached",
@@ -247,6 +251,9 @@ fn merge_or_keep() -> Result<()> {
     fs::write(tree.join("b"), "1\n2\n3\nfour\n")?;
     merge(root, &tree, &base)?;
     assert_eq!(fs::read_to_string(root.join("b"))?, "one\n2\n3\nfour\n");
+    fs::write(tree.join("b"), "1\ntwo\n3\nfour\n")?;
+    merge(root, &tree, &base)?;
+    assert_eq!(fs::read_to_string(root.join("b"))?, "one\ntwo\n3\nfour\n");
     fs::write(tree.join("a"), "second\n")?;
     assert!(merge(root, &tree, &base).is_err());
     assert_eq!(fs::read_to_string(root.join("a"))?, "first\n");
@@ -343,4 +350,78 @@ impl Drop for Trees {
             }
         }
     }
+}
+// Git reports adjacent line edits as one conflict. Resolve only when line
+// positions are stable and every changed line has a single agreed value.
+fn reconcile(base: &str, ours: &str, theirs: &str) -> Result<String> {
+    let lines = |s: &str| {
+        s.split_inclusive('\n')
+            .map(String::from)
+            .collect::<Vec<_>>()
+    };
+    let (b, o, t) = (lines(base), lines(ours), lines(theirs));
+    ensure!(
+        o.len() == b.len() && t.len() == b.len(),
+        "Structural conflict"
+    );
+    let mut merged = String::new();
+    for ((b, o), t) in b.iter().zip(&o).zip(&t) {
+        ensure!(o == b || t == b || t == o, "Conflicting edits");
+        merged.push_str(if o == b { t } else { o });
+    }
+    Ok(merged)
+}
+
+fn resolve_index(
+    root: &Path,
+    index: &Path,
+    run: &impl Fn(&[&str]) -> Result<Vec<u8>>,
+) -> Result<()> {
+    let paths = String::from_utf8(run(&["diff", "--name-only", "--diff-filter=U", "-z"])?)?;
+    ensure!(!paths.is_empty(), "Patch rejected");
+    for path in paths.split_terminator('\0') {
+        let mut files = vec![];
+        let mut mode = String::new();
+        let literal = format!(":(literal){path}");
+        let entries = String::from_utf8(run(&["ls-files", "-u", "-z", "--", &literal])?)?;
+        for row in entries.split_terminator('\0') {
+            let fields = row
+                .split_once('\t')
+                .context("Bad entry")?
+                .0
+                .split_whitespace()
+                .collect::<Vec<_>>();
+            ensure!(
+                fields.len() == 3
+                    && fields[2] == (files.len() + 1).to_string()
+                    && matches!(fields[0], "100644" | "100755"),
+                "Structural conflict"
+            );
+            ensure!(mode.is_empty() || mode == fields[0], "Mode conflict");
+            mode = fields[0].into();
+            let data = run(&["cat-file", "blob", fields[1]])?;
+            ensure!(
+                data.len() <= 1048576 && !data.contains(&0),
+                "Binary conflict"
+            );
+            files.push(String::from_utf8(data)?);
+        }
+        ensure!(files.len() == 3, "Missing side");
+        let merged = reconcile(&files[0], &files[1], &files[2])?;
+        let file = index.with_extension("resolution");
+        fs::write(&file, merged)?;
+        let hash = git(
+            root,
+            &["hash-object", "-w", "--", file.to_str().context("Path")?],
+        )?;
+        run(&["update-index", "--add", "--cacheinfo", &mode, &hash, path])?;
+    }
+    run(&["write-tree"])?;
+    Ok(())
+}
+#[test]
+fn adjacent_edits() {
+    assert_eq!(reconcile("a\nb\n", "A\nb\n", "a\nB\n").unwrap(), "A\nB\n");
+    assert!(reconcile("a", "b", "c").is_err());
+    assert!(reconcile("a", "b\nc", "a").is_err());
 }
