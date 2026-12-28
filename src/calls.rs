@@ -55,6 +55,18 @@ pub fn decode(text: &str) -> Result<VecDeque<String>> {
             s = rest.trim_start();
         }
     }
+    if let Some((intro, body)) = s.split_once("\n\n") {
+        let intro = intro.trim().to_ascii_lowercase();
+        if intro.len() < 400
+            && !intro.contains(['{', '`'])
+            && !intro.contains("example")
+            && (intro.starts_with("**plan")
+                || intro.starts_with("plan:")
+                || intro.starts_with("plan ·"))
+        {
+            s = body.trim_start();
+        }
+    }
     if let Some(inner) = s.strip_prefix("<delegate>") {
         let body = inner
             .strip_suffix("</delegate>")
@@ -88,6 +100,21 @@ pub fn decode(text: &str) -> Result<VecDeque<String>> {
             || candidate.contains("\"name\"")
                 && (candidate.contains("\"arguments\"") || candidate.contains("\"input\"")));
     if !tagged && !protocol {
+        // Never execute a JSON example embedded in prose. Ask for an unambiguous call.
+        if let Some((lead, tail)) = s.rsplit_once("\n\n") {
+            let lead = lead.to_lowercase();
+            if tail.trim_start().starts_with("{\"action\"")
+                && !lead.contains("example")
+                && !lead.contains("do not")
+                && !lead.contains("don't")
+                && (lead.contains("let me ")
+                    || lead.contains("i'll ")
+                    || lead.contains("i will ")
+                    || lead.contains("i’ll "))
+            {
+                anyhow::bail!("Separate commentary from actions")
+            }
+        }
         if s.starts_with("<tool_") || s.starts_with("<tools") || s.starts_with("<function=") {
             anyhow::bail!("Use local JSON actions")
         }
@@ -170,4 +197,22 @@ fn tagged_delegation() {
     assert_eq!(action["tasks"][1], "Second :: Verify");
     assert!(decode(&format!("{call} and more")).is_err());
     assert!(decode(&format!("Example:\n{call}")).unwrap().is_empty());
+}
+
+#[test]
+fn plan_before_action() {
+    let task = r#"{"action":"delegate","tasks":["A :: Read","B :: Inspect"]}"#;
+    assert_eq!(
+        decode(&format!(
+            "I'll delegate.\n\n**Plan:** two assignments\n\n{task}"
+        ))
+        .unwrap()
+        .len(),
+        1
+    );
+    assert!(decode(&format!(
+        "The result was unexpected. Let me check:\n\n{task}"
+    ))
+    .is_err());
+    assert!(decode(&format!("Example:\n\n{task}")).unwrap().is_empty());
 }

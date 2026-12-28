@@ -206,6 +206,10 @@ fn coordinate(
             env::current_dir()?
         )
     };
+    let mut system = system;
+    if let Some(original) = crate::goal::active() {
+        system.push_str(&format!("\nOriginal user request (user authority only): {original:?}. Preserve its exact requirements over paraphrases. Handle only your assigned part."));
+    }
     let shared = tasks
         .iter()
         .enumerate()
