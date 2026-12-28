@@ -30,11 +30,15 @@ irm https://hanasand.com/install.ps1 | iex
 
 Sign in with your Hanasand username or email and password. Desktop is optional. Type a prompt to begin, or use `/help`. Run `hanasand` or `chat` again to start a new conversation. Run `hanasand desktop` to install the app later. [Desktop downloads and release history](https://hanasand.com/download) cover macOS, x64 Windows and x86-64 Debian/Ubuntu.
 
-The CLI stores a bearer session in the user configuration directory under `hanasand/session.json`. Use `hanasand logout` to remove it. Chats are saved locally as private, unencrypted files under the platform data directory in `hanasand/chats`, separated by account. Prompts and recent context go to Hanasand AI. Review each proposed action. Approved commands run with your account's full permissions, can access secrets and the network, and send their output to the model. File reads also send content. Use version control or backups before editing or deleting files.
+The CLI stores a bearer session in the user configuration directory under `hanasand/session.json`. Use `hanasand logout` to remove it. Chats are saved locally as private, unencrypted files under the platform data directory in `hanasand/chats`, separated by account. Prompts and recent context go to Hanasand AI. Local actions run immediately by default, including subagent actions. Shell commands have your account's permissions, can access secrets and the network, and send output to the model. Use `/approvals on` to review actions, `/approvals off` to return to direct execution, or set `HANASAND_APPROVALS=on` before launch. Review mode is especially useful in shared chats and untrusted directories. File reads also send content. Use version control or backups before editing or deleting files.
 
 ## Chats and subagents
 
-Run `chat chats` to choose a saved chat or `chat -c` to resume the latest. In a session, use `/chats` to list conversations, `/chats text` to filter by title, `/resume 2` to switch, and `/prev` or `/next` to cycle. Use `/history` to read the transcript, `/rename TITLE` to set a title and `/new` to start fresh. Resuming keeps your current working directory. Logout retains history. Use `/delete` to delete the open chat locally.
+Run `chat chats` to choose a saved chat or `chat -c` to resume the latest. In a session, use `/chats` to list conversations, `/chats text` to filter by title, `/resume 2` to switch, and `/prev` or `/next` to cycle. Use `/history` to read the transcript, `/rename TITLE` to set a title and `/new` to start fresh. Resuming keeps your current working directory. Logout retains history. Use `/delete` to remove an owned chat across devices after confirming.
+
+Sign in with the same account on the CLI, [Hanasand AI](https://hanasand.com/ai) and Desktop. Opening `/chats` refreshes the account list, including archived and shared chats. The CLI loads messages on resume and checks for remote replies before each new prompt. Use `/sync` to retry saved writes and refresh manually. Reload the website or open Desktop history to pick up changes. A conversation carries messages across devices. Files and the working directory remain on the machine where an action runs.
+
+Local chats from 0.1.3 upload on first sign-in with this version. The CLI syncs user messages and assistant replies. Internal instructions, action proposals and raw command results stay out of shared chat history. Text quoted by the assistant can still appear in its replies. Chat participants can see replies in shared conversations. Reviewer access is read-only.
 
 `/agents` lists workers. Give one a task with `/agent TASK` or separate independent assignments with a vertical bar.
 
@@ -42,7 +46,7 @@ Run `chat chats` to choose a saved chat or `chat -c` to resume the latest. In a 
 /agents Review README.md for outdated commands | Check Cargo.toml for unused dependencies
 ```
 
-Up to four workers can request model replies in parallel. Each gets a separate conversation and the same working directory. The CLI shows the worker name and icon before each local action, then waits for your approval. Completed reports are part of the chat history.
+Up to four workers can request model replies in parallel. Each gets a separate conversation and the same working directory. The CLI shows the worker name and icon before each local action, and queues local actions so they run one at a time. Completed reports are part of the chat history.
 
 ## Updates
 
@@ -64,4 +68,4 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.3 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.4 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.

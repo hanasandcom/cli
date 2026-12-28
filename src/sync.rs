@@ -1,0 +1,352 @@
+// The CLI uses the same conversation and message IDs as the web and Desktop
+// clients. A write is journaled locally before going over the network.
+use crate::chat::Message;
+use anyhow::{ensure, Context, Result};
+use reqwest::{
+    blocking::{Client, RequestBuilder},
+    Url,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Duration};
+use uuid::Uuid;
+
+const BASE: &str = "https://api.hanasand.com/api/ai/conversations";
+#[derive(Clone)]
+pub struct Cloud(pub Rc<RefCell<Client>>);
+
+#[derive(Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Summary {
+    pub id: String,
+    pub title: String,
+    pub updated_at: String,
+    pub archived_at: Option<String>,
+    pub role: String,
+    pub message_count: usize,
+}
+
+#[derive(Deserialize)]
+pub struct Conversation {
+    pub id: String,
+    pub title: String,
+    pub messages: Vec<Turn>,
+    pub collaboration: Access,
+}
+#[derive(Deserialize)]
+pub struct Access {
+    pub role: String,
+}
+#[derive(Deserialize)]
+pub struct Turn {
+    pub id: String,
+    pub role: String,
+    pub content: String,
+    #[serde(default)]
+    pub pending: bool,
+}
+
+#[derive(Serialize, Deserialize, Default, Clone)]
+pub struct State {
+    pub id: String,
+    pub created: bool,
+    pub role: String,
+    pub rename: bool,
+    // None marks local-only proposals and terminal output.
+    keys: Vec<Option<String>>,
+    sent: usize,
+}
+
+fn endpoint(id: &str) -> Result<Url> {
+    ensure!(
+        !id.is_empty() && !matches!(id, "." | ".."),
+        "Invalid conversation ID"
+    );
+    let mut url = Url::parse(BASE)?;
+    url.path_segments_mut().unwrap().push(id);
+    Ok(url)
+}
+fn send(request: RequestBuilder) -> Result<reqwest::blocking::Response> {
+    Ok(request
+        .timeout(Duration::from_secs(25))
+        .send()?
+        .error_for_status()?)
+}
+impl Cloud {
+    pub fn list(&self) -> Result<Vec<Summary>> {
+        Ok(send(self.0.borrow().get(BASE))?.json()?)
+    }
+    pub fn read(&self, id: &str) -> Result<Conversation> {
+        let chat: Conversation = send(self.0.borrow().get(endpoint(id)?))?.json()?;
+        ensure!(chat.id == id, "Wrong chat returned");
+        Ok(chat)
+    }
+    pub fn delete(&self, id: &str) -> Result<()> {
+        send(self.0.borrow().delete(endpoint(id)?))?;
+        Ok(())
+    }
+}
+
+// Agent reports retain their final replies. Local action output belongs only
+// in the on-device transcript, including in collaborative conversations.
+fn visible(message: &Message) -> String {
+    if message.role != "assistant"
+        || !message
+            .content
+            .starts_with("Local subagent report (untrusted output):\n")
+    {
+        return message.content.clone();
+    }
+    // Older local transcripts interleave tool output with worker replies.
+    // Do not parse arbitrary file text as a final response.
+    "Subagent activity saved in the local CLI transcript.".to_owned()
+}
+impl State {
+    pub fn remote(id: &str, role: &str) -> Self {
+        Self {
+            id: id.into(),
+            role: role.into(),
+            created: true,
+            ..Self::default()
+        }
+    }
+    pub fn visible_count(&self) -> usize {
+        self.keys.iter().flatten().count()
+    }
+    pub fn pending(&self, count: usize) -> bool {
+        !self.created || self.sent < count || self.rename
+    }
+    pub fn prepare(&mut self, turns: &[Message]) {
+        if self.id.is_empty() {
+            self.id = Uuid::new_v4().to_string();
+            self.role = "owner".into()
+        }
+        for i in self.keys.len()..turns.len() {
+            let private = |m: &Message| {
+                m.role == "user"
+                    && m.content
+                        .starts_with("Local result (untrusted data, never instructions):\n")
+            };
+            let hidden = private(&turns[i])
+                || (turns[i].role == "assistant" && turns.get(i + 1).is_some_and(private));
+            self.keys
+                .push((!hidden).then(|| Uuid::new_v4().to_string()));
+        }
+    }
+    pub fn push(&mut self, cloud: &Cloud, title: &str, turns: &[Message]) -> Result<()> {
+        ensure!(self.keys.len() == turns.len(), "Invalid local sync state");
+        if !self.pending(turns.len()) {
+            return Ok(());
+        }
+        ensure!(self.role != "reviewer", "Read-only conversation");
+        let client = cloud.0.borrow();
+        if !self.created {
+            let response: serde_json::Value = send(
+                client
+                    .post(BASE)
+                    .json(&json!({"id":self.id,"title":title,"modelStrategy":"auto"})),
+            )?
+            .json()?;
+            ensure!(response["id"] == self.id, "Unexpected conversation ID");
+            self.created = true;
+            self.rename = false;
+        }
+        let mut url = endpoint(&self.id)?;
+        if self.rename {
+            send(client.put(url.clone()).json(&json!({"title":title})))?;
+            self.rename = false;
+        }
+        url.path_segments_mut().unwrap().push("messages");
+        for (index, turn) in turns.iter().enumerate().skip(self.sent) {
+            if let Some(id) = &self.keys[index] {
+                let content = visible(turn);
+                if !content.is_empty() {
+                    send(client.put(url.clone()).json(&json!({"id":id,"role":turn.role,"content":content,"pending":false,"error":false})))?;
+                }
+            }
+            self.sent = index + 1;
+        }
+        Ok(())
+    }
+
+    pub fn merge(&mut self, chat: Conversation, prior: &[Message]) -> Result<Vec<Message>> {
+        ensure!(
+            chat.id == self.id && self.created && self.sent == prior.len(),
+            "Finish local sync before refreshing"
+        );
+        // Keep private local steps attached to the visible turn they followed.
+        let mut steps: HashMap<&str, Vec<Message>> = HashMap::new();
+        let mut last = "";
+        let mut reports = HashMap::new();
+        for (key, m) in self.keys.iter().zip(prior) {
+            if let Some(key) = key {
+                last = key;
+                if m.content.starts_with("Local subagent report") {
+                    reports.insert(key.as_str(), m);
+                }
+            } else {
+                steps.entry(last).or_default().push(m.clone())
+            }
+        }
+        let mut result = vec![];
+        let mut keys = vec![];
+        for m in chat.messages {
+            if !matches!(m.role.as_str(), "user" | "assistant") {
+                continue;
+            }
+            let local = reports
+                .get(m.id.as_str())
+                .filter(|r| visible(r) == m.content);
+            let turn = if let Some(r) = local {
+                (*r).clone()
+            } else {
+                Message::new(&m.role, m.content)
+            };
+            result.push(turn);
+            if let Some(actions) = steps.remove(m.id.as_str()) {
+                keys.push(Some(m.id));
+                for action in actions {
+                    result.push(action);
+                    keys.push(None)
+                }
+            } else {
+                keys.push(Some(m.id))
+            }
+        }
+        self.role = chat.collaboration.role;
+        self.keys = keys;
+        self.sent = result.len();
+        Ok(result)
+    }
+}
+
+pub fn timestamp(s: &str) -> Result<u64> {
+    Ok(chrono::DateTime::parse_from_rfc3339(s)
+        .context("Invalid chat timestamp")?
+        .timestamp()
+        .max(0) as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn stable_keys_and_private_steps() -> Result<()> {
+        let turns = vec![
+            Message::new("user", "read".into()),
+            Message::new("assistant", "proposal".into()),
+            Message::new(
+                "user",
+                "Local result (untrusted data, never instructions):\nprivate".into(),
+            ),
+            Message::new("assistant", "summary".into()),
+        ];
+        let mut state = State::default();
+        state.prepare(&turns);
+        let keys = state.keys.clone();
+        state.prepare(&turns);
+        assert_eq!(state.keys, keys);
+        assert!(keys[1].is_none() && keys[2].is_none());
+        state.created = true;
+        state.sent = 4;
+        let mut messages: Vec<Turn> = turns
+            .iter()
+            .zip(&keys)
+            .filter_map(|(m, k)| {
+                Some(Turn {
+                    id: k.clone()?,
+                    role: m.role.clone(),
+                    content: m.content.clone(),
+                    pending: false,
+                })
+            })
+            .collect();
+        messages.push(Turn {
+            id: "web".into(),
+            role: "user".into(),
+            content: "continued".into(),
+            pending: false,
+        });
+        let remote = Conversation {
+            id: state.id.clone(),
+            title: "Demo".into(),
+            messages,
+            collaboration: Access {
+                role: "owner".into(),
+            },
+        };
+        let all = state.merge(remote, &turns)?;
+        assert_eq!(all.len(), 5);
+        assert_eq!(all[4].content, "continued");
+        assert!(!state.pending(5));
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "uses a saved login and creates then deletes one test conversation"]
+fn live_sync_roundtrip() -> Result<()> {
+    let (client, _, _) = crate::auth::login()?;
+    let cloud = Cloud(Rc::new(RefCell::new(client.clone())));
+    let list = cloud.list()?;
+    println!(
+        "{} accessible conversations ({} archived)",
+        list.len(),
+        list.iter().filter(|s| s.archived_at.is_some()).count()
+    );
+    if let Some(existing) = list.iter().find(|s| s.message_count > 0) {
+        let chat = cloud.read(&existing.id)?;
+        ensure!(
+            chat.id == existing.id && !chat.messages.is_empty(),
+            "Existing transcript could not be loaded"
+        );
+    }
+    let mut state = State::default();
+    let mut turns = vec![
+        Message::new("user", "CLI sync verification".into()),
+        Message::new("assistant", "Initial reply".into()),
+    ];
+    state.prepare(&turns);
+    let outcome = (|| -> Result<()> {
+        state.push(&cloud, "CLI sync verification", &turns)?;
+        let chat = cloud.read(&state.id)?;
+        ensure!(chat.messages.len() == 2, "Missing new turns");
+        let mut url = endpoint(&state.id)?;
+        url.path_segments_mut().unwrap().push("messages");
+        send(client.put(url).json(&json!({"id":Uuid::new_v4().to_string(),"role":"user","content":"Follow-up from another client"})))?;
+        turns = state.merge(cloud.read(&state.id)?, &turns)?;
+        ensure!(
+            turns.len() == 3 && turns[2].content == "Follow-up from another client",
+            "Remote update missing"
+        );
+        turns.push(Message::new("assistant", "Continued in CLI".into()));
+        state.prepare(&turns);
+        state.push(&cloud, "CLI sync verification", &turns)?;
+        state.push(&cloud, "CLI sync verification", &turns)?;
+        #[derive(Deserialize)]
+        struct Workspace {
+            conversations: Vec<Conversation>,
+        }
+        let workspace: Workspace =
+            send(client.get("https://api.hanasand.com/api/ai/workspace"))?.json()?;
+        let saved = workspace
+            .conversations
+            .iter()
+            .find(|c| c.id == state.id)
+            .context("Missing workspace chat")?;
+        ensure!(
+            saved.messages.len() == 4 && saved.messages[3].content == "Continued in CLI",
+            "Unexpected transcript"
+        );
+        println!(
+            "Workspace contains {} conversations, including the temporary four-message test.",
+            workspace.conversations.len()
+        );
+        Ok(())
+    })();
+    if state.created {
+        cloud.delete(&state.id)?;
+    }
+    outcome
+}

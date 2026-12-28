@@ -1,7 +1,9 @@
+use crate::sync::{timestamp, Cloud, State, Summary};
 use crate::{chat::Message, printable, read_line, yes};
 use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::{
     fs::{self, File},
     path::{Path, PathBuf},
@@ -15,6 +17,8 @@ struct Entry {
     updated: u64,
     directory: String,
     count: usize,
+    #[serde(default)]
+    sync: State,
 }
 
 struct Active {
@@ -36,6 +40,8 @@ pub struct Library {
     active: Option<Active>,
     // Keep numbers stable between /chats and /resume even when a chat is edited.
     listed: Vec<PathBuf>,
+    cloud: Option<Cloud>,
+    remote: HashMap<PathBuf, Summary>,
 }
 
 fn now() -> u64 {
@@ -91,8 +97,11 @@ pub fn root() -> Result<PathBuf> {
 }
 
 impl Library {
-    pub fn open(account: &str) -> Result<Self> {
-        Self::at(root()?.join(format!("{:x}", Sha256::digest(account.as_bytes()))))
+    pub fn open(account: &str, cloud: Cloud) -> Result<Self> {
+        let mut lib = Self::at(root()?.join(format!("{:x}", Sha256::digest(account.as_bytes()))))?;
+        lib.cloud = Some(cloud);
+        lib.flush()?;
+        Ok(lib)
     }
     fn at(root: PathBuf) -> Result<Self> {
         let mut builder = fs::DirBuilder::new();
@@ -106,11 +115,13 @@ impl Library {
             root,
             active: None,
             listed: vec![],
+            cloud: None,
+            remote: HashMap::new(),
         })
     }
 
     pub fn save(&mut self, history: &[Message]) -> Result<()> {
-        if history.len() < 2 {
+        if history.len() < 2 && self.active.is_none() {
             return Ok(());
         }
         if self.active.is_none() {
@@ -121,6 +132,7 @@ impl Library {
                 updated: now(),
                 directory: std::env::current_dir()?.display().to_string(),
                 count: 0,
+                sync: State::default(),
             };
             self.listed.clear();
             self.active = Some(Active {
@@ -132,17 +144,39 @@ impl Library {
         let active = self.active.as_mut().unwrap();
         active.entry.updated = now();
         active.entry.count = history.len() - 1;
-        let mut tmp = NamedTempFile::new_in(&self.root)?;
-        serde_json::to_writer(&mut tmp, &active.entry)?;
-        use std::io::Write;
-        tmp.write_all(b"\n")?;
-        serde_json::to_writer(&mut tmp, &history[1..])?;
-        tmp.as_file().sync_all()?;
-        tmp.persist(&active.path)?;
+        persist(
+            &active.path,
+            &mut active.entry,
+            &history[1..],
+            self.cloud.as_ref(),
+        )
+    }
+
+    // Replay only locally pending messages. UUIDs are written before the first
+    // network call so even an ambiguous response can be retried safely.
+    fn flush(&self) -> Result<()> {
+        let Some(cloud) = self.cloud.as_ref() else {
+            return Ok(());
+        };
+        for (entry, path) in self.entries()? {
+            if !entry.sync.pending(entry.count) {
+                continue;
+            }
+            let own = self.active.as_ref().is_some_and(|a| a.path == path);
+            if own {
+                continue;
+            }
+            let Ok(_guard) = lock(&path) else { continue };
+            let (mut entry, turns) = load(&path)?;
+            persist(&path, &mut entry, &turns, Some(cloud))?;
+            if entry.sync.pending(turns.len()) {
+                break;
+            }
+        }
         Ok(())
     }
 
-    fn list(&mut self, filter: &str, show: bool) -> Result<()> {
+    fn entries(&self) -> Result<Vec<(Entry, PathBuf)>> {
         use std::io::{BufRead, BufReader};
         let mut rows = vec![];
         for item in fs::read_dir(&self.root)? {
@@ -153,13 +187,56 @@ impl Library {
             }
             let mut line = String::new();
             BufReader::new(File::open(&path)?).read_line(&mut line)?;
-            let Ok(entry) = serde_json::from_str::<Entry>(&line) else {
-                continue;
-            };
-            if entry.title.to_lowercase().contains(&filter.to_lowercase()) {
+            if let Ok(entry) = serde_json::from_str::<Entry>(&line) {
                 rows.push((entry, path))
             }
         }
+        Ok(rows)
+    }
+
+    fn list(&mut self, filter: &str, show: bool) -> Result<()> {
+        self.flush()?;
+        let mut rows = self.entries()?;
+        self.remote.clear();
+        if let Some(cloud) = &self.cloud {
+            match cloud.list() {
+                Err(e) => eprintln!(
+                    "Account history unavailable. Showing cached chats. {}",
+                    printable(&e.to_string())
+                ),
+                Ok(items) => {
+                    let mut by_id: HashMap<_, _> = rows
+                        .drain(..)
+                        .map(|(entry, path)| (entry.sync.id.clone(), (entry, path)))
+                        .collect();
+                    for item in items {
+                        let (mut entry, path) = by_id.remove(&item.id).unwrap_or_else(|| {
+                            let path = self.root.join(format!(
+                                "remote-{:x}.jsonl",
+                                Sha256::digest(item.id.as_bytes())
+                            ));
+                            (
+                                Entry {
+                                    title: item.title.clone(),
+                                    updated: 0,
+                                    count: 0,
+                                    directory: String::new(),
+                                    sync: State::remote(&item.id, &item.role),
+                                },
+                                path,
+                            )
+                        });
+                        entry.title = item.title.clone();
+                        entry.updated = timestamp(&item.updated_at).unwrap_or(entry.updated);
+                        entry.count = item.message_count;
+                        self.remote.insert(path.clone(), item);
+                        rows.push((entry, path));
+                    }
+                    rows.extend(by_id.into_values().filter(|(e, _)| e.sync.pending(e.count)));
+                }
+            }
+        }
+        rows.retain(|(entry, _)| entry.title.to_lowercase().contains(&filter.to_lowercase()));
         rows.sort_by(|(a, p), (b, q)| b.updated.cmp(&a.updated).then(q.cmp(p)));
         self.listed.clear();
         for (entry, path) in rows {
@@ -168,10 +245,17 @@ impl Library {
             } else {
                 " "
             };
+            let tag = match self.remote.get(&path) {
+                Some(r) if r.archived_at.is_some() => " [archived]",
+                Some(r) if r.role == "reviewer" => " [read-only]",
+                Some(r) if r.role == "editor" => " [shared]",
+                Some(_) => "",
+                None => " [local]",
+            };
             self.listed.push(path);
             if show {
                 println!(
-                    "{marker} {:>3}  {:<9} {:>3} messages  {}",
+                    "{marker} {:>3}  {:<9} {:>3} messages  {}{tag}",
                     self.listed.len(),
                     age(entry.updated),
                     entry.count,
@@ -181,7 +265,7 @@ impl Library {
         }
         if show {
             if self.listed.is_empty() {
-                println!("No matching local chats.")
+                println!("No matching chats.")
             } else {
                 println!("Use /resume NUMBER to switch chats.")
             }
@@ -197,7 +281,24 @@ impl Library {
             .clone();
         if self.active.as_ref().is_none_or(|c| c.path != path) {
             let guard = lock(&path)?;
-            let (entry, turns) = load(&path)?;
+            let (mut entry, mut turns) = if path.exists() {
+                load(&path)?
+            } else {
+                let item = self.remote.get(&path).context("Refresh /chats first")?;
+                (
+                    Entry {
+                        title: item.title.clone(),
+                        updated: timestamp(&item.updated_at)?,
+                        count: 0,
+                        directory: String::new(),
+                        sync: State::remote(&item.id, &item.role),
+                    },
+                    vec![],
+                )
+            };
+            if let Some(cloud) = &self.cloud {
+                refresh(cloud, &path, &mut entry, &mut turns, false)?;
+            }
             ensure!(
                 turns
                     .iter()
@@ -211,11 +312,23 @@ impl Library {
                 entry,
                 _lock: guard,
             });
+        } else {
+            self.refresh(history, false)?
         }
         let entry = &self.active.as_ref().unwrap().entry;
-        println!("\n{}  ·  {} messages", short(&entry.title), entry.count);
+        println!(
+            "\n{}  ·  {} messages",
+            short(&entry.title),
+            entry.sync.visible_count()
+        );
+        if entry.sync.role == "reviewer" {
+            println!("Read-only conversation.");
+        }
+        if entry.sync.role == "editor" {
+            println!("Shared chat. Participants can see your replies.");
+        }
         let cwd = std::env::current_dir()?;
-        if entry.directory != cwd.display().to_string() {
+        if !entry.directory.is_empty() && entry.directory != cwd.display().to_string() {
             println!(
                 "Started in {:?}. Actions will run in {:?}.",
                 entry.directory, cwd
@@ -225,12 +338,33 @@ impl Library {
         Ok(())
     }
 
+    pub fn refresh(&mut self, history: &mut Vec<Message>, writing: bool) -> Result<()> {
+        let (Some(cloud), Some(active)) = (&self.cloud, &mut self.active) else {
+            return Ok(());
+        };
+        let mut turns = history[1..].to_vec();
+        refresh(cloud, &active.path, &mut active.entry, &mut turns, writing)?;
+        history.truncate(1);
+        history.extend(turns);
+        Ok(())
+    }
+
     pub fn command(&mut self, prompt: &str, history: &mut Vec<Message>) -> Result<bool> {
         let (cmd, arg) = prompt.split_once(' ').unwrap_or((prompt, ""));
         let arg = arg.trim();
         match cmd {
             "/chats" => self.list(arg, true)?,
-            "/history" => display(history, usize::MAX),
+            "/sync" => {
+                self.flush()?;
+                self.refresh(history, false)?;
+                self.list("", true)?
+            }
+            "/history" => {
+                if let Err(e) = self.refresh(history, false) {
+                    eprintln!("Showing saved copy. {}", printable(&e.to_string()))
+                }
+                display(history, usize::MAX)
+            }
             "/clear" | "/new" => {
                 self.active = None;
                 history.truncate(1);
@@ -238,6 +372,10 @@ impl Library {
             }
             "/rename" => {
                 ensure!(!arg.is_empty(), "Use /rename TITLE");
+                self.refresh(history, true)?;
+                if let Some(active) = &mut self.active {
+                    active.entry.sync.rename = true;
+                }
                 self.active
                     .as_mut()
                     .context("Send a message first")?
@@ -247,14 +385,30 @@ impl Library {
             }
             "/delete" => {
                 let current = self.active.as_ref().context("No saved chat is open")?;
-                if yes(&format!("Delete local chat {:?}?", current.entry.title)) {
+                let synced = current.entry.sync.created;
+                ensure!(
+                    !synced || current.entry.sync.role == "owner",
+                    "Only the owner can delete this conversation"
+                );
+                let scope = if synced {
+                    "from all devices"
+                } else {
+                    "locally"
+                };
+                if yes(&format!("Delete {:?} {scope}?", current.entry.title)) {
+                    if synced {
+                        self.cloud
+                            .as_ref()
+                            .context("Missing account")?
+                            .delete(&current.entry.sync.id)?;
+                    }
                     fs::remove_file(&current.path)?;
                     let lock = current.path.with_extension("lock");
                     self.active = None;
                     let _ = fs::remove_file(lock);
                     self.listed.clear();
                     history.truncate(1);
-                    println!("Local chat deleted.");
+                    println!("Chat deleted.");
                 }
             }
             "/resume" | "/switch" | "/continue" | "/prev" | "/next" => {
@@ -299,6 +453,63 @@ impl Library {
     }
 }
 
+fn write(path: &Path, entry: &Entry, turns: &[Message]) -> Result<()> {
+    use std::io::Write;
+    let mut tmp = NamedTempFile::new_in(path.parent().context("Missing cache directory")?)?;
+    serde_json::to_writer(&mut tmp, entry)?;
+    tmp.write_all(b"\n")?;
+    serde_json::to_writer(&mut tmp, turns)?;
+    tmp.as_file().sync_all()?;
+    tmp.persist(path)?;
+    Ok(())
+}
+
+fn persist(path: &Path, entry: &mut Entry, turns: &[Message], cloud: Option<&Cloud>) -> Result<()> {
+    entry.sync.prepare(turns);
+    write(path, entry, turns)?;
+    if let Some(cloud) = cloud {
+        if let Err(e) = entry.sync.push(cloud, &entry.title, turns) {
+            eprintln!(
+                "Saved locally. Retry with /sync. {}",
+                printable(&e.to_string())
+            );
+        }
+        write(path, entry, turns)?;
+    }
+    Ok(())
+}
+
+fn refresh(
+    cloud: &Cloud,
+    path: &Path,
+    entry: &mut Entry,
+    turns: &mut Vec<Message>,
+    writing: bool,
+) -> Result<()> {
+    if entry.sync.pending(turns.len()) {
+        persist(path, entry, turns, Some(cloud))?;
+        ensure!(
+            !entry.sync.pending(turns.len()),
+            "Sync pending. Use /sync to retry."
+        );
+    }
+    let remote = cloud.read(&entry.sync.id)?;
+    if writing {
+        ensure!(
+            remote.collaboration.role != "reviewer",
+            "This chat is read-only. Use /new to start your own."
+        );
+        ensure!(
+            !remote.messages.last().is_some_and(|m| m.pending),
+            "A response is still in progress on another device. Try /sync shortly."
+        );
+    }
+    entry.title = remote.title.clone();
+    *turns = entry.sync.merge(remote, turns)?;
+    entry.count = turns.len();
+    write(path, entry, turns)
+}
+
 fn display(history: &[Message], limit: usize) {
     let skip = history.len().saturating_sub(limit).max(1);
     if skip > 1 {
@@ -322,6 +533,28 @@ fn display(history: &[Message], limit: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn old_chat_gets_stable_ids_before_upload() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let path = tmp.path().join("legacy.jsonl");
+        fs::write(
+            &path,
+            concat!(
+                r#"{"title":"test","count":2,"directory":"/tmp","updated":123}"#,
+                "\n",
+                r#"[{"role":"user","content":"hello"},{"role":"assistant","content":"hi"}]"#
+            ),
+        )?;
+        let (mut entry, turns) = load(&path)?;
+        assert!(entry.sync.pending(2));
+        persist(&path, &mut entry, &turns, None)?;
+        let (reopened, history) = load(&path)?;
+        assert!(!entry.sync.id.is_empty());
+        assert_eq!(entry.sync.id, reopened.sync.id);
+        assert_eq!(history.len(), 2);
+        Ok(())
+    }
+
     #[test]
     fn resume_switch_and_lock() -> Result<()> {
         let tmp = tempfile::tempdir()?;

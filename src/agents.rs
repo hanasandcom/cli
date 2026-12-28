@@ -12,7 +12,11 @@ use std::{env, sync::mpsc, thread};
 pub const ROSTER: &str = "◆ Ingrid   ● Lars   ▲ Astrid   ✦ Olav";
 const MAX_ACTIONS: usize = 20;
 
-pub fn run(client: &Client, tasks: Vec<String>) -> Result<String> {
+pub struct Report {
+    pub transcript: String,
+    pub replies: String,
+}
+pub fn run(client: &Client, tasks: Vec<String>) -> Result<Report> {
     coordinate(
         tasks,
         |history| chat::request(client, history),
@@ -69,7 +73,7 @@ fn coordinate(
     tasks: Vec<String>,
     ask: impl Fn(&[Message]) -> Result<Option<String>> + Sync,
     mut execute: impl FnMut(&str) -> Option<Result<String>>,
-) -> Result<String> {
+) -> Result<Report> {
     let names: Vec<_> = ROSTER.split("   ").collect();
     ensure!(
         (1..=names.len()).contains(&tasks.len()) && tasks.iter().all(|t| !t.trim().is_empty()),
@@ -82,6 +86,7 @@ fn coordinate(
         env::consts::ARCH,
         env::current_dir()?
     );
+    let mut replies = vec![String::new(); tasks.len()];
     let mut transcripts = vec![String::new(); tasks.len()];
     thread::scope(|scope| -> Result<()> {
         let (tx, rx) = mpsc::channel();
@@ -107,6 +112,7 @@ fn coordinate(
         }
         drop(tx);
         for (index, mut worker, answer, resume) in rx {
+            replies[index] = format!("{} · Stopped", worker.name);
             match answer {
                 Err(error) => worker.log("Failed", &error.to_string()),
                 Ok(None) => worker.log("Stopped", "Session expired. Sign in again."),
@@ -114,7 +120,10 @@ fn coordinate(
                     worker.turns += 1;
                     println!("{} · Turn {}", worker.name, worker.turns);
                     match execute(&reply) {
-                        None => worker.log("Done", &reply),
+                        None => {
+                            replies[index] = format!("{}\n{}", worker.name, reply);
+                            worker.log("Done", &reply)
+                        }
                         Some(result) => {
                             worker
                                 .transcript
@@ -141,7 +150,10 @@ fn coordinate(
         }
         Ok(())
     })?;
-    Ok(transcripts.join("\n"))
+    Ok(Report {
+        transcript: transcripts.join("\n"),
+        replies: replies.join("\n\n"),
+    })
 }
 
 #[cfg(test)]
@@ -184,8 +196,10 @@ mod tests {
             },
         )?;
         assert_eq!(approvals.len(), 2);
-        assert!(transcript.contains("◆ Ingrid · Task\nfirst\nProposed action\ninspect first\nOutcome\ncontents\nDone\nall done"));
-        assert!(transcript.contains("● Lars · Task\nsecond\nProposed action\ninspect second\nOutcome\nAction declined\nStopped"));
+        assert!(transcript.replies.contains("all done"));
+        assert!(!transcript.replies.contains("contents"));
+        assert!(transcript.transcript.contains("◆ Ingrid · Task\nfirst\nProposed action\ninspect first\nOutcome\ncontents\nDone\nall done"));
+        assert!(transcript.transcript.contains("● Lars · Task\nsecond\nProposed action\ninspect second\nOutcome\nAction declined\nStopped"));
         Ok(())
     }
 
@@ -208,8 +222,8 @@ mod tests {
             },
         )?;
         assert_eq!(count, MAX_ACTIONS);
-        assert!(transcript.contains("Failed: missing file"));
-        assert!(transcript.contains("Reached the action limit"));
+        assert!(transcript.transcript.contains("Failed: missing file"));
+        assert!(transcript.transcript.contains("Reached the action limit"));
         Ok(())
     }
 }
