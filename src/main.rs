@@ -27,6 +27,7 @@ mod lsp;
 mod mesh;
 mod model_export;
 mod nav;
+mod notify;
 mod offline;
 mod picture;
 mod plan;
@@ -614,7 +615,13 @@ fn run() -> Result<()> {
             }
             _ => {}
         }
-        match usage::command(&prompt) {
+        match notify::command(&prompt).and_then(|done| {
+            if done {
+                Ok(true)
+            } else {
+                usage::command(&prompt)
+            }
+        }) {
             Ok(true) => continue,
             Err(e) => {
                 eprintln!("{}", printable(&e.to_string()));
@@ -881,6 +888,7 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /timeline         on · off · rewind N
 /activity [N]     Tools and results
 /parallel A | B   Isolated Git workers
+/notifications    on · off
 /tell ID MESSAGE  Follow up with one worker
 /workers          Live dashboard · append TASK | TASK to start
 /pause ID         Pause between actions

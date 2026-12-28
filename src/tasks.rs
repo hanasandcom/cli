@@ -236,6 +236,7 @@ let (message,_)=crate::live::finish(answer);
         "done"
     };
     write(&dir, "state", status)?;
+    crate::notify::finished(&dir.file_name().unwrap().to_string_lossy(), status);
     Ok(true)
 }
 fn entries(base: &Path) -> Result<Vec<PathBuf>> {

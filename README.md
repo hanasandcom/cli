@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.70 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.71 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -371,3 +371,5 @@ In a GitHub checkout with authenticated `gh`, use `github issues`, `github issue
 `lsp graph FILE` lists direct dependencies and candidate importers for common Rust, Python, JS and TS syntax. This is a bounded source scan, so aliases, dynamic imports and duplicate module names may need verification. Use `lsp definition`, `lsp refs` and `lsp diagnostics` with a language server for precise results.
 
 Every task starts automatically. The CLI follows unfinished plans, checks file writes and runs detected tests. It retries recoverable failures and stops on cancellation, a blocker, repeated failure or the 128-step guard. `autotest off` disables project test commands. Esc cancels the active turn.
+
+`notifications off` silences background completion and failure alerts. `notifications on` restores them. Alerts contain only a task ID and status. macOS uses Notification Center, Windows uses the system tray, and Linux uses notify-send when available.
