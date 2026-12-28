@@ -240,17 +240,25 @@ fn run() -> Result<()> {
         offer_desktop()
     }
     ctrlc::set_handler(interrupt::cancel)?;
-    if offline::active() {
-        println!("{}", printable(&label));
+    let identity = if offline::active() {
+        label.clone()
     } else if guest {
-        println!("Hanasand AI  ·  Guest  ·  Temporary chat, 15 tokens/s  ·  login to save");
+        "Guest · 15 tokens/s".into()
     } else {
-        println!(
-            "{}  {}",
-            display::paint("1;36", "Hanasand AI"),
-            display::paint("90", &label)
-        );
-    }
+        label.clone()
+    };
+    let folder = cwd.file_name().unwrap_or_default().to_string_lossy();
+    println!(
+        "{}  {}",
+        display::paint("1;36", "Hanasand"),
+        display::paint(
+            "90",
+            &nav::clip(
+                &printable(&format!("{identity}  ·  {folder}")),
+                ui::width().saturating_sub(10)
+            )
+        )
+    );
     project::open(&cwd, &account)?;
     let mut history = vec![Message::new(
         "system",

@@ -1,4 +1,5 @@
 [
+  ["0.1.64", "Simplify the terminal header and add a responsive status bar."],
   ["0.1.63", "Reconnect interrupted text streams and recover unfinished turns."],
   ["0.1.62", "Transfer background task context between local and SSH workspaces."],
   ["0.1.61", "Refresh web, Markdown, flowchart and 3D previews in the terminal."],

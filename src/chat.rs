@@ -349,7 +349,7 @@ pub fn respond(
             {
                 println!(
                     "{}",
-                    crate::display::paint("90", &crate::ui::usage(history))
+                    crate::display::paint("90", &crate::ui::status(history))
                 );
             }
             crate::viewer::completed(history.last().unwrap(), resume)?;

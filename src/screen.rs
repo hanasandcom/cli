@@ -103,7 +103,7 @@ pub fn open(history: &[Message], account: &str, label: &str) -> Result<String> {
         scroll = scroll.min(end);
         let mut buf = Vec::new();
         queue!(buf, Hide, Clear(ClearType::All))?;
-        let header = format!("Hanasand  {}  {}", label, crate::ui::usage(history));
+        let header = format!("{}  {}", label, crate::ui::status(history));
         draw(&mut buf, 1, 0, w - 2, "1;36", &header)?;
         if side > 0 {
             draw(

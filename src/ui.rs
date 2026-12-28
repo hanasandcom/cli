@@ -50,6 +50,33 @@ pub fn usage(history: &[Message]) -> String {
     });
     format!("{model}  ·  context {}%", bytes.min(LIMIT) * 100 / LIMIT)
 }
+pub fn width() -> usize {
+    crossterm::terminal::size()
+        .map(|v| usize::from(v.0))
+        .ok()
+        .filter(|v| *v > 0)
+        .unwrap_or(80)
+}
+pub fn status(history: &[Message]) -> String {
+    let count = history
+        .iter()
+        .rev()
+        .take_while(|m| m.role != "user" || m.content.starts_with("Local result"))
+        .filter(|m| m.role == "user")
+        .count();
+    let mut label = usage(history);
+    if count > 0 {
+        label.push_str(&format!(
+            "  ·  {count} tool{}",
+            if count == 1 { "" } else { "s" }
+        ))
+    }
+    crate::nav::clip(&format!("─  {label}"), width().saturating_sub(1))
+}
+#[test]
+fn status_line() {
+    assert!(status(&[Message::new("user", "Local result: OK".into())]).contains("1 tool"));
+}
 pub fn summary() -> anyhow::Result<()> {
     let text = TURN.with_borrow(|turn| {
         turn.events
