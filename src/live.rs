@@ -46,7 +46,28 @@ pub fn request(
     scene: bool,
     stream: &guest::Stream,
 ) -> Result<Option<Message>> {
-    exchange(id, messages, scene, stream, true)
+    exchange(id, messages, scene, stream, true, None)
+}
+fn unavailable(s: &str) -> bool {
+    let s = s.to_ascii_lowercase();
+    [
+        "model unavailable",
+        "model is unavailable",
+        "provider unavailable",
+        "no available model",
+        "model offline",
+        "model overloaded",
+        "no available client",
+        "service unavailable",
+    ]
+    .iter()
+    .any(|p| s.contains(p))
+}
+#[test]
+fn failover_scope() {
+    assert!(unavailable("Model unavailable. Try again shortly."));
+    assert!(!unavailable("Invalid session"));
+    assert!(!unavailable("Quota exceeded"));
 }
 fn continuation(messages: &mut Value, prefix: &str, visible: Option<bool>, effects: bool) -> bool {
     if visible != Some(true) || effects || prefix.trim().is_empty() || prefix.len() > 64000 {
@@ -65,6 +86,7 @@ fn exchange(
     scene: bool,
     stream: &guest::Stream,
     reconnect: bool,
+    alternate: Option<String>,
 ) -> Result<Option<Message>> {
     let mut effects = scene;
     let anonymous = guest::active();
@@ -104,7 +126,8 @@ fn exchange(
     }
     let turn = Uuid::new_v4().to_string();
     let mut sent = false;
-    let chosen = crate::usage::selected();
+    let retry = alternate.is_none() && reconnect;
+    let chosen = alternate.unwrap_or_else(crate::usage::selected);
     let estimate = crate::usage::estimate(&messages);
     let mut output = Message::new("assistant", String::new());
     let mut visible = None;
@@ -176,6 +199,23 @@ fn exchange(
         last = Instant::now();
         effects |= matches!(kind, "prompt_tool" | "prompt_scene");
         match kind {
+            "prompt_error"
+                if retry
+                    && !effects
+                    && output.content.is_empty()
+                    && unavailable(e["error"].as_str().unwrap_or_default())
+                    && !crate::interrupt::cancelled() =>
+            {
+                let failed = e["clientName"].as_str().unwrap_or(&chosen);
+                let next = crate::usage::choices()
+                    .into_iter()
+                    .skip(1)
+                    .find(|s| s != failed && s != &chosen)
+                    .unwrap_or_default();
+                let _ = ws.close(None);
+                stream.send(String::new())?;
+                return exchange(id, messages, scene, stream, false, Some(next));
+            }
             "prompt_error" => bail!(
                 "{}",
                 printable(e["error"].as_str().unwrap_or("Model error"))
@@ -312,7 +352,7 @@ fn exchange(
         "Disconnected · recover"
     );
     stream.send("\\0Reconnecting".into())?;
-    let Some(next) = exchange(id, messages, false, stream, false)? else {
+    let Some(next) = exchange(id, messages, false, stream, false, Some(chosen))? else {
         bail!("Disconnected · recover")
     };
     ensure!(
