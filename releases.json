@@ -1,4 +1,5 @@
 [
+  ["0.1.114", "Skip redundant context work and condense repeated tool output."],
   ["0.1.113", "Merge adjacent edits in an isolated index and preserve conflicting work."],
   ["0.1.112", "Share worker progress, dependencies and failure state."],
   ["0.1.111", "Prioritize relevant paths and definitions in large repositories."],

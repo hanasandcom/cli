@@ -145,6 +145,7 @@ pub fn request_attached(
             .map(|m| Message::new(&m.role, m.content.clone()))
             .collect(),
     };
+    deduplicate(&mut clean);
     trim_results(&mut clean);
     crate::goal::pin(original, &mut clean);
     let mut messages = serde_json::to_value(&clean)?;
@@ -341,8 +342,12 @@ pub fn respond(
         ensure!(!crate::interrupt::cancelled(), "Cancelled");
         print!("{}\r", crate::display::paint("90", "Connecting…"));
         io::stdout().flush()?;
-        let mut request = crate::context::compact(history);
-        if delivery.is_some() {
+        let mut request = if queued.is_empty() {
+            crate::context::compact(history)
+        } else {
+            std::borrow::Cow::Borrowed(history.as_slice())
+        };
+        if delivery.is_some() && queued.is_empty() {
             if let Some(system) = request.to_mut().first_mut() {
                 system
                     .content
@@ -1032,4 +1037,44 @@ fn claims_change(reply: &str) -> bool {
 fn evidence_claims() {
     assert!(claims_change("I've created a file"));
     assert!(!claims_change("You can create the file"));
+}
+
+fn deduplicate(messages: &mut [Message]) {
+    use sha2::{Digest, Sha256};
+    let mut seen = std::collections::HashSet::new();
+    for m in messages.iter_mut().rev() {
+        if m.role == "user" && !m.content.starts_with("Local result") {
+            break;
+        }
+        if m.role == "user"
+            && m.content.len() > 512
+            && !seen.insert(Sha256::digest(m.content.as_bytes()))
+        {
+            m.content = "Local result: Identical output retained at the later occurrence.".into()
+        }
+        if m.role == "assistant" && m.content.len() > 2048 {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&m.content) {
+                if matches!(v["action"].as_str(), Some("create" | "edit")) && v["path"].is_string()
+                {
+                    m.content = format!(
+                        "Previous {} at {} (body omitted; read current file if needed)",
+                        v["action"], v["path"]
+                    );
+                }
+            }
+        }
+    }
+}
+#[test]
+fn keep_newest_output() {
+    let item = Message::new("user", format!("Local result: {}", "z".repeat(3000)));
+    let mut m = vec![
+        item.clone(),
+        Message::new("user", "original".into()),
+        item.clone(),
+        item,
+    ];
+    deduplicate(&mut m);
+    assert_eq!(m[0].content, m[3].content);
+    assert!(m[2].content.len() < 100);
 }
