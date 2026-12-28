@@ -23,8 +23,10 @@ The command above is for Bash and Zsh. For a managed Home Manager profile add `h
 ## Windows PowerShell
 
 ```powershell
-irm https://hanasand.com/install.ps1 | iex
+irm -UseBasicParsing https://hanasand.com/install.ps1 | iex
 ```
+
+Windows x64 and ARM64 use built-in PowerShell. No separate curl, Git or language runtime is needed for installation, chat or file edits. Set $env:HANASAND_NO_START = '1' before installation to skip opening a session. Git operations, browser automation and local models need their respective tools.
 
 ## First session
 
@@ -80,7 +82,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.83 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.84 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -407,3 +409,5 @@ After `remote ALIAS /project`, use `inspect resources`, `inspect services`, `ins
 Use `hanasand -p "fix failing tests"` for one run. Redirected prompts also run once. Sign in first or use `hanasand offline ollama MODEL -p "prompt"`. Scripts receive the final answer on stdout and a nonzero exit on execution errors or incomplete checks.
 
 Matching active jobs share an ID. Background work resumes on project reopen from saved model requests. Interrupted tool calls stay stopped. Repeated identical worker actions stop after three attempts. `recovery on` also enables recovery at login.
+
+Windows release checks run on x64 and ARM64 with the published installer and a loopback test model.

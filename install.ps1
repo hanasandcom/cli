@@ -1,6 +1,7 @@
 # Generated with scripts/package.sh before publication.
 & {
     $ErrorActionPreference = 'Stop'
+    $ProgressPreference = 'SilentlyContinue'
     $architecture = $env:PROCESSOR_ARCHITEW6432
     if (!$architecture) { $architecture = $env:PROCESSOR_ARCHITECTURE }
     switch ($architecture) {
@@ -12,14 +13,21 @@
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     $binary = Join-Path $dir 'hanasand.exe'
     $firstInstall = !(Test-Path -LiteralPath $binary)
-    $tmp = Join-Path $dir ([IO.Path]::GetRandomFileName())
+    $tmp = Join-Path $dir ([IO.Path]::GetRandomFileName() + '.exe')
     try {
         $url = "https://hanasand.com/cli-releases/@VERSION@/hanasand-windows-$arch.exe"
         Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $tmp
         if ((Get-FileHash -LiteralPath $tmp -Algorithm SHA256).Hash -ne $expected) {
             throw 'Hanasand CLI checksum failed. Installation stopped.'
         }
-        Move-Item -LiteralPath $tmp -Destination $binary -Force
+        if ((& $tmp --version) -ne '@VERSION@') { throw 'Hanasand CLI failed its startup check.' }
+        if ($firstInstall) {
+            [IO.File]::Move($tmp, $binary)
+        } else {
+            $backup = "$tmp.previous"
+            [IO.File]::Replace($tmp, $binary, $backup)
+            Remove-Item -LiteralPath $backup -ErrorAction SilentlyContinue
+        }
     } finally {
         Remove-Item -LiteralPath $tmp -ErrorAction SilentlyContinue
     }
@@ -31,6 +39,7 @@
     if (($userPath -split ';') -notcontains $dir) {
         [Environment]::SetEnvironmentVariable('Path', "$dir;$userPath", 'User')
     }
-    $env:Path = "$dir;$env:Path"
+    if (($env:Path -split ';') -notcontains $dir) { $env:Path = "$dir;$env:Path" }
+    if ($env:HANASAND_NO_START -eq '1') { return }
     if ($firstInstall) { & $binary setup } else { & $binary }
 }
