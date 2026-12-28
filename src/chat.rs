@@ -39,7 +39,7 @@ fn with_retries(
 ) -> Result<Option<String>> {
     const ATTEMPTS: usize = 3;
     let mut attempt = 0;
-    let mut restarting = false;
+    let mut restarting = 0usize;
     loop {
         let Some(reply) = send()? else {
             return Ok(None);
@@ -48,10 +48,10 @@ fn with_retries(
             reply.status.as_str(),
             "connecting" | "restarting" | "starting"
         ) {
-            if !restarting {
-                eprintln!("Restarting… Message queued.");
+            restarting += 1;
+            if restarting == 21 {
+                bail!("Hanasand AI is restarting. Try again shortly.");
             }
-            restarting = true;
             pause(std::time::Duration::from_secs(2));
             continue;
         }
@@ -177,7 +177,7 @@ pub fn request_attached(
                     matches!(e, tungstenite::Error::Http(_) | tungstenite::Error::Tls(_))
                 }) =>
             {
-                stream.send("\0Live connection unavailable. Using standard chat.\n".into())?;
+                stream.send("\0Live offline · standard chat".into())?;
                 Ok(request_body(client, payload(&clean)?, stream)?
                     .map(|s| Message::new("assistant", s)))
             }
@@ -234,6 +234,7 @@ fn request_body(
                 stream.send(String::new())?;
             }
             let restarting = || {
+                stream.send("\0Service restarting".into())?;
                 Ok(Some(Reply {
                     status: "restarting".into(),
                     message: String::new(),
@@ -791,6 +792,24 @@ mod tests {
         .into_iter();
         let answer = with_retries(|| reply(states.next().unwrap()), |_| {}).unwrap();
         assert_eq!(answer.as_deref(), Some("proposal"));
+    }
+
+    #[test]
+    fn restart_wait_is_bounded_and_reports_a_short_error() {
+        let mut attempts = 0;
+        let error = with_retries(
+            || {
+                attempts += 1;
+                reply("restarting")
+            },
+            |_| {},
+        )
+        .unwrap_err();
+        assert_eq!(attempts, 21);
+        assert_eq!(
+            error.to_string(),
+            "Hanasand AI is restarting. Try again shortly."
+        );
     }
 
     #[test]
