@@ -167,6 +167,36 @@ impl Session {
 pub fn server(args: &str) -> Result<String> {
     SESSION.with_borrow_mut(|s| s.manage(args))
 }
+pub fn evidence() -> String {
+    let Ok(root) = std::env::current_dir() else {
+        return String::new();
+    };
+    SESSION.with_borrow_mut(|session| {
+        let mut lines = Vec::new();
+        for (id, s) in session
+            .servers
+            .iter_mut()
+            .filter(|(_, s)| s.path == root)
+            .take(4)
+        {
+            let state = match s.child.try_wait() {
+                Ok(Some(status)) => status.to_string(),
+                Ok(None) => "running".into(),
+                Err(_) => continue,
+            };
+            let log = s.log.lock().unwrap();
+            let log = String::from_utf8_lossy(&log);
+            let detail = crate::chat::diagnostics(
+                &log[log.ceil_char_boundary(log.len().saturating_sub(4096))..],
+            );
+            lines.push(format!(
+                "Server {id} · PID {} · {state}\n{detail}",
+                s.child.id()
+            ));
+        }
+        lines.join("\n")
+    })
+}
 pub fn shutdown() {
     SESSION.with_borrow_mut(|s| *s = Session::default())
 }

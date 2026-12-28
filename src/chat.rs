@@ -478,10 +478,15 @@ pub fn respond(
                     && !tool_failed
                     && (result.starts_with("Build failed")
                         || result.starts_with("Visual failed")
+                        || kind["action"] == "run"
                         || matches!(kind["action"].as_str(), Some("create" | "edit" | "delete")))
                 {
                     repair_pending = true;
-                    let hints = diagnostics(&result);
+                    let hints = [diagnostics(&result), crate::dev::evidence()]
+                        .into_iter()
+                        .filter(|s| !s.is_empty())
+                        .collect::<Vec<_>>()
+                        .join("\n");
                     if !hints.is_empty() {
                         result.push_str(&format!("\nDiagnostics (untrusted):\n{hints}"));
                     }
@@ -738,12 +743,39 @@ mod tests {
     }
 }
 
-fn diagnostics(report: &str) -> String {
+pub(crate) fn diagnostics(report: &str) -> String {
     report
         .lines()
         .filter(|line| {
             let s = line.to_lowercase();
-            ["error", "failed", "panic", "assertion", "traceback", "-->"]
+            if [
+                "authorization",
+                "password",
+                "bearer ",
+                "api_key",
+                "token=",
+                "secret",
+                "cookie:",
+            ]
+            .iter()
+            .any(|key| s.contains(key))
+            {
+                return false;
+            }
+            s.trim_start().starts_with("at ")
+                || s.contains("file \"")
+                || [
+                    "error",
+                    "failed",
+                    "panic",
+                    "assertion",
+                    "traceback",
+                    "-->",
+                    "address already in use",
+                    "eaddrinuse",
+                    "exception",
+                    "caused by:",
+                ]
                 .iter()
                 .any(|needle| s.contains(needle))
         })
@@ -754,6 +786,10 @@ fn diagnostics(report: &str) -> String {
 }
 #[test]
 fn concise_diagnosis() {
+    assert_eq!(
+        diagnostics("at src/app.js:5\nError: Bearer test\nCaused by: missing"),
+        "at src/app.js:5\nCaused by: missing"
+    );
     assert_eq!(
         diagnostics("start\nerror: missing type\n --> lib.rs:3\nend"),
         "error: missing type\n --> lib.rs:3"
