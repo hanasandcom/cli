@@ -140,7 +140,7 @@ fn refresh(session: &Session) -> Result<Option<Session>> {
     Ok(Some(refreshed))
 }
 
-pub fn login() -> Result<(Client, bool)> {
+pub fn login() -> Result<(Client, bool, String)> {
     let path = session_path()?;
     let saved = load(&path)?;
     let valid = saved.as_ref().map(refresh).transpose()?.flatten();
@@ -153,7 +153,7 @@ pub fn login() -> Result<(Client, bool)> {
     if saved.as_ref() != Some(&session) {
         save(&path, &session)?;
     }
-    Ok((authenticated, fresh))
+    Ok((authenticated, fresh, session.id))
 }
 
 pub fn logout() -> Result<()> {
