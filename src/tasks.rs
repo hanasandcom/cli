@@ -1,6 +1,8 @@
 //! Local jobs. Only the parent launches jobs. Workers consume private, one-shot requests.
 #[path = "dashboard.rs"]
 mod dashboard;
+#[path = "schedule.rs"]
+pub mod schedule;
 use crate::{chat::Message, printable};
 use anyhow::{ensure, Context, Result};
 use sha2::{Digest, Sha256};
@@ -59,6 +61,9 @@ fn state(dir: &Path) -> String {
     "interrupted".into()
 }
 fn submit(base: &Path, task: &str, context: &str, working: &Path) -> Result<()> {
+    submit_id(base, task, context, working).map(|_| ())
+}
+fn submit_id(base: &Path, task: &str, context: &str, working: &Path) -> Result<String> {
     ensure!(
         !task.trim().is_empty() && task.len() <= 32000,
         "Use background TASK"
@@ -109,7 +114,7 @@ fn submit(base: &Path, task: &str, context: &str, working: &Path) -> Result<()> 
         let _ = child.wait();
     });
     println!("{id}  ·  started");
-    Ok(())
+    Ok(id)
 }
 pub fn worker() -> Result<bool> {
     let Ok(id) = env::var(WORKER) else {

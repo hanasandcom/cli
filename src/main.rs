@@ -144,7 +144,7 @@ fn run() -> Result<()> {
     if shells::worker()? {
         return Ok(());
     }
-    if tasks::worker()? {
+    if tasks::schedule::worker()? || tasks::worker()? {
         return Ok(());
     }
     let raw = env::args().skip(1).collect::<Vec<_>>().join(" ");
@@ -220,6 +220,9 @@ fn run() -> Result<()> {
             cwd
         ),
     )];
+    if let Err(e) = tasks::schedule::resume(&account) {
+        eprintln!("Schedules · {}", printable(&e.to_string()));
+    }
     let base_system = history[0].content.clone();
     loop {
         for message in tasks::notices(&account) {
@@ -311,6 +314,14 @@ fn run() -> Result<()> {
             _ => {}
         }
         match extensions::command(&mut prompt) {
+            Ok(true) => continue,
+            Ok(false) => {}
+            Err(e) => {
+                eprintln!("{}", printable(&e.to_string()));
+                continue;
+            }
+        }
+        match tasks::schedule::command(&prompt, &account) {
             Ok(true) => continue,
             Ok(false) => {}
             Err(e) => {
@@ -668,6 +679,10 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /mcp SERVER       Discover tools · SERVER.TOOL JSON to run
 /tool NAME JSON   Run custom tool
 /skill NAME TASK  Apply skill
+/schedule in 5m TASK   Run once
+/schedule every 2h TASK Repeat
+/schedules        List timers
+/unschedule ID    Remove timer
 /voice            Dictate into prompt
 /paste            Send clipboard image with optional question
 /attach PATH      Files and PDFs · PATH ; PATH | question
