@@ -625,7 +625,6 @@ pub fn respond(
             }
             return Ok(());
         };
-        crate::plan::record();
         let tool_failed = result.is_err();
         unresolved = tool_failed;
         let mut result = result.unwrap_or_else(|e| format!("Failed: {e}"));
@@ -637,6 +636,9 @@ pub fn respond(
                 .trim(),
         )
         .unwrap_or_default();
+        if !tool_failed && !check_failed(&result) && kind["action"] != "plan" {
+            crate::plan::record();
+        }
         if !tool_failed
             && !check_failed(&result)
             && matches!(
@@ -861,7 +863,7 @@ mod tests {
         let mut h = vec![Message::new("user", "finish the change".into())];
         let mut replies = [
             r#"{"action":"plan","steps":["check"],"done":0}"#,
-            "Still working",
+            r#"{"action":"run","command":"true"}"#,
             r#"{"action":"plan","steps":["check"],"done":1}"#,
             "Verified",
         ]
@@ -870,7 +872,9 @@ mod tests {
             &mut h,
             |_| Ok(replies.next().unwrap().into()),
             |_| Ok(()),
-            |_| None,
+            |reply| {
+                (reply.contains(r#""action":"run""#)).then(|| Ok("Success\ncommand passed".into()))
+            },
         )?;
         assert_eq!(h.last().unwrap().content, "Verified");
         assert!(replies.next().is_none());

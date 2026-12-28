@@ -601,6 +601,25 @@ fn matching(
     }
     Ok(None)
 }
+fn no_op_shell_signature(reply: &str) -> Option<String> {
+    let raw = reply
+        .trim()
+        .trim_start_matches("```json")
+        .trim_end_matches("```")
+        .trim();
+    let value: serde_json::Value = serde_json::from_str(raw).ok()?;
+    if value["action"] != "run" {
+        return None;
+    }
+    let command = value["command"].as_str()?.trim();
+    if command.is_empty() || command.contains(['|', ';', '>', '<', '`', '$', '\n']) {
+        return None;
+    }
+    let last = command.rsplit("&&").next()?.trim();
+    let program = last.split_whitespace().next()?.to_ascii_lowercase();
+    matches!(program.as_str(), "echo" | "printf").then_some(program)
+}
+
 pub(crate) fn repeating(history: &[Message], reply: &str) -> bool {
     let reply = reply.trim();
     if !reply.starts_with(['{', '`']) {
@@ -619,6 +638,24 @@ pub(crate) fn repeating(history: &[Message], reply: &str) -> bool {
     {
         return true;
     }
+    if let Some(signature) = no_op_shell_signature(reply) {
+        let prior = history[start..]
+            .windows(2)
+            .rev()
+            .filter(|w| {
+                w[0].role == "assistant"
+                    && w[1].role == "user"
+                    && w[1].content.starts_with("Local result")
+            })
+            .take_while(|w| {
+                no_op_shell_signature(&w[0].content).as_deref() == Some(signature.as_str())
+                    && !crate::chat::check_failed(&w[1].content)
+            })
+            .count();
+        if prior >= 2 {
+            return true;
+        }
+    }
     let pairs: Vec<_> = history[start..]
         .windows(2)
         .rev()
@@ -629,6 +666,29 @@ pub(crate) fn repeating(history: &[Message], reply: &str) -> bool {
     (1..=pairs.len() / 2)
         .any(|period| pairs[period - 1].0 == reply && pairs[..period] == pairs[period..period * 2])
 }
+#[test]
+fn detect_no_op_shell_loop_with_changing_echo_text() {
+    let mut history = vec![Message::new("user", "build and verify the game".into())];
+    for command in ["echo \"Finished\"", "cd /tmp/test && echo \"Complete\""] {
+        history.push(Message::new(
+            "assistant",
+            serde_json::json!({"action":"run", "command":command}).to_string(),
+        ));
+        history.push(Message::new(
+            "user",
+            "Local result: Success\n/output".into(),
+        ));
+    }
+    assert!(repeating(
+        &history,
+        &serde_json::json!({"action":"run", "command":"echo \"Done\""}).to_string()
+    ));
+    assert!(!repeating(
+        &history,
+        &serde_json::json!({"action":"run", "command":"python -m unittest"}).to_string()
+    ));
+}
+
 #[test]
 fn detect_cycle() {
     let mut h = vec![];

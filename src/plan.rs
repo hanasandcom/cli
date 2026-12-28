@@ -23,7 +23,7 @@ pub struct Turn;
 pub fn begin() -> Turn {
     STATE.with_borrow_mut(|s| {
         s.busy = true;
-        s.actions = 0;
+        s.actions = if s.interrupted { s.done } else { 0 };
         s.steer = None;
         if !s.interrupted {
             s.steps.clear();
@@ -221,17 +221,24 @@ pub fn update(reply: &str) -> Option<Result<String>> {
                 Ok(text)
             })
             .collect::<Result<Vec<_>>>()?;
-        let done = v["done"].as_u64().unwrap_or(0) as usize;
-        ensure!(done <= steps.len(), "Invalid progress");
+        let reported = v["done"].as_u64().unwrap_or(0) as usize;
+        ensure!(reported <= steps.len(), "Invalid progress");
         let changed = s.steps != steps;
-        s.steps = steps;
-        s.done = done;
+        if changed {
+            // A model cannot mark a new plan complete before local work exists.
+            s.steps = steps;
+            s.done = 0;
+            s.actions = 0;
+        } else {
+            // Completion can advance only alongside successful local actions.
+            s.done = s.done.max(reported.min(s.actions)).min(s.steps.len());
+        }
         if changed {
             show(s)
         } else {
-            println!("✓ {done}/{}", s.steps.len())
+            println!("✓ {}/{}", s.done, s.steps.len())
         }
-        Ok(format!("Plan · {done}/{}", s.steps.len()))
+        Ok(format!("Plan · {}/{}", s.done, s.steps.len()))
     }))
 }
 // Pause terminal rendering while the user edits. The network thread can still finish.
@@ -324,6 +331,21 @@ pub fn key(first: Event) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn model_cannot_complete_a_new_plan_without_successful_actions() -> Result<()> {
+        clear();
+        let _turn = begin();
+        let plan = r#"{"action":"plan","steps":["write README","run tests"],"done":2}"#;
+        assert_eq!(update(plan).unwrap()?, "Plan · 0/2");
+        assert!(unfinished());
+        record();
+        assert_eq!(update(plan).unwrap()?, "Plan · 1/2");
+        assert!(unfinished());
+        record();
+        assert_eq!(update(plan).unwrap()?, "Plan · 2/2");
+        assert!(!unfinished());
+        Ok(())
+    }
     #[test]
     fn edits() -> Result<()> {
         clear();
