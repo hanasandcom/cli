@@ -307,6 +307,14 @@ fn run() -> Result<()> {
     }
     let mut fullscreen = None;
     let base_system = history[0].content.clone();
+    let mut recovered = None;
+    if !guest && initial.is_none() && !remote::active() && !offline::active() {
+        recovered = library.recover_crash(&mut history)?;
+        if recovered.is_some() {
+            initial = Some("continue interrupted request".into());
+            println!("Resuming interrupted task");
+        }
+    }
     loop {
         for message in tasks::notices(&account) {
             println!("{message}");
@@ -800,6 +808,9 @@ fn run() -> Result<()> {
                 tasks.split('|').map(|s| s.trim().to_owned()).collect()
             };
             let _task = policy::direct().then(timeline::capture);
+            if recovered.is_some() {
+                prompt = goal::resume(&history);
+            }
             history.push(Message::new("user", prompt));
             library.task_save(&history)?;
             match agents::dispatch(&account, &client.borrow(), tasks) {
@@ -833,6 +844,9 @@ fn run() -> Result<()> {
         if matches!(prompt.as_str(), "queue run" | "/queue run") {
             prompt = plan::next().ok_or_else(|| anyhow::anyhow!("Queue empty"))?;
         }
+        if recovered.is_some() {
+            prompt = goal::resume(&history);
+        }
         history.push(Message::new("user", prompt));
         library.task_save(&history)?;
         let mut split = if attachment.is_none()
@@ -853,6 +867,13 @@ fn run() -> Result<()> {
             && original.len() <= 32000
         {
             tasks::detach::Lease::new(&account).ok()
+        } else {
+            None
+        };
+        let running = if recovered.is_some() {
+            recovered.take()
+        } else if lease.is_some() {
+            library.lease()?
         } else {
             None
         };
@@ -915,8 +936,14 @@ fn run() -> Result<()> {
             },
         ) {
             if !interrupt::cancelled() {
-                eprintln!("{}", printable(&e.to_string()))
+                eprintln!("{}", printable(&e.to_string()));
+                if e.to_string().to_lowercase().contains("connection") {
+                    continue;
+                }
             }
+        }
+        if let Some(file) = running {
+            file.set_len(0)?;
         }
     }
 }

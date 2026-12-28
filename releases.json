@@ -1,4 +1,5 @@
 [
+  ["0.1.110", "Resume interrupted local tasks on startup without duplicating active sessions."],
   ["0.1.109", "Change strategy after stalled attempts and retry within bounds."],
   ["0.1.108", "Detect repeated actions and cycles without progress."],
   ["0.1.107", "Require evidence before reporting completed changes."],

@@ -170,7 +170,36 @@ impl Library {
         Ok(hash.finalize().to_vec())
     }
 
+    pub fn lease(&self) -> Result<Option<File>> {
+        let Some(active) = &self.active else {
+            return Ok(None);
+        };
+        let file = File::options()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(active.path.with_extension("running"))?;
+        file.try_lock().context("Task already running")?;
+        file.set_len(1)?;
+        Ok(Some(file))
+    }
+    pub fn recover_crash(&mut self, history: &mut Vec<Message>) -> Result<Option<File>> {
+        if self.root.as_os_str().is_empty() {
+            return Ok(None);
+        }
+        let mut held = None;
+        self.resume_inner(history, Some(&mut held))?;
+        Ok(held)
+    }
     pub fn resume_task(&mut self, history: &mut Vec<Message>) -> Result<()> {
+        self.resume_inner(history, None)
+    }
+    fn resume_inner(
+        &mut self,
+        history: &mut Vec<Message>,
+        mut crash: Option<&mut Option<File>>,
+    ) -> Result<()> {
         if self.root.as_os_str().is_empty() {
             ensure!(
                 history.last().is_some_and(|m| m.role == "user"),
@@ -196,6 +225,19 @@ impl Library {
             if Self::task_key(&messages)? != key {
                 continue;
             }
+            if let Some(slot) = crash.as_mut() {
+                let Ok(file) = File::options()
+                    .read(true)
+                    .write(true)
+                    .open(path.with_extension("running"))
+                else {
+                    continue;
+                };
+                if file.try_lock().is_err() || file.metadata()?.len() != 1 {
+                    continue;
+                }
+                **slot = Some(file);
+            }
             let saved = std::mem::replace(&mut self.listed, vec![path]);
             let result = self.resume(0, history);
             self.listed = saved;
@@ -205,6 +247,9 @@ impl Library {
                 "Chat updated on another device. Review history before continuing."
             );
             crate::goal::restore(saved_goal);
+            return Ok(());
+        }
+        if crash.is_some() {
             return Ok(());
         }
         anyhow::bail!("No interrupted task found in this directory.")
@@ -722,6 +767,16 @@ mod tests {
         h.truncate(1);
         let mut l = Library::at(tmp.path().into())?;
         l.resume_task(&mut h)?;
+        let lock = l.lease()?.unwrap();
+        drop(l);
+        let mut l = Library::at(tmp.path().into())?;
+        assert!(l.recover_crash(&mut h)?.is_none());
+        lock.unlock()?;
+        drop(lock);
+        let recovered = l.recover_crash(&mut h)?.unwrap();
+        recovered.set_len(0)?;
+        drop(recovered);
+        assert!(l.recover_crash(&mut h)?.is_none());
         assert_eq!(h[1].content, "make file");
         h.push(Message::new("assistant", "finished".into()));
         l.task_save(&h)?;
