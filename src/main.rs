@@ -837,6 +837,7 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /settings         Preferences and shortcuts
 /restart          Restart CLI
 /menu             Open the main menu
+/parallel A | B   Isolated Git workers
 /workers          Live dashboard · append TASK | TASK to start
 /pause ID         Pause between actions
 /unpause ID       Resume worker

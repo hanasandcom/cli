@@ -1,4 +1,5 @@
 [
+  ["0.1.56", "Run parallel agents in Git worktrees and merge clean patches."],
   ["0.1.55", "Organize project memory by architecture, conventions and preferences."],
   ["0.1.54", "Rank relevant project locations before editing."],
   ["0.1.53", "Test release reliability and optimize startup and streaming."],

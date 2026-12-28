@@ -1,6 +1,8 @@
 //! Local jobs. Only the parent launches jobs. Workers consume private, one-shot requests.
 #[path = "dashboard.rs"]
 mod dashboard;
+#[path = "parallel.rs"]
+mod parallel;
 #[path = "recovery.rs"]
 pub mod recovery;
 #[path = "schedule.rs"]
@@ -272,6 +274,9 @@ pub fn in_dir(prompt: &str, account: &str, working: &Path) -> Result<bool> {
     let raw = prompt.strip_prefix('/').unwrap_or(prompt);
     let (cmd, arg) = raw.split_once(' ').unwrap_or((raw, ""));
     match cmd {
+        "parallel" if arg.contains('|') || prompt.starts_with('/') => {
+            parallel::run(account, working, arg)?
+        }
         "workers" if arg.is_empty() || prompt.starts_with('/') || arg.contains('|') => {
             dashboard::run(&root_in(account, working)?, working, arg)?
         }
