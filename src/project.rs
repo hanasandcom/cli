@@ -204,6 +204,14 @@ pub fn command(prompt: &str) -> Result<bool> {
             return Ok(false);
         };
         match cmd.trim_start_matches('/') {
+            "guidance" if arg.is_empty() && !crate::remote::active() => {
+                let text = crate::context::guidance(&p.root);
+                if text.is_empty() {
+                    println!("No project guidance.")
+                } else {
+                    crate::display::panel(&printable(&text))?;
+                }
+            }
             "remember" if !arg.is_empty() => {
                 p.save(format!("{}{}\n", p.notes, arg.trim()))?;
                 println!(
@@ -261,7 +269,7 @@ pub fn context(prompt: &str) -> String {
             return String::new();
         };
         p.attempts = 0;
-        let git = crate::coding::context(&p.root);
+        let git = crate::coding::context(&p.root) + &crate::context::guidance(&p.root);
         if p.notes.is_empty() && p.files.is_empty() {
             return git;
         }

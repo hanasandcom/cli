@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.28 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.29 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -178,3 +178,7 @@ The agent can preflight up to 16 replacements together and show numbered changes
 Signed in, use `workers A | B` for up to four parallel local background subagents or `/workers TASK` for one. Give workers separate files to avoid conflicts. `workers` opens the dashboard for this directory. Select a worker with ↑/↓ to see its recent output. P pauses or resumes, C cancels, Esc returns to chat. A running tool may finish before a pause or cancellation takes effect.
 
 Use `task ID` for full logs, `pause ID`, `unpause ID` or `cancel ID` from chat. Foreground `agents` keeps combined chat responses and uses group cancellation.
+
+## Context
+
+Long chats keep the original transcript. Requests include recent turns and short excerpts from older messages when space allows. `guidance` shows project instructions from the starting directory’s regular `AGENTS.md` file (UTF-8, up to 32 KiB). It is read on each local turn. Use `remember NOTE` for persistent project knowledge and `memory` to review it.

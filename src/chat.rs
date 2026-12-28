@@ -109,6 +109,7 @@ pub fn request_attached(
     body: Option<&serde_json::Value>,
 ) -> Result<Option<String>> {
     let id = crate::live::chat_id();
+    let history = crate::context::compact(history);
     let clean: Vec<_> = history
         .iter()
         .map(|m| Message::new(&m.role, m.content.clone()))
@@ -277,24 +278,9 @@ pub fn respond(
     let mut last_failure = String::new();
     for _ in 0..20 {
         ensure!(!crate::interrupt::cancelled(), "Cancelled");
-        let mut size = 0;
-        let mut start = 1;
-        for i in (1..history.len()).rev() {
-            size += history[i].content.len();
-            if size > crate::ui::LIMIT && i + 1 < history.len() {
-                start = i + 1;
-                break;
-            }
-        }
         print!("{}\r", crate::display::paint("90", "Connecting…"));
         io::stdout().flush()?;
-        let reply = if start == 1 {
-            send(history)
-        } else {
-            let mut context = vec![history[0].clone()];
-            context.extend_from_slice(&history[start..]);
-            send(&context)
-        };
+        let reply = send(&crate::context::compact(history));
         print!("\r\x1b[2K");
         let reply = reply?;
         ensure!(!crate::interrupt::cancelled(), "Cancelled");
@@ -520,9 +506,11 @@ mod tests {
         respond(
             &mut h,
             |m| {
-                assert_eq!(m.len(), 2);
+                assert_eq!(m.len(), 3);
+                assert!(m[1].content.starts_with("Earlier excerpts"));
+                assert!(m[1].content.len() < 4096);
                 assert_eq!(m[0].role, "system");
-                assert_eq!(m[1].content, "now");
+                assert_eq!(m[2].content, "now");
                 Ok("OK".into())
             },
             |saved| {

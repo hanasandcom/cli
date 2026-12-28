@@ -5,6 +5,7 @@ mod chat;
 mod checkpoints;
 mod coding;
 mod commands;
+mod context;
 mod desktop;
 mod dev;
 mod display;
@@ -577,6 +578,7 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 ~ indicates estimated output tokens (four characters per token).
 /summary          Last turn · steps and explanations
 /context          Model and local chat budget
+/guidance         Project AGENTS.md
 /vms              Virtual machines
 /hosts            Hosts
 /dashboard        VM metrics
