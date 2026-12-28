@@ -279,7 +279,7 @@ Click a turn or use ↑ and ↓. Scroll the message with the wheel or Page Up an
 
 ## Nix flakes
 
-On Linux with flakes enabled use `nix run github:hanasandcom/cli` or `nix profile install github:hanasandcom/cli`. Both command names are installed. Use Nix to upgrade the profile. The flake follows the latest verified binary manifest, which may trail the source while a release is being published.
+On Linux with flakes enabled use `nix run github:hanasandcom/cli` or `nix profile add github:hanasandcom/cli`. Both command names are installed. Use Nix to upgrade the profile. The flake follows the latest verified binary manifest, which may trail the source while a release is being published.
 
 For Home Manager, add `inputs.hanasand.url = "github:hanasandcom/cli";` to the flake, include `inputs.hanasand.homeManagerModules.default` in the modules list and set `programs.hanasand.enable = true;`.
 
@@ -335,3 +335,5 @@ Use `/search session authentication` or `search code session authentication` for
 The in-memory index refreshes when file metadata changes. Use `/search --refresh` to force a rebuild. It uses the project scan's file filters and caps, 1 MiB per file, 32 MiB total, up to 4,096 chunks of 28 lines, and the first 300 characters per line.
 
 Run `python3 scripts/offline-smoke.py target/debug/hanasand` on Unix to test streamed replies and file reads against loopback fixtures for both local providers.
+
+A standalone flake is also available at `https://hanasand.com/hanasand-cli.tar.gz`.

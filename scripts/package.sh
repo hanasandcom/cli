@@ -72,3 +72,4 @@ manifest=$(mktemp "$output/cli-releases/.latest.XXXXXXXX")
 cp "$stage/latest.json" "$manifest"
 chmod 644 "$manifest"
 mv -f "$manifest" "$output/cli-releases/latest.json"
+python3 scripts/package-nix.py "$output"
