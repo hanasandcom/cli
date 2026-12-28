@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[derive(Default, Deserialize)]
+#[derive(Default, Deserialize, serde::Serialize)]
 #[serde(default, deny_unknown_fields)]
 struct Config {
     #[serde(rename = "mcpServers")]
@@ -18,7 +18,7 @@ struct Config {
     tools: BTreeMap<String, Program>,
     skills: BTreeMap<String, String>,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct Program {
     command: std::path::PathBuf,
@@ -178,6 +178,17 @@ fn rpc(
         "Unsupported MCP version"
     );
     request(0, "notifications/initialized", json!({}))?;
+    let method = match name {
+        "@resources" => Some("resources/list"),
+        "@read" => Some("resources/read"),
+        "@prompts" => Some("prompts/list"),
+        "@prompt" => Some("prompts/get"),
+        _ => None,
+    };
+    if let Some(method) = method {
+        let result = request(2, method, args)?;
+        return Ok(serde_json::to_string_pretty(&result)?);
+    }
     if name.is_empty() {
         let mut params = json!({});
         let mut tools = Vec::new();
@@ -261,6 +272,45 @@ Local extensions. Use only for requested work. Use {{"action":"extension","name"
 {names}"#
     )
 }
+fn manage(op: &str, args: &str) -> Result<()> {
+    ensure!(!crate::remote::active(), "Switch to local first");
+    let (name, spec) = args.split_once(' ').unwrap_or((args, ""));
+    ensure!(
+        !name.is_empty()
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b)),
+        "Invalid server name"
+    );
+    let mut cfg = load()?;
+    if op == "add" {
+        let p: Program = serde_json::from_str(spec).context("mcp add NAME JSON")?;
+        ensure!(
+            p.command.is_absolute() && p.command.is_file(),
+            "Use an absolute executable path"
+        );
+        ensure!(!cfg.servers.contains_key(name), "Server exists");
+        cfg.servers.insert(name.into(), p);
+    } else {
+        ensure!(
+            spec.is_empty() && cfg.servers.remove(name).is_some(),
+            "Unknown server"
+        )
+    }
+    let bytes = serde_json::to_vec_pretty(&cfg)?;
+    ensure!(bytes.len() <= 65536, "Config exceeds 64 KiB");
+    let file = path()?;
+    let dir = file.parent().context("Missing settings directory")?;
+    std::fs::create_dir_all(dir)?;
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+    tmp.write_all(&bytes)?;
+    tmp.persist(file)?;
+    println!(
+        "{name}  ·  {}",
+        if op == "add" { "added" } else { "removed" }
+    );
+    Ok(())
+}
 pub fn command(prompt: &mut String) -> Result<bool> {
     let raw = prompt.strip_prefix('/').unwrap_or(prompt);
     let (op, tail) = raw.split_once(' ').unwrap_or((raw, ""));
@@ -270,6 +320,10 @@ pub fn command(prompt: &mut String) -> Result<bool> {
         "extensions" | "tools" | "skills" | "skill" | "tool" | "mcp"
     ) {
         return Ok(false);
+    }
+    if op == "mcp" && matches!(name, "add" | "remove") {
+        manage(name, args)?;
+        return Ok(true);
     }
     if !prompt.starts_with('/') && !tail.is_empty() {
         if matches!(op, "extensions" | "tools" | "skills") {
@@ -326,6 +380,15 @@ mod tests {
         let frames = String::from_utf8(wire).unwrap();
         assert!(frames.contains("tools/call"));
         assert!(frames.contains("notifications/initialized"));
+    }
+    #[test]
+    fn resources() {
+        let wire=b"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\"}}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"resources\":[]}}\n";
+        let mut sent = vec![];
+        assert!(rpc(&wire[..], &mut sent, "@resources", json!({}))
+            .unwrap()
+            .contains("resources"));
+        assert!(String::from_utf8(sent).unwrap().contains("resources/list"));
     }
     #[test]
     fn failure() {

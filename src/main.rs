@@ -851,6 +851,7 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /pull PATH        Copy remote to local
 /infra            VM, host, deployment and console commands
 /extensions       List tools, servers and skills
+/mcp add NAME JSON  Connect stdio server · remove NAME
 /mcp SERVER       Discover tools · SERVER.TOOL JSON to run
 /tool NAME JSON   Run custom tool
 /skill NAME TASK  Apply skill

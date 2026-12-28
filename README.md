@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.66 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.67 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -363,3 +363,5 @@ The header shows the account and working folder. A compact status line shows mod
 Press Tab after `models ` or `agent @` to select a discovered model or a named worker. `agent @Lars TASK` assigns the task to Lars.
 
 In `workers`, Enter opens a live conversation. Scroll with arrows and press Esc to return. `tell ID MESSAGE` queues a message at the next worker boundary or starts a follow-up with the stopped worker’s recent transcript and destination.
+
+Use `mcp add NAME {"command":"/absolute/path","args":[]}` for a trusted stdio server. `mcp NAME` lists tools. `mcp NAME.@resources` and `mcp NAME.@prompts` list resources and prompts. Call `NAME.@read` with a URI object or `NAME.@prompt` with name and arguments. `mcp remove NAME` removes a server.
