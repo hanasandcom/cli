@@ -42,6 +42,7 @@ struct Worker {
     invalid: usize,
     failed_action: String,
     failures: usize,
+    pivots: usize,
 }
 
 impl Worker {
@@ -65,6 +66,7 @@ impl Worker {
             invalid: 0,
             failed_action: String::new(),
             failures: 0,
+            pivots: 0,
         }
     }
 
@@ -346,6 +348,16 @@ fn coordinate(
                     )
                     .unwrap_or_default();
                     if crate::tasks::repeating(&worker.history, &reply) {
+                        if worker.pivots < 2 {
+                            worker.pivots += 1;
+                            worker.queue.clear();
+                            worker.history.push(Message::new(
+                                "user",
+                                crate::tasks::pivot(worker.pivots).into(),
+                            ));
+                            let _ = resume.send(worker);
+                            continue;
+                        }
                         board.release(index);
                         worker.log("Stopped", "Repeated action");
                         continue;

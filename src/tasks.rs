@@ -658,3 +658,11 @@ fn duplicate_work() -> Result<()> {
     assert!(!repeating(&h, "{}"));
     Ok(())
 }
+
+pub(crate) fn pivot(n: usize) -> &'static str {
+    if n == 1 {
+        "Local result: Repeated action skipped. Inspect the cause using a different source of evidence, then use a different approach. Never repeat external effects."
+    } else {
+        "Local result: Still stalled. Reduce the task to its smallest unresolved part. Verify assumptions before retrying or state the precise blocker. Do not bypass permissions."
+    }
+}

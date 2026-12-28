@@ -66,6 +66,10 @@ with tempfile.TemporaryDirectory() as d:
     Path('empty').touch()
     run(dict(action='edit',path='empty',old='',content='filled'))
     assert Path('empty').read_text()=='filled'
+    run(read,read,read,create('alternate'))
+    assert Path('alternate').exists() and any('Repeated action skipped' in m[-1]['content'] for m in history)
+    run("I created a file",create('evidence'))
+    assert Path('evidence').exists()
     import signal
     answers=[dict(action='run',command='touch started; (sleep 2; touch orphan) | cat')]
     history=[]

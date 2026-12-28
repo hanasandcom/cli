@@ -335,6 +335,7 @@ pub fn respond(
     let mut rechecks = 0;
     let mut failed = false;
     let mut repeats = 0;
+    let mut pivots = 0;
     let mut last_failure = String::new();
     for _ in 0..TURN_LIMIT {
         ensure!(!crate::interrupt::cancelled(), "Cancelled");
@@ -423,7 +424,12 @@ pub fn respond(
             }
         }
         if message.preview.is_none() && crate::tasks::repeating(history, &message.content) {
-            bail!("Repeated actions without progress");
+            ensure!(pivots < 2, "Repeated actions without progress");
+            pivots += 1;
+            queued.clear();
+            history.push(Message::new("user", crate::tasks::pivot(pivots).into()));
+            save(history)?;
+            continue;
         }
         let action_start = std::time::Instant::now();
         let action = if message.preview.is_some() || ready {

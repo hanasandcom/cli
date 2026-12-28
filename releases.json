@@ -1,4 +1,5 @@
 [
+  ["0.1.109", "Change strategy after stalled attempts and retry within bounds."],
   ["0.1.108", "Detect repeated actions and cycles without progress."],
   ["0.1.107", "Require evidence before reporting completed changes."],
   ["0.1.106", "Keep the task across tool calls, execute action sequences, read line ranges and verify signed updates."],
