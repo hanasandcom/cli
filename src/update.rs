@@ -1,0 +1,227 @@
+use anyhow::{ensure, Context, Result};
+use reqwest::{blocking::Client, redirect::Policy};
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashMap,
+    env, fs,
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    thread,
+    time::Duration,
+};
+use tempfile::NamedTempFile;
+
+const BASE: &str = "https://hanasand.com/cli-releases";
+const INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
+
+#[derive(Deserialize)]
+struct Manifest {
+    version: String,
+    assets: HashMap<String, Asset>,
+}
+#[derive(Deserialize)]
+struct Asset {
+    size: u64,
+    sha256: String,
+}
+
+fn version(s: &str) -> Result<[u32; 3]> {
+    let parts = s
+        .split('.')
+        .map(str::parse::<u32>)
+        .collect::<Result<Vec<_>, _>>()?;
+    ensure!(
+        parts.len() == 3 && format!("{}.{}.{}", parts[0], parts[1], parts[2]) == s,
+        "Invalid release version"
+    );
+    Ok([parts[0], parts[1], parts[2]])
+}
+
+fn installation() -> Result<PathBuf> {
+    let path = if cfg!(windows) {
+        dirs::data_local_dir()
+            .context("Missing local app directory")?
+            .join("Hanasand/bin/hanasand.exe")
+    } else {
+        dirs::home_dir()
+            .context("Missing home directory")?
+            .join(".local/bin/hanasand")
+    };
+    ensure!(
+        path.symlink_metadata()?.is_file()
+            && path.canonicalize()? == env::current_exe()?.canonicalize()?,
+        "Updates are available for installer-managed copies only"
+    );
+    Ok(path)
+}
+
+fn asset_name() -> Result<String> {
+    let os = match env::consts::OS {
+        "macos" => "darwin",
+        "linux" => "linux",
+        "windows" => "windows",
+        _ => anyhow::bail!("Unsupported operating system"),
+    };
+    let arch = match env::consts::ARCH {
+        "aarch64" => "arm64",
+        "x86_64" => "amd64",
+        _ => anyhow::bail!("Unsupported architecture"),
+    };
+    Ok(format!("hanasand-{os}-{arch}{}", env::consts::EXE_SUFFIX))
+}
+
+fn stage(dir: &Path, asset: &Asset, source: impl Read) -> Result<NamedTempFile> {
+    ensure!(
+        (1..=64 * 1024 * 1024).contains(&asset.size),
+        "Invalid CLI download size"
+    );
+    let mut file = NamedTempFile::new_in(dir)?;
+    let mut reader = source.take(asset.size + 1);
+    let mut hash = Sha256::new();
+    let mut buf = [0; 32768];
+    loop {
+        let n = reader.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&buf[..n]);
+        file.write_all(&buf[..n])?;
+    }
+    ensure!(
+        reader.limit() == 1 && format!("{:x}", hash.finalize()) == asset.sha256,
+        "CLI download failed verification"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.as_file()
+            .set_permissions(fs::Permissions::from_mode(0o755))?;
+    }
+    file.as_file().sync_all()?;
+    Ok(file)
+}
+
+fn replace(file: NamedTempFile, path: &Path) -> Result<()> {
+    #[cfg(windows)]
+    {
+        // Windows may lock a running executable until every session exits.
+        let old = path.with_extension("exe.previous");
+        fs::rename(path, &old)?;
+        if let Err(err) = file.persist_noclobber(path) {
+            fs::rename(&old, path)?;
+            return Err(err.into());
+        }
+    }
+    #[cfg(not(windows))]
+    file.persist(path)?;
+    Ok(())
+}
+
+fn check(path: &Path, started: Option<&same_file::Handle>) -> Result<Option<String>> {
+    let dir = path.parent().context("Missing installation directory")?;
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(".hanasand-update.lock"))?;
+    lock.try_lock().context("Another update is in progress")?;
+    #[cfg(windows)]
+    let _ = fs::remove_file(path.with_extension("exe.previous"));
+    if let Some(handle) = started {
+        ensure!(
+            &same_file::Handle::from_path(path)? == handle,
+            "Installation already changed"
+        );
+    }
+    let original = fs::read(path)?;
+    let client = Client::builder()
+        .https_only(true)
+        .redirect(Policy::none())
+        .timeout(Duration::from_secs(120))
+        .build()?;
+    let manifest: Manifest = serde_json::from_reader(
+        client
+            .get(format!("{BASE}/latest.json"))
+            .timeout(Duration::from_secs(15))
+            .send()?
+            .error_for_status()?
+            .take(65536),
+    )?;
+    if version(&manifest.version)? <= version(crate::VERSION)? {
+        return Ok(None);
+    }
+    let name = asset_name()?;
+    let asset = manifest
+        .assets
+        .get(&name)
+        .context("Missing platform build")?;
+    let response = client
+        .get(format!("{BASE}/{}/{name}", manifest.version))
+        .send()?
+        .error_for_status()?;
+    let file = stage(dir, asset, response)?;
+    ensure!(fs::read(path)? == original, "CLI changed during download");
+    replace(file, path)?;
+    Ok(Some(manifest.version))
+}
+
+pub fn manual() -> Result<()> {
+    match check(&installation()?, None)? {
+        Some(v) => println!("Installed Hanasand CLI {v}. Start a new session to use it."),
+        None => println!("Hanasand CLI {} is up to date.", crate::VERSION),
+    }
+    Ok(())
+}
+
+pub fn background() {
+    if env::var("HANASAND_AUTO_UPDATE").as_deref() == Ok("0") {
+        return;
+    }
+    let Ok(path) = installation() else { return };
+    // Pin this session to the file it started with. An older session must
+    // never replace a newer executable installed by another process.
+    let Ok(started) = same_file::Handle::from_path(&path) else {
+        return;
+    };
+    let _ = thread::Builder::new()
+        .name("hanasand-update".into())
+        .spawn(move || loop {
+            if same_file::Handle::from_path(&path).ok().as_ref() != Some(&started) {
+                break;
+            }
+            if matches!(check(&path, Some(&started)), Ok(Some(_))) {
+                break;
+            }
+            thread::sleep(INTERVAL)
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn releases_are_numeric() {
+        assert!(version("0.1.10").unwrap() > version("0.1.9").unwrap());
+        for v in ["0.1.2/..", "1.0", "1.02.1", "1.0.1-beta", "1.0.1.2"] {
+            assert!(version(v).is_err())
+        }
+    }
+    #[test]
+    fn failed_downloads_preserve_installation() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("hanasand");
+        fs::write(&path, b"old")?;
+        let asset = Asset {
+            size: 3,
+            sha256: format!("{:x}", Sha256::digest(b"new")),
+        };
+        for bytes in [b"no".as_slice(), b"bad", b"new!"] {
+            assert!(stage(dir.path(), &asset, bytes).is_err());
+            assert_eq!(fs::read(&path)?, b"old");
+        }
+        replace(stage(dir.path(), &asset, b"new".as_slice())?, &path)?;
+        assert_eq!(fs::read(&path)?, b"new");
+        Ok(())
+    }
+}

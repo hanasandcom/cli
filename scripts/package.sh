@@ -20,7 +20,10 @@ export CC_x86_64_pc_windows_gnullvm=x86_64-w64-mingw32-clang
 export CARGO_TARGET_AARCH64_PC_WINDOWS_GNULLVM_LINKER=aarch64-w64-mingw32-clang
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER=x86_64-w64-mingw32-clang
 stage=$(mktemp -d)
-trap 'rm -rf "$stage"' EXIT
+manifest=
+trap 'rm -rf "$stage"; if [ -n "$manifest" ]; then rm -f "$manifest"; fi' EXIT
+printf '{"version":"%s","assets":{' "$version" > "$stage/latest.json"
+separator=""
 mkdir "$stage/assets"
 echo "s/@VERSION@/$version/g" > "$stage/render"
 for os in darwin linux windows; do
@@ -50,6 +53,9 @@ for os in darwin linux windows; do
         else
             digest=$(shasum -a 256 < "$file")
         fi
+        size=$(wc -c < "$file")
+        printf '%s"%s":{"sha256":"%s","size":%d}' "$separator" "$name" "${digest%% *}" "$size" >> "$stage/latest.json"
+        separator=,
         echo "s/@$os-$arch@/${digest%% *}/g" >> "$stage/render"
     done
 done
@@ -59,3 +65,8 @@ done
 mkdir -p "$output/cli-releases/$version"
 cp "$stage/assets/"* "$output/cli-releases/$version/"
 cp "$stage/install.sh" "$stage/install.ps1" "$output/"
+printf '}}\n' >> "$stage/latest.json"
+manifest=$(mktemp "$output/cli-releases/.latest.XXXXXXXX")
+cp "$stage/latest.json" "$manifest"
+chmod 644 "$manifest"
+mv -f "$manifest" "$output/cli-releases/latest.json"

@@ -22,6 +22,10 @@
     } finally {
         Remove-Item -LiteralPath $tmp -ErrorAction SilentlyContinue
     }
+    $chat = Join-Path $dir 'chat.cmd'
+    if (!(Test-Path -LiteralPath $chat)) {
+        Set-Content -LiteralPath $chat -Encoding Ascii -Value '@"%~dp0hanasand.exe" %*'
+    }
     $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
     if (($userPath -split ';') -notcontains $dir) {
         [Environment]::SetEnvironmentVariable('Path', "$dir;$userPath", 'User')

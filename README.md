@@ -28,9 +28,15 @@ irm https://hanasand.com/install.ps1 | iex
 
 ## First session
 
-Sign in with your Hanasand username or email and password. Desktop is optional. Type a prompt to begin, or use `/help`. Run `hanasand` again to start a new conversation. Run `hanasand desktop` to install the app later. [Desktop downloads and release history](https://hanasand.com/download) cover macOS, x64 Windows and x86-64 Debian/Ubuntu.
+Sign in with your Hanasand username or email and password. Desktop is optional. Type a prompt to begin, or use `/help`. Run `hanasand` or `chat` again to start a new conversation. Run `hanasand desktop` to install the app later. [Desktop downloads and release history](https://hanasand.com/download) cover macOS, x64 Windows and x86-64 Debian/Ubuntu.
 
 The CLI stores a bearer session in the user configuration directory under `hanasand/session.json`. Use `hanasand logout` to remove it. Conversations stay in memory locally and prompts go to Hanasand AI. Review each proposed action. Approved commands run with your account's full permissions, can access secrets and the network, and send their output to the model. File reads also send content. Use version control or backups before editing or deleting files.
+
+## Updates
+
+Installer-managed copies check for a newer release in the background when a chat opens and every six hours while it stays open. Downloads come from hanasand.com over HTTPS. The CLI checks the release size and SHA-256 before replacing the binary. The current chat continues on its original version. Restart to use the new one.
+
+Run `hanasand update` to check now or `hanasand --version` to see the installed version. Set `HANASAND_AUTO_UPDATE=0` to disable automatic checks. Versions before 0.1.2 need one installer rerun to gain the updater.
 
 ## Development
 
@@ -46,4 +52,4 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.1 ../hanasand/frontend/public` with that version. Publish the generated installers and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.2 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.

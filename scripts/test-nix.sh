@@ -10,7 +10,7 @@ version=${1:?version}
 mkdir /empty /minimal
 cp "/release/cli-releases/$version/hanasand-linux-$arch" /empty/hanasand
 test "$(chroot /empty /hanasand --version)" = "$version"
-for cmd in mkdir mktemp cp mv sha256sum chmod rm tail uname nix-prefetch-url sh; do
+for cmd in ln mkdir mktemp cp mv sha256sum chmod rm tail uname nix-prefetch-url sh; do
     ln -s "$(command -v "$cmd")" "/minimal/$cmd"
 done
 # Keep the generated hashes but use the mounted packages without networking.
@@ -24,3 +24,4 @@ PATH=/minimal
 export PATH
 sh /tmp/install.sh
 test "$("$HOME/.local/bin/hanasand" --version)" = "$version"
+test "$("$HOME/.local/bin/chat" --version)" = "$version"

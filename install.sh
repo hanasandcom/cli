@@ -48,11 +48,29 @@ install_hanasand() {
     chmod 755 "$tmp"
     mv -f "$tmp" "$dir/hanasand"
     trap - EXIT
+    if [ ! -e "$dir/chat" ] && [ ! -L "$dir/chat" ]; then
+        ln -s hanasand "$dir/chat"
+    elif [ ! "$dir/chat" -ef "$dir/hanasand" ]; then
+        echo "Existing $dir/chat preserved. Use hanasand to start." >&2
+    fi
     echo "Installed Hanasand CLI @VERSION@ in $dir"
     case ":$PATH:" in
         *":$dir:"*) ;;
         *)
-            echo 'To use hanasand in future sessions, add $HOME/.local/bin to your PATH.'
+            profile=
+            case "${SHELL:-}" in
+                */zsh) profile="${ZDOTDIR:-$HOME}/.zshrc" ;;
+                */bash) profile="$HOME/.bashrc" ;;
+            esac
+            setting='export PATH="$HOME/.local/bin:$PATH"'
+            if [ -n "$profile" ] && [ ! -L "$profile" ] && command -v grep >/dev/null; then
+                if ! grep -Fqx "$setting" "$profile" 2>/dev/null; then
+                    printf '\n# Hanasand CLI\n%s\n' "$setting" >> "$profile" || echo "$setting"
+                fi
+                echo "Open a new terminal to use hanasand or chat."
+            else
+                echo "To start later, run $dir/hanasand or add $dir to PATH."
+            fi
             export PATH="$dir:$PATH"
             ;;
     esac

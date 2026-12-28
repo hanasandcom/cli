@@ -2,6 +2,7 @@ mod actions;
 mod auth;
 mod chat;
 mod desktop;
+mod update;
 
 use anyhow::{ensure, Result};
 use chat::Message;
@@ -56,9 +57,10 @@ fn run() -> Result<()> {
             return Ok(());
         }
         "--help" | "-h" | "help" => {
-            println!("hanasand [prompt]    Start a chat in the current directory\nhanasand login       Sign in and start chatting\nhanasand logout      Remove saved login\nhanasand desktop     Install Hanasand Desktop");
+            println!("hanasand [prompt]    Start a chat in the current directory\nhanasand login       Sign in and start chatting\nhanasand logout      Remove saved login\nhanasand desktop     Install Hanasand Desktop\nhanasand update      Check for CLI updates now\nchat                 Start Hanasand AI");
             return Ok(());
         }
+        "update" => return update::manual(),
         "desktop" => return desktop::install(),
         "logout" => return auth::logout(),
         "setup" | "login" | "" => {}
@@ -68,6 +70,7 @@ fn run() -> Result<()> {
         io::stdin().is_terminal(),
         "Use an interactive terminal to review actions"
     );
+    update::background();
     let cwd = env::current_dir()?;
     println!("Hanasand AI  {VERSION}  •  {:?}", cwd);
     let (mut client, first) = auth::login()?;
