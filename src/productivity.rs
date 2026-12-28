@@ -220,6 +220,28 @@ pub fn combine_drop(before: &str, text: &str) -> Option<String> {
     if text.contains(" ; ") || text.contains('|') || crate::remote::active() {
         return None;
     }
+    let urls;
+    let text = if text.trim_start().starts_with("file://") {
+        urls = text
+            .split_whitespace()
+            .map(|v| {
+                let u = reqwest::Url::parse(v).ok()?;
+                if u.scheme() != "file" || u.host_str().is_some() {
+                    return None;
+                }
+                let path = u.to_file_path().ok()?;
+                let s = path.to_str()?;
+                if s.contains(['"', '|']) || s.contains(" ; ") || s.chars().any(char::is_control) {
+                    return None;
+                }
+                Some(format!("\"{s}\""))
+            })
+            .collect::<Option<Vec<_>>>()?
+            .join(" ");
+        urls.as_str()
+    } else {
+        text
+    };
     let paths = if dropped(text).is_some() {
         text.trim().to_string()
     } else {
@@ -425,6 +447,10 @@ fn load_attachment(path: &Path) -> Result<(String, Value)> {
         "Protected file"
     );
     let data = bytes(fs::File::open(path)?, MAX)?;
+    if lower.ends_with(".docx") || lower.ends_with(".odt") {
+        let text = crate::document::extract(&data, lower.ends_with(".odt"))?;
+        return payload(text.into_bytes(), &name, "", false);
+    }
     if data.starts_with(b"%PDF-") {
         let (text, clipped) = pdf(&data)?;
         let label = if clipped {

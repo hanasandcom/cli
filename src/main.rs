@@ -13,6 +13,7 @@ mod debugger;
 mod desktop;
 mod dev;
 mod display;
+mod document;
 mod editing;
 mod environment;
 mod extensions;

@@ -1,4 +1,5 @@
 [
+  ["0.1.101", "Attach Office documents and dropped file URLs alongside screenshots."],
   ["0.1.100", "Align the terminal header, fold long diffs and show task totals."],
   ["0.1.99", "Recover missing locked dependencies and local test environments."],
   ["0.1.98", "Review substantial source patches in a separate model conversation."],

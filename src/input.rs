@@ -282,6 +282,17 @@ fn read_prompt(prompt: &str, account: &str) -> Result<String> {
                     break;
                 }
             }
+            Event::Key(key)
+                if recall
+                    && key.code == KeyCode::Char('v')
+                    && key
+                        .modifiers
+                        .contains(crossterm::event::KeyModifiers::CONTROL) =>
+            {
+                let before = line.text.iter().collect::<String>();
+                line = Line::default();
+                line.insert(&crate::productivity::with_clipboard(&before));
+            }
             Event::Key(key) if recall && crate::productivity::shortcut(key).is_some() => {
                 let cmd = crate::productivity::shortcut(key).unwrap();
                 if cmd == "paste" {

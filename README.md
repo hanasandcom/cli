@@ -82,7 +82,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.100 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.101 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -443,3 +443,5 @@ With automatic verification enabled, foreground Git changes touching two source 
 Known failed checks can fetch Cargo.lock dependencies, restore absent node_modules from package-lock.json without lifecycle scripts, or retry pytest through an existing .venv. Recovery retries the matching check once. `autotest off` disables it.
 
 The compact header shows your account, project and Git branch. Long diffs fold automatically. `output 1` opens the newest entry, `output 2` the previous one, and Esc returns to chat.
+
+Paste a screenshot with Ctrl+V when the terminal forwards that key, or use `/paste`. Drop local files or file URLs together. DOCX and ODT text extraction runs in the binary with bounded decompression. PDF and Linux clipboard support still use the existing platform helpers.
