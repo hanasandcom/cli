@@ -147,6 +147,9 @@ impl Index {
         }
     }
     fn rank(&self, q: &str) -> String {
+        self.results(q, false)
+    }
+    fn results(&self, q: &str, locations: bool) -> String {
         let tokens = words(q);
         let mut query = [0.; DIM];
         for t in &tokens {
@@ -182,12 +185,25 @@ impl Index {
                     )
                 })
                 .unwrap_or((0, ""));
+            if locations {
+                let row = format!("{}:{}", c.file, c.line + n);
+                if !rows.contains(&row) {
+                    rows.push(row)
+                }
+                if rows.len() == 6 {
+                    break;
+                }
+                continue;
+            }
             rows.push(format!(
                 "{}:{}  {}",
                 c.file,
                 c.line + n,
                 s.trim().chars().take(160).collect::<String>()
             ));
+        }
+        if locations {
+            return rows.join(", ");
         }
         if rows.is_empty() {
             rows.push("No matches.".into())
@@ -199,6 +215,16 @@ impl Index {
     }
 }
 pub fn query(q: &str) -> Result<String> {
+    lookup(q, false)
+}
+pub fn relevant(q: &str) -> String {
+    if q.trim().len() < 4 || q == "--refresh" {
+        return String::new();
+    }
+    let terms = q.chars().take(240).collect::<String>();
+    lookup(&terms, true).unwrap_or_default()
+}
+fn lookup(q: &str, locations: bool) -> Result<String> {
     ensure!(!crate::remote::active(), "Switch to local first");
     let q = q.trim();
     ensure!(!q.is_empty() && q.len() <= 1000, "search QUERY");
@@ -263,6 +289,8 @@ pub fn query(q: &str) -> Result<String> {
         let index = store.as_ref().unwrap();
         Ok(if q == "--refresh" {
             format!("{} chunks", index.chunks.len())
+        } else if locations {
+            index.results(q, true)
         } else {
             index.rank(q)
         })
@@ -319,6 +347,10 @@ mod tests {
         i.finish();
         assert!(i.rank("authentication").starts_with("a.rs:1"));
         assert!(i.rank("delete").starts_with("b.rs:2"));
+        assert_eq!(
+            i.results("removeUser", true).split(", ").next(),
+            Some("b.rs:2")
+        );
         assert!(i.rank("fn remove").starts_with("b.rs:2"));
     }
     #[test]

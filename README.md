@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.53 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.54 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -337,3 +337,5 @@ Use `/search session authentication` or `search code session authentication` for
 The in-memory index refreshes when file metadata changes. Use `/search --refresh` to force a rebuild. It uses the project scan's file filters and caps, 1 MiB per file, 32 MiB total, up to 4,096 chunks of 28 lines, and the first 300 characters per line.
 
 Run `python3 scripts/offline-smoke.py target/debug/hanasand` on Unix to test streamed replies and file reads against loopback fixtures for both local providers.
+
+Project context ranks up to six source locations for each prompt using the local code index. Only paths and line numbers enter the automatic ranking summary.

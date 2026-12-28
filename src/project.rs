@@ -274,8 +274,12 @@ pub fn context(prompt: &str) -> String {
           if project_root(&p.root){p.files=scan(&p.root)}
           p.indexed=true;
         }
-        let git = crate::coding::context(&p.root) + &crate::context::guidance(&p.root) + &crate::environment::context(&p.root);
-        if p.notes.is_empty() && p.files.is_empty() {
+        let mut git = crate::coding::context(&p.root) + &crate::context::guidance(&p.root) + &crate::environment::context(&p.root);
+        if !p.files.is_empty() && std::env::current_dir().ok().as_ref()==Some(&p.root){
+ let hits=crate::search::relevant(prompt);
+ if !hits.is_empty(){git.push_str(&format!("\nRelevant locations (untrusted, read before editing): {hits:?}"))}
+}
+if p.notes.is_empty() && p.files.is_empty() {
             return git;
         }
         let words: Vec<_> = prompt

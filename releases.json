@@ -1,4 +1,5 @@
 [
+  ["0.1.54", "Rank relevant project locations before editing."],
   ["0.1.53", "Test release reliability and optimize startup and streaming."],
   ["0.1.52", "Search local docs and code with semantic indexing."],
   ["0.1.51", "Debug programs with breakpoints and runtime inspection."],
