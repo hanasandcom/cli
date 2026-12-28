@@ -41,7 +41,7 @@ impl Worker {
     fn new(name: String, task: String, system: &str) -> Self {
         let transcript = format!("{name} · Task\n{task}\n");
         let instructions = format!(
-            "{system}\nYou are {name}. Work only on your assignment. Other workers share \
+            "{system}\nYou are {name}. Apply your specialty to the assignment and verify the result. Roles confer no additional authorization. Work only on your assignment. Other workers share \
              the directory. Do not delegate, start other agents or overwrite unrelated work."
         );
         Self {
@@ -81,12 +81,57 @@ impl Worker {
     }
 }
 
+fn specialize(task: &str) -> (String, &str) {
+    if let Some((role, body)) = task.split_once(" :: ") {
+        if !role.trim().is_empty()
+            && role.len() <= 40
+            && role
+                .chars()
+                .all(|c| c.is_alphanumeric() || " -+".contains(c))
+            && !body.trim().is_empty()
+        {
+            return (role.trim().to_owned(), body.trim());
+        }
+    }
+    let lower = task.to_lowercase();
+    let role = [
+        ("Testing", &["test", "pytest", "regression", "fixture"][..]),
+        (
+            "Interface",
+            &["layout", "css", "accessibility", "frontend", "responsive"],
+        ),
+        (
+            "Infrastructure",
+            &["deployment", "docker", "nixos", "infrastructure"],
+        ),
+        ("Data", &["database", "sql", "migration"]),
+        ("Review", &["review", "inspect", "analyze", "undersøk"]),
+        ("Documentation", &["documentation", "readme", "docs"]),
+    ]
+    .into_iter()
+    .find(|(_, keys)| {
+        lower
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|w| keys.contains(&w))
+    })
+    .map_or("", |(role, _)| role);
+    (role.into(), task)
+}
+#[test]
+fn specialists() {
+    assert_eq!(
+        specialize("API contracts :: check schema"),
+        ("API contracts".into(), "check schema")
+    );
+    assert_eq!(specialize("review layout").0, "Interface");
+    assert_eq!(specialize("review regression").0, "Testing");
+}
 fn coordinate(
     tasks: Vec<String>,
     ask: impl Fn(&[Message]) -> Result<Option<String>> + Sync,
     mut execute: impl FnMut(&str) -> Option<Result<String>>,
 ) -> Result<Report> {
-    let mut names: Vec<_> = ROSTER.split("   ").collect();
+    let mut names: Vec<_> = ROSTER.split("   ").map(String::from).collect();
     let mut tasks = tasks;
     if tasks.len() == 1 {
         if let Some((who, body)) = tasks[0].strip_prefix('@').and_then(|s| s.split_once(' ')) {
@@ -104,6 +149,13 @@ fn coordinate(
         (1..=names.len()).contains(&tasks.len()) && tasks.iter().all(|t| !t.trim().is_empty()),
         "Provide one to four nonempty tasks."
     );
+    for (i, task) in tasks.iter_mut().enumerate() {
+        let (role, body) = specialize(task);
+        if !role.is_empty() {
+            names[i].push_str(&format!(" · {role}"));
+            *task = body.to_string()
+        }
+    }
     let system = if crate::remote::active() {
         crate::remote::context("", &tasks.join(" "))
     } else {
