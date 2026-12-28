@@ -259,6 +259,9 @@ fn request_body(
             }
             if response.headers().contains_key("x-hanasand-guest-stream") {
                 let message = crate::guest::read(response, &stream)?;
+                if std::env::var_os("HANASAND_INFERENCE_METRICS").is_some() {
+                    eprintln!("INFERENCE {} {}", body.to_string().len(), message.len());
+                }
                 return Ok(Some(Reply {
                     status: "completed".into(),
                     message,

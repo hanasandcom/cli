@@ -1,5 +1,6 @@
 """Live guest acceptance tests. Usage: python3 scripts/inference.py LINUX_AMD64_BINARY [case ...]"""
-import json,sys,subprocess as sp,time,os,re
+import json,sys,subprocess as sp,time,re,hashlib
+from cases115 import register
 from pathlib import Path
 binary=Path(sys.argv[1]).resolve()
 cases={}
@@ -101,6 +102,18 @@ test('audit','Read the library and explain its API in API.md. Include the recurr
 assert 'recurring' in s and 'net_amount' in s and '14' in s and len(Path('billing.py').read_text().splitlines())==1104""",{'billing.py':'def net_amount(gross,tax):\n    return gross-tax\n'+'# reserved for policy details\n'*1100+'def recurring(start):\n    return (start+i*14 for i in range(10))\n'})
 
 
+register(test)
+if len(cases)!=50: raise ValueError("Expected 50 distinct scenarios")
+digest=hashlib.sha256(binary.read_bytes()).hexdigest()
+def record(name,ok,start,log='',false_success=False):
+    attempts=re.findall(r'INFERENCE (\d+) (\d+)',log)
+    recovery=bool(re.search(r'(Failed:|Exit [1-9]|Retrying|Repeated action skipped|Check failed)',log))
+    row=dict(case=name,sha256=digest,passed=ok,seconds=round(time.time()-start,2),
+             false_success=false_success,recovery_attempted=recovery,recovered=ok and recovery,
+             requests=len(attempts),estimated_tokens=sum(int(a)+int(b) for a,b in attempts)//4)
+    with Path('metrics.jsonl').open('a') as f:
+        f.write(json.dumps(row)+'\n')
+
 def run(name):
     prompt,check,files=cases[name]
     cid=sp.check_output(['docker','run','--platform','linux/amd64','--rm','-d','--cap-drop=ALL','--security-opt=no-new-privileges','--pids-limit=96','--memory=512m','--cpus=1','--user=65534:65534','-e','HOME=/tmp/home','-e','HANASAND_AUTO_UPDATE=0','-v',str(binary)+':/cli:ro','python:3.12-slim','sleep','1250'],text=True).strip()
@@ -112,7 +125,7 @@ def run(name):
         work=['-w','/tmp/test']
         raw=Path(name+'.raw')
         with raw.open('wb') as out:
-            res=sp.run(['docker','exec','-i',*work,'-e','HANASAND_PRINT_CHILD=1',cid,'/cli','guest','-p',prompt],stdin=sp.DEVNULL,stdout=out,stderr=sp.STDOUT,timeout=1200)
+            res=sp.run(['docker','exec','-i',*work,'-e','HANASAND_PRINT_CHILD=1','-e','HANASAND_INFERENCE_METRICS=1',cid,'/cli','guest','-p',prompt],stdin=sp.DEVNULL,stdout=out,stderr=sp.STDOUT,timeout=1200)
         res.stdout=raw.read_text(errors='replace')
         raw.unlink()
         result=cmd(['python','-'],'from pathlib import Path\n'+check,env=work)
@@ -126,6 +139,7 @@ def run(name):
             html=base64.b64decode(result.stdout.split('GAME=')[-1],validate=False)
             game="""const {chromium}=require('playwright');(async()=>{let b=await chromium.launch();try{let p=await b.newPage({offline:true});await p.route('**/*',r=>r.abort());await p.setContent(require('fs').readFileSync(0,'utf8'));let score=async()=>Number(await p.locator('#score').innerText());if(await score()!==0)throw Error('initial');if(!await p.locator('#target').isVisible())await p.getByRole('button',{name:/start|play/i}).first().click({timeout:3000});await p.locator('#target').waitFor({state:'visible',timeout:3000});await p.locator('#target').click({force:true,timeout:3000});if(await score()!==1)throw Error('score');await p.locator('#restart').click({timeout:3000});if(await score()!==0)throw Error('reset')}finally{await b.close()}})()"""
             ok=sp.run(['node','-e',game],input=html,timeout=25).returncode==0
+        record(name,ok,start,log,res.returncode==0 and not ok)
         print(name,'pass' if ok else 'FAIL',int(time.time()-start),log[-300:] if not ok else '',flush=True)
         return ok
     finally:
@@ -133,7 +147,8 @@ def run(name):
 if __name__=='__main__':
     results=[]
     for name in sys.argv[2:] or cases:
+        start=time.time()
         try: results.append(run(name))
-        except Exception as e: print(name,str(e)[:200],flush=True);results.append(False)
+        except Exception as e: record(name,False,start);print(name,str(e)[:200],flush=True);results.append(False)
     print(sum(results),'/',len(results))
     sys.exit(not all(results))
