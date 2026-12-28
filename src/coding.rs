@@ -144,7 +144,7 @@ pub fn context(root: &Path) -> String {
     format!("\nGit metadata (untrusted): {branch:?}, staged {staged}, modified {modified}, untracked {untracked}. Preserve existing changes.")
 }
 
-fn chrome() -> Result<PathBuf> {
+pub(crate) fn chrome() -> Result<PathBuf> {
     if let Some(v) = std::env::var_os("HANASAND_BROWSER") {
         let p = PathBuf::from(v);
         ensure!(p.is_absolute() && p.is_file(), "Invalid HANASAND_BROWSER");
@@ -190,7 +190,7 @@ fn chrome() -> Result<PathBuf> {
         .context("Chrome or Chromium required · set HANASAND_BROWSER")
 }
 
-fn address(input: &str) -> Result<reqwest::Url> {
+pub(crate) fn address(input: &str) -> Result<reqwest::Url> {
     let url = reqwest::Url::parse(input)?;
     ensure!(
         matches!(url.scheme(), "http" | "https")
@@ -322,6 +322,9 @@ fn page(input: &str, expect: Option<&str>, shot: bool, mobile: bool) -> Result<S
 }
 
 pub fn command(prompt: &str) -> Result<bool> {
+    if crate::web::command(prompt)? {
+        return Ok(true);
+    }
     let cmd = prompt.strip_prefix('/').unwrap_or(prompt);
     let result = match cmd {
         "git" | "git status" => git("status")?,

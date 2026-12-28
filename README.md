@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.30 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.31 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -190,3 +190,9 @@ Use `git branches`, `git branch NAME` to create and switch, or `git switch NAME`
 Use `git pr`, `git pr NUMBER` or `git pr create TITLE` with authenticated GitHub CLI and a published branch matching its upstream. Creation uses the repository's default base.
 
 `git conflicts` lists unmerged files. `git resolve ours PATH`, `git resolve theirs PATH` and `git resolve both PATH` replace all standard text conflict blocks in a file, preserving surrounding edits. Ours selects the top block, theirs the bottom. Both concatenates them. Review before staging. Local workspace only.
+
+## Browser
+
+Use `web open http://localhost:3000` to open a fresh headless Chrome session. Then use `web text`, `web fill #name | Alex`, `web click #submit`, `web expect Saved` and `web console`. Select visible controls with CSS. Avoid secrets in chat. The latest 100 console messages are available until you open a new page or close the session.
+
+`web mobile` and `web desktop` adjust viewport emulation. `web shot` saves the current view. `web check` captures both sizes and reports horizontal overflow. `web close` ends the session. Requires a local Chrome or Chromium executable. Set `HANASAND_BROWSER` to override discovery.

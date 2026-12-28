@@ -25,6 +25,7 @@ mod remote;
 mod tasks;
 mod ui;
 mod viewer;
+mod web;
 fn show_preview(msg: &chat::Message) {
     if let Some(rows) = &msg.targets {
         if let Some(items) = rows.as_array() {
@@ -237,6 +238,7 @@ fn run() -> Result<()> {
         }
 
         if prompt == "/restart" {
+            web::close();
             dev::shutdown();
             drop(library);
             drop(_guest_lock);
@@ -640,6 +642,17 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /server restart ID Restart server
 /server stop ID   Stop server
 /visual URL       Desktop and mobile screenshots
+/web open URL     Start browser
+/web click CSS    Click a control
+/web fill CSS | TEXT   Fill a field
+/web text         Read visible text
+/web expect TEXT  Check visible text
+/web console      Console and errors
+/web shot         Save screenshot
+/web check        Desktop and mobile layout
+/web mobile       Phone viewport
+/web desktop      Desktop viewport
+/web close        End browser
 /browser URL      Inspect page text or append expected text to check
 /screenshot URL   Save a PNG
 /autotest on|off  Run project tests after file edits (default on)
