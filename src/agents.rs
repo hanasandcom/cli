@@ -240,6 +240,7 @@ fn coordinate(
     thread::scope(|scope| -> Result<()> {
         let (tx, rx) = mpsc::channel();
         for (index, task) in tasks.into_iter().enumerate() {
+            board.status(index, "running");
             println!("{} · Starting\n{}", names[index], printable(&task));
             let mut worker = Worker::new(names[index].to_owned(), task, &system);
             if let Some(t) = &trees {
@@ -387,6 +388,7 @@ fn coordinate(
                             Some(Err(anyhow::anyhow!("Action limit")))
                         } else {
                             println!("{} · waiting for {}", worker.name, names[other]);
+                            board.status(index, format!("waiting for #{}", other + 1));
                             waiting.push(Waiting {
                                 other,
                                 worker,
@@ -445,6 +447,18 @@ fn coordinate(
                                 );
                             } else {
                                 turns[index] = worker.turns;
+                                board.status(
+                                    index,
+                                    format!(
+                                        "step {} {}",
+                                        worker.turns,
+                                        if worker.failures == 0 {
+                                            "ok"
+                                        } else {
+                                            "retrying"
+                                        }
+                                    ),
+                                );
                                 let context = board.context(index);
                                 worker.record(reply, &format!("{outcome}{context}"));
 
@@ -458,9 +472,18 @@ fn coordinate(
                 }
             }
             board.release(index);
+            board.status(
+                index,
+                if replies[index].starts_with(&format!("{}\n", worker.name)) {
+                    "done"
+                } else {
+                    "failed"
+                },
+            );
             transcripts[index] = worker.transcript;
             while let Some(pos) = waiting.iter().position(|w| w.other == index) {
                 let mut w = waiting.remove(pos);
+                board.status(w.worker.id, "running");
                 turns[w.worker.id] = w.worker.turns;
                 let report = replies[index].chars().take(4000).collect::<String>();
                 w.worker.record(

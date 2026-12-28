@@ -62,6 +62,7 @@ pub(super) struct Board {
     owners: HashMap<PathBuf, usize>,
     exclusive: Option<usize>,
     notes: Vec<(usize, String)>,
+    states: std::collections::BTreeMap<usize, String>,
 }
 fn key(s: &str) -> Result<PathBuf> {
     let p = Path::new(s);
@@ -82,6 +83,9 @@ fn key(s: &str) -> Result<PathBuf> {
     Ok(path)
 }
 impl Board {
+    pub(super) fn status(&mut self, id: usize, state: impl Into<String>) {
+        self.states.insert(id, state.into());
+    }
     pub(super) fn release(&mut self, id: usize) {
         if self.exclusive == Some(id) {
             self.exclusive = None
@@ -182,6 +186,16 @@ impl Board {
             .map(|(_, msg)| msg.as_str())
             .collect::<Vec<_>>();
         rows.reverse();
+        let states = self
+            .states
+            .iter()
+            .filter(|(n, _)| **n != id)
+            .map(|(n, s)| format!("#{} {s}", n + 1))
+            .collect::<Vec<_>>()
+            .join(", ");
+        if !states.is_empty() {
+            rows.insert(0, &states);
+        }
         if rows.is_empty() {
             return String::new();
         }
@@ -218,4 +232,14 @@ mod tests {
         assert!(b.context(1).contains("result"));
         Ok(())
     }
+}
+
+#[test]
+fn dependencies_update() {
+    let mut b = Board::default();
+    b.status(1, "waiting for #1");
+    assert!(b.context(0).contains("#2 waiting for #1"));
+    b.status(1, "done");
+    assert!(!b.context(0).contains("waiting"));
+    assert!(b.context(1).is_empty());
 }
