@@ -314,9 +314,18 @@ fn run() -> Result<()> {
             }
             Ok(false) => {}
         }
+        if prompt == "/continue" && history.last().is_some_and(|m| m.role == "user") {
+            prompt="Resume the interrupted turn. Inspect current state first. Never repeat completed actions.".into();
+        }
         if matches!(
             prompt.as_str(),
-            "resume task" | "/resume task" | "resume-task" | "/resume-task" | "gjenoppta oppgave"
+            "retry"
+                | "/retry"
+                | "resume task"
+                | "/resume task"
+                | "resume-task"
+                | "/resume-task"
+                | "gjenoppta oppgave"
         ) {
             match library.resume_task(&mut history) {
                 Ok(())=>prompt="Resume my interrupted local task. Check current files and prior results before continuing. Do not repeat completed actions.".into(),
@@ -601,7 +610,7 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /browser URL      Inspect page text or append expected text to check
 /screenshot URL   Save a PNG
 /autotest on|off  Run project tests after file edits (default on)
-/resume-task      Continue interrupted work in this directory
+/retry            Resume interrupted work\n/resume-task      Continue interrupted work in this directory
 /import PATH      OBJ, STL, glTF or GLB
 /model            Reopen local edits
 /image PATH       View PNG or JPEG

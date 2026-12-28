@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.25 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.26 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -162,3 +162,7 @@ PNG and JPEG up to 3 MiB, UTF-8 text up to 32 KiB. Attachments go to the model o
 macOS uses Dictation (English or Norwegian Edit menu, Accessibility permission). Windows uses System.Speech. On Linux set `HANASAND_VOICE` to the absolute path of an executable that records and prints a transcript within 60 seconds. This overrides the default on any platform. Linux clipboard images need `wl-paste` or `xclip`.
 
 `/settings` shows local preferences. Use `/settings color off`, `/settings bind F5 chats`, `/settings bind F5 off` or `/settings reset`. Bind F1–F12 to voice, paste, attach, chats, menu, help, tasks, clear, history, output, vms, hosts or settings.
+
+## Recovery
+
+Use `retry` to reopen interrupted work in the same workspace. `continue` resumes an unfinished turn in the open chat. Connection retries happen before sending a prompt. The CLI verifies local file writes and deletions, flags failed checks and pauses after three consecutive identical failed commands.

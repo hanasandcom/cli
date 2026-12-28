@@ -52,19 +52,25 @@ pub fn request(
     } else {
         "wss://api.hanasand.com/api/client/ws/gpt"
     };
-    use std::net::{TcpStream, ToSocketAddrs};
-    let mut addresses: Vec<_> = ("api.hanasand.com", 443).to_socket_addrs()?.collect();
-    addresses.sort_by_key(|addr| addr.is_ipv6());
-    let tcp = addresses
-        .into_iter()
-        .find_map(|a| TcpStream::connect_timeout(&a, Duration::from_secs(3)).ok())
-        .ok_or_else(|| anyhow::anyhow!("Could not reach the AI service"))?;
-    tcp.set_read_timeout(Some(Duration::from_secs(10)))?;
-    tcp.set_write_timeout(Some(Duration::from_secs(10)))?;
-    let (mut ws, _) = client_tls(url, tcp).map_err(|e| match e {
-        tungstenite::HandshakeError::Failure(e) => anyhow::Error::new(e),
-        _ => anyhow::anyhow!("WebSocket handshake interrupted"),
-    })?;
+    let mut ws = connect_retry(
+        || {
+            use std::net::{TcpStream, ToSocketAddrs};
+            let mut addresses: Vec<_> = ("api.hanasand.com", 443).to_socket_addrs()?.collect();
+            addresses.sort_by_key(|addr| addr.is_ipv6());
+            let tcp = addresses
+                .into_iter()
+                .find_map(|a| TcpStream::connect_timeout(&a, Duration::from_secs(3)).ok())
+                .ok_or_else(|| anyhow::anyhow!("Could not reach the AI service"))?;
+            tcp.set_read_timeout(Some(Duration::from_secs(10)))?;
+            tcp.set_write_timeout(Some(Duration::from_secs(10)))?;
+            let (ws, _) = client_tls(url, tcp).map_err(|e| match e {
+                tungstenite::HandshakeError::Failure(e) => anyhow::Error::new(e),
+                _ => anyhow::anyhow!("WebSocket handshake interrupted"),
+            })?;
+            Ok(ws)
+        },
+        || stream.send(String::new()),
+    )?;
     let socket = match ws.get_mut() {
         MaybeTlsStream::Rustls(t) => t.get_mut(),
         MaybeTlsStream::Plain(t) => t,
@@ -248,4 +254,51 @@ pub fn request(
             _ => {}
         }
     }
+}
+
+fn connect_retry<T>(
+    mut open: impl FnMut() -> Result<T>,
+    mut check: impl FnMut() -> Result<()>,
+) -> Result<T> {
+    for delay in [250, 750] {
+        match open() {
+            Ok(v) => return Ok(v),
+            Err(e)
+                if e.is::<std::io::Error>()
+                    || matches!(
+                        e.downcast_ref::<tungstenite::Error>(),
+                        Some(tungstenite::Error::Io(_))
+                    )
+                    || e.to_string() == "Could not reach the AI service" => {}
+            Err(e) => return Err(e),
+        }
+        for _ in 0..delay / 50 {
+            check()?;
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+    check()?;
+    open()
+}
+#[test]
+fn retry_stops_on_cancel_or_auth() {
+    let mut tries = 0;
+    let r: Result<()> = connect_retry(
+        || {
+            tries += 1;
+            Err(std::io::Error::from(std::io::ErrorKind::TimedOut).into())
+        },
+        || bail!("cancel"),
+    );
+    assert!(r.is_err());
+    assert_eq!(tries, 1);
+    let r: Result<()> = connect_retry(
+        || {
+            tries += 1;
+            bail!("auth")
+        },
+        || Ok(()),
+    );
+    assert!(r.is_err());
+    assert_eq!(tries, 2);
 }

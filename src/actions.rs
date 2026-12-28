@@ -138,6 +138,7 @@ fn apply(action: Action) -> Result<String> {
         fs::create_dir_all(parent)?;
         check_target(&path, &session, &chats)?;
         crate::checkpoints::change(&path, None, Some(content.as_bytes()))?;
+        verify_write(&path, Some(content.as_bytes()))?;
         crate::display::diff(None, Some(&content));
         return Ok("Created".into());
     }
@@ -147,6 +148,7 @@ fn apply(action: Action) -> Result<String> {
     if matches!(action, Action::Delete { .. }) {
         let deleted = read_text(&path).ok();
         crate::checkpoints::delete(&path)?;
+        verify_write(&path, None)?;
         crate::display::diff(deleted.as_deref(), None);
         return Ok("Deleted".into());
     }
@@ -157,11 +159,9 @@ fn apply(action: Action) -> Result<String> {
             !old.is_empty() && first.is_some() && first == data.rfind(&old),
             "expected one exact match"
         );
-        crate::checkpoints::change(
-            &path,
-            Some(data.as_bytes()),
-            Some(data.replacen(&old, &content, 1).as_bytes()),
-        )?;
+        let replacement = data.replacen(&old, &content, 1);
+        crate::checkpoints::change(&path, Some(data.as_bytes()), Some(replacement.as_bytes()))?;
+        verify_write(&path, Some(replacement.as_bytes()))?;
         crate::display::diff(Some(&old), Some(&content));
         Ok("Edited".into())
     } else {
@@ -233,6 +233,16 @@ pub(crate) fn check_target(path: &Path, session: &Path, chats: &Path) -> Result<
     Ok(())
 }
 
+fn verify_write(path: &Path, expected: Option<&[u8]>) -> Result<()> {
+    match expected {
+        Some(bytes) => ensure!(fs::read(path)? == bytes, "File changed after write"),
+        None => ensure!(
+            matches!(path.symlink_metadata(),Err(e) if e.kind()==std::io::ErrorKind::NotFound),
+            "Deletion could not be verified"
+        ),
+    }
+    Ok(())
+}
 fn read_text(path: &Path) -> Result<String> {
     let mut data = String::new();
     File::open(path)?

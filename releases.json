@@ -1,4 +1,5 @@
 [
+  ["0.1.26", "Retry connections, resume interrupted tasks and verify file changes and command results."],
   ["0.1.25", "Dictate, paste images, attach files and save shortcuts and color preferences."],
   ["0.1.24", "Work over SSH, run remote builds and sync files with push and pull."],
   ["0.1.23", "Import OBJ, STL and glTF, inspect dimensions, edit objects, lighting and materials."],
