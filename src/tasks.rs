@@ -75,7 +75,27 @@ fn submit(base: &Path, task: &str, context: &str) -> Result<()> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    // DETACH
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // Create a new session before exec so terminal hangup cannot kill the worker.
+        unsafe {
+            cmd.pre_exec(|| {
+                extern "C" {
+                    fn setsid() -> i32;
+                }
+                if setsid() < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x00000008 | 0x00000200);
+    }
     let mut child = cmd.spawn().inspect_err(|_| {
         let _ = write(&dir, "state", "failed");
     })?;
@@ -187,7 +207,13 @@ fn status(dir: &Path) -> String {
         .ok()
         .and_then(|t| t.elapsed().ok())
         .map_or(0, |d| d.as_secs());
-    format!("{} · {secs}s", read(dir, "progress"))
+    let progress = read(dir, "progress");
+    let label = if progress.is_empty() {
+        "Starting"
+    } else {
+        &progress
+    };
+    format!("{label} · {secs}s")
 }
 fn watch(dir: &Path) -> Result<()> {
     let mut shown = 0;
@@ -226,7 +252,11 @@ pub fn command(prompt: &str, account: &str) -> Result<bool> {
                 println!("No tasks.")
             }
             for dir in dirs {
-                let title = read(&dir, "task").chars().take(52).collect::<String>();
+                let full = read(&dir, "task");
+                let mut title = full.chars().take(52).collect::<String>();
+                if full.len() > title.len() {
+                    title.push('…');
+                }
                 println!(
                     "{}  {:14}  {}",
                     dir.file_name().unwrap().to_string_lossy(),
@@ -246,10 +276,56 @@ pub fn command(prompt: &str, account: &str) -> Result<bool> {
                 println!("Stopping {arg}");
             }
         }
-        // RETRY
+        "retry" if validated(arg) => {
+            let base = root(account)?;
+            let dir = base.join(arg);
+            ensure!(
+                dir.is_dir()
+                    && matches!(state(&dir).as_str(), "failed" | "interrupted" | "cancelled"),
+                "Task cannot be resumed"
+            );
+            let log = read(&dir, "log");
+            let offset = log.floor_char_boundary(log.len().saturating_sub(12000));
+            submit(&base, &read(&dir, "task"), &log[offset..])?;
+            let _ = write(&dir, "seen", "");
+        }
         _ => return Ok(false),
     }
     Ok(true)
+}
+pub fn notices(account: &str) -> Vec<String> {
+    let mut result = Vec::new();
+    let Ok(base) = root(account) else {
+        return result;
+    };
+    let Ok(jobs) = entries(&base) else {
+        return result;
+    };
+    for dir in jobs {
+        if dir.join("seen").exists() {
+            continue;
+        }
+        let state = state(&dir);
+        if !matches!(
+            state.as_str(),
+            "done" | "failed" | "interrupted" | "cancelled"
+        ) {
+            continue;
+        }
+        if File::create_new(dir.join("seen")).is_ok() {
+            let id = dir.file_name().unwrap().to_string_lossy();
+            let title = printable(&read(&dir, "task"))
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            let mut short: String = title.chars().take(36).collect();
+            if title.len() > short.len() {
+                short.push('…');
+            }
+            result.push(format!("{state}  ·  {id}  {short}"));
+        }
+    }
+    result
 }
 #[cfg(test)]
 mod tests {

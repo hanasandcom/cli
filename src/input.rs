@@ -182,9 +182,12 @@ pub fn clear_screen() -> io::Result<()> {
     )
 }
 pub fn read_line(prompt: &str) -> Result<String> {
-    read_prompt(prompt, false)
+    read_prompt(prompt, "")
 }
-fn read_prompt(prompt: &str, menu: bool) -> Result<String> {
+pub fn chat(account: &str) -> Result<String> {
+    read_prompt("› ", account)
+}
+fn read_prompt(prompt: &str, account: &str) -> Result<String> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         print!("{prompt}");
         io::stdout().flush()?;
@@ -199,18 +202,32 @@ fn read_prompt(prompt: &str, menu: bool) -> Result<String> {
     } else {
         prompt
     };
-    let recall = prompt == "› " && !menu;
+    let recall = prompt == "› ";
     let mut at = PAST.with_borrow(Vec::len);
     let mut draft = String::new();
     let mut line = Line::default();
     let mut row = line.render(prompt, 0)?;
     loop {
+        if recall && !account.is_empty() && !event::poll(std::time::Duration::from_secs(2))? {
+            let messages = crate::tasks::notices(account);
+            if !messages.is_empty() {
+                if row > 0 {
+                    execute!(io::stdout(), MoveUp(row as u16))?;
+                }
+                execute!(
+                    io::stdout(),
+                    MoveToColumn(0),
+                    Clear(ClearType::FromCursorDown)
+                )?;
+                for message in messages {
+                    print!("{}\r\n", crate::display::paint("36", &message));
+                }
+                row = line.render(prompt, 0)?;
+            }
+            continue;
+        }
         match event::read()? {
             Event::Key(key) if key.kind == KeyEventKind::Release => {}
-            Event::Key(key) if menu && key.code == KeyCode::Esc => {
-                io::stdout().write_all(b"\r\n")?;
-                return Ok("/exit".into());
-            }
             Event::Key(key) if cancel_key(key) => {
                 crate::interrupt::cancel();
                 line = Line::default();

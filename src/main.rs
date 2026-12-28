@@ -201,12 +201,15 @@ fn run() -> Result<()> {
     )];
     let base_system = history[0].content.clone();
     loop {
+        for message in tasks::notices(&account) {
+            println!("{message}");
+        }
         let mut prompt = if interrupt::take() {
             menu(&label)?
         } else {
             match initial.take() {
                 Some(s) => s,
-                None => read_line("› ")?,
+                None => input::chat(&account)?,
             }
         };
         if interrupt::take() {
@@ -491,6 +494,7 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /background TASK  Start a local agent
 /tasks            List jobs in this directory
 /task ID          Watch progress or read a result
+/retry ID         Continue an interrupted job
 /cancel ID        Stop a job
 /remember NOTE    Save a local project note included in model context
 /memory           Show project notes (guests use temporary notes)
