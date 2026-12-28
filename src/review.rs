@@ -47,12 +47,15 @@ pub fn run(
     if !substantial(&diff) {
         return Ok(());
     }
-    let goal = h
-        .iter()
-        .rev()
-        .find(|m| m.role == "user" && !m.content.starts_with("Local result"))
-        .map(|m| m.content.chars().take(1400).collect::<String>())
-        .unwrap_or_default();
+    let goal = crate::goal::active()
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| {
+            h.iter()
+                .rev()
+                .find(|m| m.role == "user" && !m.content.starts_with("Local result"))
+                .map(|m| m.content.chars().take(1400).collect::<String>())
+                .unwrap_or_default()
+        });
     let clean = diff
         .lines()
         .map(|line| {

@@ -184,7 +184,8 @@ impl Task {
                 crate::actions::run(cmd, std::time::Duration::from_secs(120))?,
             );
             ensure!(
-                output.starts_with("Success\n"),
+                output.starts_with("Success\n")
+                    && !(cmd.contains("unittest discover") && output.contains("Ran 0 tests in ")),
                 "{cmd}\n{}",
                 output.chars().take(3000).collect::<String>()
             );

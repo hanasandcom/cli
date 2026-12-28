@@ -522,7 +522,7 @@ dependencies = [
 
 [[package]]
 name = "hanasand"
-version = "0.1.105"
+version = "0.1.106"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -535,6 +535,7 @@ dependencies = [
  "libc",
  "quick-xml",
  "reqwest",
+ "ring",
  "rpassword",
  "same-file",
  "serde",
@@ -545,6 +546,7 @@ dependencies = [
  "unicode-width",
  "uuid",
  "wait-timeout",
+ "windows-sys 0.61.2",
  "zip",
 ]
 

@@ -46,7 +46,40 @@ pub fn request(
     scene: bool,
     stream: &guest::Stream,
 ) -> Result<Option<Message>> {
-    exchange(id, messages, scene, stream, true, None)
+    for attempt in 0..=2 {
+        let response = exchange(id.clone(), messages.clone(), scene, stream, true, None);
+        let Err(error) = &response else {
+            return response;
+        };
+        let reason = error.to_string();
+        let unavailable = matches!(error.downcast_ref::<tungstenite::Error>(),Some(tungstenite::Error::Http(res)) if res.status().is_server_error());
+        let limited = reason.contains("one-minute chat limit") && reason.contains("not sent");
+        if attempt == 2
+            || (!unavailable
+                && !limited
+                && !(matches!(
+                    reason.as_str(),
+                    "Model connection timed out"
+                        | "The operation timed out."
+                        | "Hanasand AI timed out while working on this request."
+                ) && (guest::active()
+                    || !scene
+                        && messages
+                            .as_array()
+                            .and_then(|v| v.last())
+                            .and_then(|m| m["content"].as_str())
+                            .is_some_and(|s| s.starts_with("Local result")))))
+        {
+            return response;
+        }
+        let delay = if limited { 61 } else { 3 };
+        stream.send(format!("\0Retrying in {delay}s"))?;
+        for _ in 0..delay * 4 {
+            std::thread::sleep(Duration::from_millis(250));
+            stream.send(String::new())?;
+        }
+    }
+    unreachable!()
 }
 fn unavailable(s: &str) -> bool {
     let s = s.to_ascii_lowercase();
@@ -299,6 +332,7 @@ fn exchange(
                 }
             }
             "prompt_complete" => {
+                stream.usage(&e);
                 stream.meta(
                     e["modelName"]
                         .as_str()
@@ -351,7 +385,7 @@ fn exchange(
             && continuation(&mut messages, &output.content, visible, effects),
         "Disconnected · recover"
     );
-    stream.send("\\0Reconnecting".into())?;
+    stream.send("\0Reconnecting".into())?;
     let Some(next) = exchange(id, messages, false, stream, false, Some(chosen))? else {
         bail!("Disconnected · recover")
     };

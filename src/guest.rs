@@ -33,6 +33,7 @@ pub fn acquire() -> Result<File> {
     Ok(file)
 }
 pub enum Update {
+    Usage(u64, u64),
     Text(String),
     Meta(String, String),
     Draft(crate::chat::Message, u64),
@@ -43,6 +44,12 @@ impl Stream {
         self.0
             .send(Update::Text(text))
             .map_err(|_| anyhow::anyhow!("Cancelled"))
+    }
+    pub fn usage(&self, event: &serde_json::Value) {
+        let _ = self.0.send(Update::Usage(
+            event["contextTokens"].as_u64().unwrap_or_default(),
+            event["contextMaxTokens"].as_u64().unwrap_or_default(),
+        ));
     }
     pub fn meta(&self, model: &str, summary: &str) {
         let _ = self.0.send(Update::Meta(model.into(), summary.into()));
@@ -126,6 +133,7 @@ pub fn wait<T: Send + 'static>(
             last_draw = std::time::Instant::now();
         }
         match rx.recv_timeout(timeout) {
+            Ok(Update::Usage(used, limit)) if foreground => crate::ui::context(used, limit),
             Ok(Update::Meta(model, summary)) if foreground => crate::ui::info(&model, &summary),
             Ok(Update::Draft(m, attempt))
                 if foreground && matches!(resume, crate::viewer::Resume::Fresh) =>

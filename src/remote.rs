@@ -108,7 +108,7 @@ impl Target {
                 break;
             }
             if watch.stopped()
-                || start.elapsed().as_secs() > 180
+                || start.elapsed().as_secs() > req["timeout"].as_u64().map_or(180, |s| s + 20)
                 || out.metadata()?.len() > 24 * 1024 * 1024
             {
                 let _ = child.kill();
@@ -134,8 +134,16 @@ impl Target {
     fn execute(&self, a: &Action) -> Result<String> {
         let q = match a {
             Action::Inspect { command } => json!({"op":"inspect","query":command}),
-            Action::Run { command } => json!({"op":"run","cmd":command}),
-            Action::Read { path } => json!({"op":"read","path":path}),
+            Action::Run {
+                command, timeout, ..
+            } => {
+                json!({"op":"run","cmd":command,"timeout":timeout.unwrap_or(300).clamp(1,3600)})
+            }
+            Action::Read {
+                path,
+                offset,
+                limit,
+            } => json!({"op":"read","path":path,"offset":offset,"limit":limit}),
             Action::Create { path, content } => {
                 json!({"op":"create","path":path,"content":content})
             }

@@ -176,7 +176,7 @@ pub(super) fn run(base: &Path, working: &Path, input: &str) -> Result<()> {
                 )),
             ));
             format!(
-                "› {}\\n{}",
+                "› {}\n{}",
                 read(d, "task"),
                 format_args!("{}\n{}", read(d, "steps"), read(d, "log"))
             )

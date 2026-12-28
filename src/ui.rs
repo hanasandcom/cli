@@ -4,6 +4,7 @@ use std::time::Duration;
 pub const LIMIT: usize = 48000;
 #[derive(Default)]
 struct Activity {
+    context: Option<(u64, u64)>,
     model: String,
     events: Vec<String>,
 }
@@ -82,8 +83,17 @@ pub fn info(model: &str, summary: &str) {
     }
     event(summary)
 }
+pub fn context(used: u64, limit: u64) {
+    TURN.with_borrow_mut(|v| {
+        v.context = (used > 0 && used <= limit && limit <= 10_000_000).then_some((used, limit))
+    })
+}
 pub fn usage(history: &[Message]) -> String {
-    let bytes: usize = history.iter().skip(1).map(|m| m.content.len()).sum();
+    let bytes: usize = crate::context::compact(history)
+        .iter()
+        .skip(1)
+        .map(|m| m.content.len())
+        .sum();
     let model = TURN.with_borrow(|v| {
         if v.model.is_empty() {
             "Hanasand AI".to_owned()
@@ -91,7 +101,13 @@ pub fn usage(history: &[Message]) -> String {
             v.model.clone()
         }
     });
-    format!("{model}  ·  context {}%", bytes.min(LIMIT) * 100 / LIMIT)
+    if let Some((used, limit)) = TURN.with_borrow(|v| v.context) {
+        return format!("{model}  ·  {used}/{limit} tokens");
+    }
+    format!(
+        "{model}  ·  local buffer {}%",
+        bytes.min(LIMIT) * 100 / LIMIT
+    )
 }
 pub fn width() -> usize {
     crossterm::terminal::size()
@@ -223,7 +239,7 @@ mod tests {
                 Message::new("system", "ignored".into()),
                 Message::new("user", "A".repeat(24000))
             ]),
-            "test  ·  context 50%"
+            "test  ·  local buffer 50%"
         );
         begin();
     }

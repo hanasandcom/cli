@@ -68,7 +68,10 @@ const LIMIT: u64 = 1 << 20;
 fn run(p: &Program, tool: Option<String>, args: Value) -> Result<String> {
     ensure!(p.command.is_absolute(), "Use an absolute executable path");
     ensure!(args.is_object(), "Expected a JSON object");
-    let mcp = tool.is_some();
+    if let Some(name) = tool {
+        return persistent(p, name, args);
+    }
+
     let mut child = Running(
         Command::new(&p.command)
             .args(&p.args)
@@ -83,9 +86,6 @@ fn run(p: &Program, tool: Option<String>, args: Value) -> Result<String> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let out = (|| -> Result<String> {
-            if let Some(name) = tool {
-                return rpc(BufReader::new(output), input, &name, args);
-            }
             writeln!(input, "{args}")?;
             drop(input);
             let mut out = String::new();
@@ -110,7 +110,7 @@ fn run(p: &Program, tool: Option<String>, args: Value) -> Result<String> {
         } else {
             thread::sleep(Duration::from_millis(30))
         }
-        if !mcp {
+        {
             let Some(status) = child.0.try_wait()? else {
                 continue;
             };
@@ -119,14 +119,82 @@ fn run(p: &Program, tool: Option<String>, args: Value) -> Result<String> {
         return Ok(reply.take().unwrap());
     }
 }
-fn rpc(
+struct Connection {
+    child: Running,
+    input: Option<std::process::ChildStdin>,
+    output: Option<BufReader<std::process::ChildStdout>>,
+    next: u32,
+}
+thread_local! {static SERVERS:std::cell::RefCell<BTreeMap<String,Connection>>=const{std::cell::RefCell::new(BTreeMap::new())};}
+fn persistent(p: &Program, name: String, args: Value) -> Result<String> {
+    let key = serde_json::to_string(&(p, std::env::current_dir()?))?;
+    let old = SERVERS.with_borrow_mut(|map| map.remove(&key));
+    let mut c = if let Some(mut existing) = old {
+        ensure!(
+            existing.child.0.try_wait()?.is_none(),
+            "MCP server stopped. Retry the call."
+        );
+        existing
+    } else {
+        let mut child = Running(
+            Command::new(&p.command)
+                .args(&p.args)
+                .env_remove("HANASAND_JOB")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()?,
+        );
+        Connection {
+            input: child.0.stdin.take(),
+            output: child.0.stdout.take().map(BufReader::new),
+            child,
+            next: 0,
+        }
+    };
+    let mut input = c.input.take().context("MCP input")?;
+    let mut output = c.output.take().context("MCP output")?;
+    let (tx, rx) = mpsc::channel();
+    let base = c.next;
+    thread::spawn(move || {
+        let result = exchange(&mut output, &mut input, &name, args, base);
+        let _ = tx.send((input, output, result));
+    });
+    let watch = crate::interrupt::Watch::start();
+    let start = Instant::now();
+    loop {
+        ensure!(!watch.stopped(), "Cancelled");
+        ensure!(start.elapsed() < Duration::from_secs(60), "Tool timed out");
+        match rx.recv_timeout(Duration::from_millis(50)) {
+            Ok((input, output, result)) => {
+                let text = result?;
+                c.input = Some(input);
+                c.output = Some(output);
+                c.next = base.checked_add(65536).context("MCP request limit")?;
+                SERVERS.with_borrow_mut(|map| {
+                    map.insert(key, c);
+                });
+                return Ok(text);
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(_) => bail!("Tool disconnected"),
+        }
+    }
+}
+#[cfg(test)]
+fn rpc(reader: impl BufRead, writer: impl Write, name: &str, args: Value) -> Result<String> {
+    exchange(reader, writer, name, args, 0)
+}
+fn exchange(
     mut reader: impl BufRead,
     mut writer: impl Write,
     name: &str,
     args: Value,
+    base: u32,
 ) -> Result<String> {
     let version = "2025-06-18";
     let mut request = |id: u32, method: &str, params: Value| -> Result<Value> {
+        let id = if id == 0 { 0 } else { base + id };
         let mut msg = json!({"jsonrpc":"2.0","method":method,"params":params});
         if id > 0 {
             msg["id"] = json!(id)
@@ -165,19 +233,21 @@ fn rpc(
         }
         bail!("Too many notifications")
     };
-    let hello = request(
-        1,
-        "initialize",
-        json!({"protocolVersion":version,"capabilities":{},"clientInfo":{"name":"hanasand","version":env!("CARGO_PKG_VERSION")}}),
-    )?;
-    ensure!(
-        matches!(
-            hello["protocolVersion"].as_str(),
-            Some("2024-11-05" | "2025-03-26" | "2025-06-18" | "2025-11-25")
-        ),
-        "Unsupported MCP version"
-    );
-    request(0, "notifications/initialized", json!({}))?;
+    if base == 0 {
+        let hello = request(
+            1,
+            "initialize",
+            json!({"protocolVersion":version,"capabilities":{},"clientInfo":{"name":"hanasand","version":env!("CARGO_PKG_VERSION")}}),
+        )?;
+        ensure!(
+            matches!(
+                hello["protocolVersion"].as_str(),
+                Some("2024-11-05" | "2025-03-26" | "2025-06-18" | "2025-11-25")
+            ),
+            "Unsupported MCP version"
+        );
+        request(0, "notifications/initialized", json!({}))?;
+    }
     let method = match name {
         "@resources" => Some("resources/list"),
         "@read" => Some("resources/read"),

@@ -16,6 +16,7 @@ pub const ROSTER: &str = "◆ Ingrid   ● Lars   ▲ Astrid   ✦ Olav";
 const MAX_ACTIONS: usize = chat::TURN_LIMIT;
 
 pub struct Report {
+    #[cfg(test)]
     pub transcript: String,
     pub replies: String,
 }
@@ -37,6 +38,8 @@ struct Worker {
     transcript: String,
     sizes: Vec<usize>,
     turns: usize,
+    queue: std::collections::VecDeque<String>,
+    invalid: usize,
     failed_action: String,
     failures: usize,
 }
@@ -58,6 +61,8 @@ impl Worker {
             transcript,
             sizes: Vec::new(),
             turns: 0,
+            queue: Default::default(),
+            invalid: 0,
             failed_action: String::new(),
             failures: 0,
         }
@@ -217,6 +222,16 @@ fn coordinate(
     } else {
         system
     };
+    let system = if let Some(parent) = crate::goal::active() {
+        format!("{system}\nOriginal request for context only: {parent:?}. Stay within your own assignment.")
+    } else {
+        system
+    };
+    let trees = if cfg!(test) {
+        None
+    } else {
+        crate::tasks::parallel::Trees::create(tasks.len())?
+    };
     let mut board = ownership::Board::default();
     let mut replies = vec![String::new(); tasks.len()];
     let mut transcripts = vec![String::new(); tasks.len()];
@@ -224,13 +239,55 @@ fn coordinate(
         let (tx, rx) = mpsc::channel();
         for (index, task) in tasks.into_iter().enumerate() {
             println!("{} · Starting\n{}", names[index], printable(&task));
-            let worker = Worker::new(names[index].to_owned(), task, &system);
+            let mut worker = Worker::new(names[index].to_owned(), task, &system);
+            if let Some(t) = &trees {
+                worker.history[0].content.push_str(&format!("\nYou have a separate Git worktree at {:?}. Use relative paths and run your own tests here. Do not commit.",t.path(index)))
+            }
             let sender = tx.clone();
             let ask = &ask;
             scope.spawn(move || {
                 let mut worker = worker;
+                let _goal=crate::goal::enter(&worker.history);
+                let _turn=crate::plan::begin();
+                let mut nudged=false;
                 loop {
-                    let answer = ask(&worker.history);
+                    let mut answer=if let Some(item)=worker.queue.pop_front(){Ok(Some(item))}else{
+                    let response=ask(&worker.history);
+                    match response{
+                        Ok(Some(text))=>match crate::calls::decode(&text){
+                            Ok(mut batch)=>{
+                                let first=batch.pop_front().unwrap_or(text);
+                                if first.starts_with('{'){worker.invalid=0;}worker.queue=batch;
+                                Ok(Some(first))
+                            }
+                            Err(e)=>{
+                                if worker.invalid>=2{Err(e)}else{
+                                    worker.invalid+=1;
+                                    worker.record(text,&format!("No action executed. {e}. Send one valid JSON action."));
+                                    continue
+                                }
+                            }
+                        },
+                        other=>other
+                    }
+                    };
+                    if let Ok(Some(text))=&answer{
+                        if let Some(plan)=crate::plan::update(text){
+                            worker.turns+=1;
+                            if worker.turns>=MAX_ACTIONS{return}
+                            nudged=false;
+                            worker.record(text.clone(),&plan.unwrap_or_else(|e|format!("Failed: {e}")));
+                            continue
+                        }
+                        if crate::plan::unfinished() && !text.trim().starts_with('{'){
+                            if !nudged {
+                                worker.record(text.clone(),"Complete and verify the remaining items before the final answer.");
+                                nudged=true;
+                                continue
+                            }
+                            answer=Err(anyhow::anyhow!("Worker plan incomplete"));
+                        }
+                    }
                     let (resume, wait) = mpsc::sync_channel(0);
                     if sender.send((index, worker, answer, resume)).is_err() {
                         return;
@@ -289,6 +346,7 @@ fn coordinate(
                     )
                     .unwrap_or_default();
                     if crate::tasks::repeating(&worker.history, &reply) {
+                        board.release(index);
                         worker.log("Stopped", "Repeated action");
                         continue;
                     }
@@ -325,6 +383,8 @@ fn coordinate(
                             });
                             continue;
                         }
+                    } else if let Some(t) = &trees {
+                        crate::actions::in_tree(&reply, t.path(index))
                     } else if replies.len() > 1 {
                         match board.claim(index, &reply) {
                             Ok(()) => execute(&reply),
@@ -334,6 +394,10 @@ fn coordinate(
                         execute(&reply)
                     };
                     match action {
+                        None if worker.failures > 0 || worker.invalid > 0 => {
+                            replies[index] = format!("{} · Failed", worker.name);
+                            worker.log("Failed", "Unresolved action");
+                        }
                         None => {
                             replies[index] = format!("{}\n{}", worker.name, reply);
                             board.note(index, &worker.name, "Done", &reply);
@@ -345,6 +409,7 @@ fn coordinate(
                             worker.log("Outcome", &outcome);
                             board.note(index, &worker.name, "Result", &outcome);
                             if crate::chat::check_failed(&outcome) {
+                                worker.queue.clear();
                                 if worker.failed_action == reply {
                                     worker.failures += 1
                                 } else {
@@ -380,6 +445,7 @@ fn coordinate(
                     }
                 }
             }
+            board.release(index);
             transcripts[index] = worker.transcript;
             while let Some(pos) = waiting.iter().position(|w| w.other == index) {
                 let mut w = waiting.remove(pos);
@@ -399,9 +465,39 @@ fn coordinate(
         }
         Ok(())
     })?;
+    if let Some(trees) = &trees {
+        for (i, reply) in replies.iter_mut().enumerate() {
+            if reply.starts_with(&format!("{}\n", names[i])) {
+                if let Err(e) = trees.finish(i) {
+                    *reply = format!(
+                        "{} · Failed to merge: {e}. {}",
+                        names[i],
+                        trees.path(i).display()
+                    );
+                }
+            }
+        }
+    }
+    if replies.len() > 1 {
+        for (i, text) in replies.iter().enumerate() {
+            let status = if text.is_empty() {
+                "Not started"
+            } else if text.starts_with(&format!("{}\n", names[i])) {
+                "Done"
+            } else {
+                "Failed"
+            };
+            println!("{} · {status}", names[i])
+        }
+    }
     Ok(Report {
+        #[cfg(test)]
         transcript: transcripts.join("\n"),
-        replies: replies.join("\n\n"),
+        replies: replies
+            .iter()
+            .map(|s| s.chars().take(2000).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n\n"),
     })
 }
 

@@ -15,7 +15,9 @@ impl Replacement {
 }
 fn replace(text: &str, old: &str, new: &str) -> Result<String> {
     ensure!(
-        !old.is_empty() && text.contains(old) && text.find(old) == text.rfind(old),
+        (text.is_empty() || !old.is_empty())
+            && text.contains(old)
+            && text.find(old) == text.rfind(old),
         "Expected one unique match"
     );
     ensure!(old != new, "No change");
@@ -163,6 +165,8 @@ mod tests {
         assert_eq!(replace("one two", "two", "three").unwrap(), "one three");
         assert!(replace("aaa", "aa", "x").is_err());
         assert!(replace("a", "z", "x").is_err());
+        assert_eq!(replace("", "", "initial").unwrap(), "initial");
+        assert!(replace("data", "", "initial").is_err());
     }
     #[test]
     fn definitions() {

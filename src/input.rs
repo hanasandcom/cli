@@ -232,8 +232,11 @@ fn read_prompt(prompt: &str, account: &str) -> Result<String> {
     }
     let mut row = line.render(prompt, 0, recall)?;
     loop {
-        if recall && !account.is_empty() && !event::poll(std::time::Duration::from_secs(2))? {
-            let messages = crate::tasks::notices(account);
+        if recall && !event::poll(std::time::Duration::from_secs(2))? {
+            let mut messages = crate::dev::notices();
+            if !account.is_empty() {
+                messages.extend(crate::tasks::notices(account));
+            }
             if !messages.is_empty() {
                 if row > 0 {
                     execute!(io::stdout(), MoveUp(row as u16))?;

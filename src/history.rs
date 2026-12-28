@@ -143,7 +143,10 @@ impl Library {
             let marker = active.path.with_extension("task");
             if history.last().is_some_and(|m| m.role == "user") {
                 let mut tmp = tempfile::NamedTempFile::new_in(&self.root)?;
-                std::io::Write::write_all(&mut tmp, &Self::task_key(history)?)?;
+                let goal = crate::goal::active()
+                    .map(|s| s.to_string())
+                    .or_else(|| crate::goal::original(history));
+                serde_json::to_writer(&mut tmp, &(Self::task_key(history)?, goal))?;
                 tmp.persist(marker)?;
             } else if marker.try_exists()? {
                 fs::remove_file(marker)?;
@@ -186,6 +189,8 @@ impl Library {
             let Ok(key) = fs::read(path.with_extension("task")) else {
                 continue;
             };
+            let (key, saved_goal) =
+                serde_json::from_slice::<(Vec<u8>, Option<String>)>(&key).unwrap_or((key, None));
             let (_, mut messages) = load(&path)?;
             messages.insert(0, history[0].clone());
             if Self::task_key(&messages)? != key {
@@ -199,6 +204,7 @@ impl Library {
                 Self::task_key(history)? == key,
                 "Chat updated on another device. Review history before continuing."
             );
+            crate::goal::restore(saved_goal);
             return Ok(());
         }
         anyhow::bail!("No interrupted task found in this directory.")

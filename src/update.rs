@@ -50,17 +50,61 @@ fn release_client() -> Result<Client> {
     Ok(client)
 }
 
-fn latest(client: &Client) -> Result<Manifest> {
-    let manifest: Manifest = serde_json::from_reader(
-        client
-            .get(format!("{BASE}/latest.json"))
-            .timeout(Duration::from_secs(15))
-            .send()?
-            .error_for_status()?
-            .take(65536),
+fn verify(bytes: &[u8], public: &[u8]) -> Result<Manifest> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let text = std::str::from_utf8(bytes)?.trim_end();
+    let (doc, suffix) = text
+        .rsplit_once(",\"signature\":\"")
+        .context("Unsigned release")?;
+    let sig = STANDARD.decode(
+        suffix
+            .strip_suffix("\"}")
+            .context("Invalid signature field")?,
     )?;
+    let data = format!("Hanasand CLI release v1\n{doc}}}");
+    ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, public)
+        .verify(data.as_bytes(), &sig)
+        .map_err(|_| anyhow::anyhow!("Invalid release signature"))?;
+    let manifest: Manifest = serde_json::from_str(text)?;
     version(&manifest.version)?;
     Ok(manifest)
+}
+
+#[test]
+fn signature_required() -> Result<()> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use ring::signature::{Ed25519KeyPair, KeyPair};
+    let key = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
+    let doc = r#"{"assets":{},"version":"0.1.106"}"#;
+    let sig = key.sign(format!("Hanasand CLI release v1\n{doc}").as_bytes());
+    let signed = format!(
+        "{},\"signature\":\"{}\"}}",
+        &doc[..doc.len() - 1],
+        STANDARD.encode(sig)
+    );
+    let public = key.public_key().as_ref();
+    assert!(verify(signed.as_bytes(), public).is_ok());
+    assert!(verify(doc.as_bytes(), public).is_err());
+    assert!(verify(signed.replace("106", "107").as_bytes(), public).is_err());
+    assert!(verify(signed.as_bytes(), &[0; 32]).is_err());
+    Ok(())
+}
+
+fn latest(client: &Client) -> Result<Manifest> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let mut bytes = Vec::new();
+    client
+        .get(format!("{BASE}/latest.json"))
+        .timeout(Duration::from_secs(15))
+        .send()?
+        .error_for_status()?
+        .take(524289)
+        .read_to_end(&mut bytes)?;
+    ensure!(bytes.len() <= 524288, "Manifest too large");
+    verify(
+        &bytes,
+        &STANDARD.decode(include_str!("../release.pub").trim())?,
+    )
 }
 
 type History = Vec<(String, String)>;

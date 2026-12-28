@@ -83,7 +83,8 @@ pub(super) fn run(account: &str, root: &Path, args: &str) -> Result<()> {
     execute(account, root, args).map(|_| ())
 }
 pub(crate) fn auto(account: &str, tasks: &[String]) -> Option<Result<crate::agents::Report>> {
-    if account.is_empty()
+    if !crate::policy::direct()
+        || account.is_empty()
         || crate::remote::active()
         || !(2..=4).contains(&tasks.len())
         || tasks.iter().any(|t| t.contains('|'))
@@ -100,6 +101,7 @@ pub(crate) fn auto(account: &str, tasks: &[String]) -> Option<Result<crate::agen
     Some(
         execute(account, &root, &tasks.join("|")).map(|text| crate::agents::Report {
             replies: text.clone(),
+            #[cfg(test)]
             transcript: text,
         }),
     )
@@ -119,6 +121,8 @@ fn execute(account: &str, root: &Path, args: &str) -> Result<String> {
     let base = git(root, &["rev-parse", "HEAD"])?;
     let mut jobs = vec![];
     for task in tasks {
+        let full=crate::goal::active().map(|goal|format!("Original request for context only: {goal:?}. Complete only this assignment: {task}"));
+        let task = full.as_deref().unwrap_or(task);
         let tree = parent.join(format!("tree-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&parent)?;
         git(
@@ -247,4 +251,96 @@ fn merge_or_keep() -> Result<()> {
     assert!(merge(root, &tree, &base).is_err());
     assert_eq!(fs::read_to_string(root.join("a"))?, "first\n");
     Ok(())
+}
+
+// Local in-process workers use the same conflict-aware merge as detached workers.
+// Keep worktrees containing failed or conflicting work for manual recovery.
+pub(crate) struct Trees {
+    root: PathBuf,
+    base: String,
+    paths: Vec<PathBuf>,
+}
+impl Trees {
+    pub fn create(count: usize) -> Result<Option<Self>> {
+        if count < 2 || !crate::policy::direct() || crate::remote::active() {
+            return Ok(None);
+        }
+        let root = env::current_dir()?;
+        if !root.join(".git").exists()
+            || git(&root, &["status", "--porcelain"]).map_or(true, |value| !value.is_empty())
+        {
+            return Ok(None);
+        }
+        let Ok(base) = git(&root, &["rev-parse", "HEAD"]) else {
+            return Ok(None);
+        };
+        let mut trees = Self {
+            root,
+            base,
+            paths: Vec::new(),
+        };
+        for _ in 0..count {
+            let tree = env::temp_dir()
+                .canonicalize()?
+                .join(format!("hanasand-worker-{}", uuid::Uuid::new_v4()));
+            git(
+                &trees.root,
+                &[
+                    "worktree",
+                    "add",
+                    "--quiet",
+                    "--detach",
+                    tree.to_str().context("Invalid path")?,
+                    &trees.base,
+                ],
+            )?;
+            trees.paths.push(tree)
+        }
+        Ok(Some(trees))
+    }
+    pub fn path(&self, i: usize) -> &Path {
+        &self.paths[i]
+    }
+    pub fn finish(&self, i: usize) -> Result<()> {
+        let tree = self.path(i);
+        ensure!(!crate::interrupt::cancelled(), "Cancelled");
+        ensure!(
+            git(tree, &["rev-parse", "HEAD"])? == self.base,
+            "Worker changed HEAD"
+        );
+        merge(&self.root, tree, &self.base)?;
+        // Remove only our disposable tree after applying its complete tracked/untracked patch.
+        if git(
+            tree,
+            &["ls-files", "--others", "--ignored", "--exclude-standard"],
+        )?
+        .is_empty()
+        {
+            git(
+                &self.root,
+                &[
+                    "worktree",
+                    "remove",
+                    "--force",
+                    tree.to_str().context("Invalid path")?,
+                ],
+            )?;
+        } else {
+            println!("Worktree {}", tree.display())
+        }
+        Ok(())
+    }
+}
+impl Drop for Trees {
+    fn drop(&mut self) {
+        for tree in self.paths.iter().filter(|p| p.exists()) {
+            if git(tree, &["status", "--porcelain", "--ignored"]).is_ok_and(|x| x.is_empty())
+                && git(tree, &["rev-parse", "HEAD"]).is_ok_and(|x| x == self.base)
+            {
+                let _ = git(&self.root, &["worktree", "remove", &tree.to_string_lossy()]);
+            } else {
+                eprintln!("Retained {}", tree.display())
+            }
+        }
+    }
 }

@@ -195,6 +195,8 @@ fn with_arguments(raw: &str, explicit: bool) -> Option<String> {
                         | "mappe"
                         | "mappen"
                 ) || first.contains(['.', '/', '\\'])
+                    || first.contains('_')
+                    || lower.ends_with(" everywhere")
                     || lower.contains(" to ")
                     || lower.contains(" til "))
             {

@@ -93,10 +93,14 @@ pub fn session_path() -> Result<PathBuf> {
 
 fn load(path: &Path) -> Result<Option<Session>> {
     match fs::read(path) {
-        Ok(bytes) => Ok(Some(
-            serde_json::from_slice(&bytes)
-                .context("Invalid saved session. Run hanasand logout.")?,
-        )),
+        Ok(bytes) => {
+            #[cfg(windows)]
+            let bytes = crate::win_session::get(bytes)?;
+            Ok(Some(
+                serde_json::from_slice(&bytes)
+                    .context("Invalid saved session. Run hanasand logout.")?,
+            ))
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.into()),
     }
@@ -112,9 +116,19 @@ fn save(path: &Path, session: &Session) -> Result<()> {
     }
     directory.recursive(true).create(dir)?;
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
+    #[cfg(windows)]
+    let old = crate::win_session::previous(path);
+    #[cfg(windows)]
+    {
+        let id = crate::win_session::put(&mut serde_json::to_vec(session)?)?;
+        serde_json::to_writer(&mut file, &id.to_string())?;
+    }
+    #[cfg(not(windows))]
     serde_json::to_writer(&mut file, session)?;
     file.as_file().sync_all()?;
     file.persist(path)?;
+    #[cfg(windows)]
+    crate::win_session::forget(old);
     Ok(())
 }
 
@@ -179,7 +193,11 @@ pub fn start(allow_guest: bool) -> Result<(Client, bool, String, String)> {
         },
     };
     let authenticated = client(Some(&session))?;
-    if saved.as_ref() != Some(&session) {
+    #[cfg(windows)]
+    let migrate = crate::win_session::previous(&path).is_none();
+    #[cfg(not(windows))]
+    let migrate = false;
+    if migrate || saved.as_ref() != Some(&session) {
         save(&path, &session)?;
     }
     *CURRENT.lock().unwrap() =
@@ -201,7 +219,17 @@ pub fn start(allow_guest: bool) -> Result<(Client, bool, String, String)> {
 }
 
 pub fn background_client() -> Result<(Client, String)> {
-    let session = load(&session_path()?)?.context("Sign in first")?;
+    let path = session_path()?;
+    let saved = load(&path)?.context("Sign in first")?;
+    let session = if crate::headless::active() {
+        let valid = refresh(&saved)?.context("Session expired. Run hanasand login.")?;
+        if valid != saved && load(&path)?.as_ref() == Some(&saved) {
+            save(&path, &valid)?;
+        }
+        valid
+    } else {
+        saved
+    };
     let authenticated = client(Some(&session))?;
     *CURRENT.lock().unwrap() =
         Some(serde_json::json!({"type":"auth","id":session.id,"token":session.token}));
@@ -222,6 +250,8 @@ pub fn logout() -> Result<()> {
         }),
         Err(e) => Err(e),
     };
+    #[cfg(windows)]
+    crate::win_session::forget(crate::win_session::previous(&path));
     fs::remove_file(path)?;
     result.context("Local session removed, remote logout unconfirmed")
 }

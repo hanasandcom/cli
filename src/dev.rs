@@ -4,7 +4,7 @@ use std::{
     collections::BTreeMap,
     io::Read,
     path::PathBuf,
-    process::{Child, Command, Stdio},
+    process::{Child, Stdio},
     sync::{Arc, Mutex},
     thread,
     time::Duration,
@@ -17,6 +17,7 @@ struct Session {
 }
 thread_local! {static SESSION:RefCell<Session>=RefCell::default();}
 struct Server {
+    announced: bool,
     cmd: String,
     path: PathBuf,
     child: Child,
@@ -39,7 +40,7 @@ impl Drop for Server {
         }
         #[cfg(windows)]
         {
-            let _ = Command::new("taskkill")
+            let _ = std::process::Command::new("taskkill")
                 .args(["/T", "/F", "/PID", &self.child.id().to_string()])
                 .output();
         }
@@ -53,13 +54,13 @@ impl Server {
         #[cfg(unix)]
         let mut c = {
             use std::os::unix::process::CommandExt;
-            let mut c = Command::new("sh");
+            let mut c = crate::isolation::shell()?;
             c.process_group(0).arg("-c");
             c
         };
         #[cfg(windows)]
         let mut c = {
-            let mut c = Command::new("powershell");
+            let mut c = std::process::Command::new("powershell");
             c.args(["-NoProfile", "-Command"]);
             c
         };
@@ -86,6 +87,7 @@ impl Server {
             }
         });
         Ok(Self {
+            announced: false,
             cmd: cmd.into(),
             path,
             child,
@@ -166,6 +168,22 @@ impl Session {
 }
 pub fn server(args: &str) -> Result<String> {
     SESSION.with_borrow_mut(|s| s.manage(args))
+}
+pub fn notices() -> Vec<String> {
+    SESSION.with_borrow_mut(|session| {
+        session
+            .servers
+            .iter_mut()
+            .filter_map(|(id, s)| {
+                if s.announced {
+                    return None;
+                }
+                let status = s.child.try_wait().ok()??;
+                s.announced = true;
+                Some(format!("Command {id} · {status} · server logs {id}"))
+            })
+            .collect()
+    })
 }
 pub fn evidence() -> String {
     let Ok(root) = std::env::current_dir() else {

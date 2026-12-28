@@ -135,7 +135,18 @@ def main(q):
         return os.getcwd()
     if op=='run':
         with tempfile.TemporaryFile() as out:
-            rc=subprocess.call(['sh','-c',q['cmd']],stdin=subprocess.DEVNULL,stdout=out,stderr=subprocess.STDOUT)
+            proc=subprocess.Popen(['sh','-c',q['cmd']],stdin=subprocess.DEVNULL,stdout=out,stderr=subprocess.STDOUT,start_new_session=True)
+            try:
+                rc=proc.wait(timeout=q.get('timeout',300))
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid,9)
+                proc.wait()
+                return 'Command timed out'
+            if out.tell()>16384:
+                out.seek(0)
+                head=out.read(8000)
+                out.seek(-8000,2)
+                return 'Exit '+str(rc)+'\n'+(head+b'\n[clipped]\n'+out.read(8000)).decode(errors='replace')
             out.seek(0)
             return 'Exit '+str(rc)+'\n'+out.read(16384).decode(errors='replace')
     if op=='push':
@@ -152,6 +163,11 @@ def main(q):
             write(p,data,before)
             changed+=1
         return str(changed)+' copied · '+str(skipped)+' conflicts skipped'
+    if op=='read' and ':' in q['path']:
+        name,_,line=q['path'].rpartition(':')
+        if line.isdigit() and not Path(q['path']).exists():
+            q['path']=name
+            q['offset']=q.get('offset') or int(line)
     p=scoped(q['path'],op=='pull')
     if op=='pull':
         check(p.exists(),'No such path')
@@ -167,10 +183,12 @@ def main(q):
         return 'Deleted'
     data=load(p)
     if op=='read':
-        return data.decode()[:16384]
+        lines=data.decode().splitlines()
+        first=max(0,(q.get('offset') or 1)-1)
+        return '\n'.join(f'{i+1}: {lines[i]}' for i in range(first,min(len(lines),first+(q.get('limit') or 200))))[:16384]
     check(op=='edit','Unknown operation')
     old=q['old'].encode()
-    check(old and data.count(old)==1,'Expected one match')
+    check((not data or old) and data.count(old)==1,'Expected one match')
     write(p,data.replace(old,q['content'].encode(),1),data)
     return 'Edited'
 

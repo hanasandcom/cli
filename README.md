@@ -34,9 +34,21 @@ Press Enter at the username prompt to try a guest chat, or run `chat guest` even
 
 Guest history stays in memory in the CLI. Prompts, context and tool results still go to the AI service. Use `history` to review the current chat. Starting a new chat, exiting or switching to sign-in discards it. Local file changes remain. Type `login` to open a signed-in session with saved chats and sync.
 
-Sign in with your Hanasand username or email and password. The installer offers Desktop only on first install. Type `desktop` later to install it. Use `versions` to see the installed version, latest release and full changelog or `version` for an offline check. Type a prompt to begin, or use `/help`. Run `hanasand` or `chat` again to start a new conversation. Run `hanasand desktop` to install the app later. [Desktop downloads and release history](https://hanasand.com/download) cover macOS, x64 Windows and x86-64 Debian/Ubuntu.
+Sign in with your Hanasand username or email and password. Type `desktop` to install the optional desktop app. Use `versions` to see the installed version, latest release and full changelog or `version` for an offline check. Type a prompt to begin, or use `/help`. Run `hanasand` or `chat` again to start a new conversation. Run `hanasand desktop` to install the app later. [Desktop downloads and release history](https://hanasand.com/download) cover macOS, x64 Windows and x86-64 Debian/Ubuntu.
 
-The CLI stores a bearer session in the user configuration directory under `hanasand/session.json`. Use `hanasand logout` to remove it. Chats are saved locally as private, unencrypted files under the platform data directory in `hanasand/chats`, separated by account. Prompts and recent context go to Hanasand AI. Local actions run immediately, including subagent actions. Shell commands have your account's permissions, can access secrets and the network, and send output to the model. File reads also send content. Use version control or backups before editing or deleting files.
+Windows stores the login in Credential Manager. macOS and Linux store the bearer session under `hanasand/session.json` in the user configuration directory. Use `hanasand logout` to remove it. Chats are saved locally as private, unencrypted files under the platform data directory in `hanasand/chats`, separated by account. Prompts and recent context go to Hanasand AI. Local actions run immediately, including subagent actions. Shell commands have your account's permissions, can access secrets and the network, and send output to the model. File reads also send content. Use version control or backups before editing or deleting files.
+
+## Local execution
+
+Use `hanasand guest -p "prompt"` for one temporary guest task. The signed-in equivalent is `hanasand -p "prompt"`. Use `help all` for the full interactive reference.
+
+The original assignment stays in memory during a turn. Each inference request includes it alongside plan progress after a tool call. Account chats keep the recovery marker locally. Guest chats stay temporary.
+
+Model actions run autonomously by default. For unfamiliar projects start with `HANASAND_APPROVALS=readonly hanasand`. Use `approvals on` to review edits, deletes and shell commands. Automatic project tests and privileged tools are disabled in restricted modes. Use `approvals allow COMMAND` for an exact session exception in review mode, `approvals list` to inspect exceptions and `approvals clear` to remove them. Use `approvals off` for autonomous work. These settings govern local model actions. Explicit CLI commands, account services and existing detached jobs have their own permissions.
+
+On macOS and Linux, shells launched by the run tool and local development servers restrict access to saved session and chat directories when credentials exist. Linux needs Landlock for these signed-in shells. This does not isolate all tools, installed programs, network access or other account data. Use an isolated workspace for untrusted projects.
+
+Run `python3 scripts/inference.py PATH_TO_LINUX_AMD64_BINARY` in an empty results directory with Docker and Node Playwright available. This uses the live guest service and writes a log for each disposable fixture. The release gate also checks the offline protocol and process handling. The maintainer signs the verified package on the original signing Mac. Never upload the private key.
 
 ## Chats and subagents
 
@@ -60,11 +72,11 @@ Local chats from 0.1.3 upload on first sign-in with this version. The CLI syncs 
 /agents Review README.md for outdated commands | Check Cargo.toml for unused dependencies
 ```
 
-Up to four workers can request model replies in parallel. Each gets a separate conversation and the same working directory. The CLI shows the worker name and icon before each local action, and queues local actions so they run one at a time. Completed reports are part of the chat history.
+Up to four workers can request model replies in parallel. Each gets a separate assignment. Multiple workers at a clean Git root use detached worktrees and merge after verification. Other workspaces coordinate edits through file claims. The CLI shows the worker name and icon before each local action, and queues local actions so they run one at a time. Completed reports are part of the chat history.
 
 ## Updates
 
-Installer-managed copies check for a newer release in the background when a chat opens and every six hours while it stays open. Downloads come from hanasand.com over HTTPS. The CLI checks the release size and SHA-256 before replacing the binary. The current chat continues on its original version. Restart to use the new one.
+Installer-managed copies check for a newer release in the background when a chat opens and every six hours while it stays open. Downloads come from hanasand.com over HTTPS. Starting with 0.1.106, the CLI requires a valid Ed25519 release signature under its pinned public key, then checks the binary size and SHA-256 before replacement. Older clients and a first download still trust the installer source. The current chat continues on its original version. Restart to use the new one.
 
 Run `hanasand update` to check now or `hanasand --version` to see the installed version. Set `HANASAND_AUTO_UPDATE=0` to disable automatic checks. Versions before 0.1.2 need one installer rerun to gain the updater.
 
@@ -89,6 +101,7 @@ version=$(awk -F '"' '/^version = / { print $2; exit }' Cargo.toml)
 out="../cli-$version"
 ./scripts/package.sh "$version" "$out"
 sh scripts/gate.sh "$out" "$version"
+python3 scripts/sign.py "$out"
 ```
 
 After the checks pass, sign in with the site owner account at [Download](https://hanasand.com/download). Under Hanasand CLI, open **Publish CLI release**, select the output directory and publish the displayed version. The site checks the installers, Nix archive, release history and six binaries before switching downloads. No website build is needed. Verify the live files against the output and update `nix-assets.json` in this repository for GitHub flake users.

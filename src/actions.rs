@@ -2,9 +2,11 @@ pub const INSTRUCTIONS: &str = r#"You are Hanasand AI in an interactive terminal
 {"action":"run","command":"ls -la"}
 {"action":"benchmark","command":"cargo test --quiet"}
 For performance requests identify the slow operation, measure a repeatable read-only workload before changes and benchmark the same command after. Five samples per benchmark. Report measured deltas and variance. Never benchmark a mutation, deployment or external request.
-{"action":"read","path":"file.txt"}
+{"action":"read","path":"file.txt","offset":1,"limit":200}
+Read offset is the first line (one-based), limit is a line count. Both optional. For exact matches use {"action":"search","query":"literal","exact":true}. Run accepts timeout seconds up to 3600. For long interactive jobs use background:true then server logs ID to check completion.
 {"action":"create","path":"file.txt","content":"hello"}
 {"action":"edit","path":"file.txt","old":"exact unique text","content":"replacement"}
+For an existing empty file, use edit with old set to "". Use create only for missing files.
 {"action":"delete","path":"file.txt"}
 {"action":"git","mode":"status"}
 {"action":"ship","name":"profile"}
@@ -33,12 +35,16 @@ use std::{
     fs::{self, File},
     io::{self, Read, Write},
     path::Path,
-    process::{Command, Stdio},
+    process::Stdio,
     sync::mpsc,
     time::Duration,
 };
 use wait_timeout::ChildExt;
 
+static LOGS: std::sync::Mutex<Vec<tempfile::NamedTempFile>> = std::sync::Mutex::new(Vec::new());
+pub fn clear_logs() {
+    LOGS.lock().unwrap().clear()
+}
 const MAX_OUTPUT: usize = 16 * 1024;
 const MAX_FILE: u64 = 1024 * 1024;
 
@@ -60,6 +66,8 @@ pub(crate) enum Action {
     },
     Search {
         query: String,
+        #[serde(default)]
+        exact: bool,
     },
     Symbols {
         query: String,
@@ -95,9 +103,15 @@ pub(crate) enum Action {
     },
     Run {
         command: String,
+        #[serde(alias = "timeout_seconds")]
+        timeout: Option<u64>,
+        #[serde(default)]
+        background: bool,
     },
     Read {
         path: String,
+        offset: Option<usize>,
+        limit: Option<usize>,
     },
     Create {
         path: String,
@@ -125,6 +139,10 @@ fn parse(reply: &str) -> Option<Action> {
 
 pub fn execute(reply: &str) -> Option<Result<String>> {
     let action = parse(reply)?;
+    if let Err(e) = crate::policy::check(&action) {
+        return Some(Err(e));
+    }
+
     if let Some(result) = crate::remote::execute(&action) {
         return Some(result);
     }
@@ -144,7 +162,8 @@ fn apply(action: Action) -> Result<String> {
         Action::Benchmark { command } => return crate::bench::measure(command),
         Action::Batch { edits } => return crate::editing::batch(edits),
         Action::Lsp { command } => return crate::lsp::run(command),
-        Action::Search { query } => return crate::search::query(query),
+        Action::Search { query, exact: true } => return exact_search(query),
+        Action::Search { query, .. } => return crate::search::query(query),
         Action::Symbols { query } => return crate::editing::symbols(query),
         Action::Web { command } => {
             println!("Web");
@@ -177,17 +196,44 @@ fn apply(action: Action) -> Result<String> {
             println!("Screenshot");
             return crate::coding::browser(url, None, true);
         }
-        Action::Run { command } => {
+        Action::Run {
+            command,
+            timeout,
+            background,
+        } => {
+            if *background {
+                ensure!(
+                    !crate::headless::active(),
+                    "Use a foreground command in headless mode"
+                );
+                return crate::dev::server(&format!("start {command}"));
+            }
             println!("Run {command:?}");
-            return run(command, Duration::from_secs(120))
-                .map(|s| crate::coding::report(command, s));
+            return run(
+                command,
+                Duration::from_secs(timeout.unwrap_or(300).clamp(1, 3600)),
+            )
+            .map(|s| crate::coding::report(command, s));
         }
-        Action::Read { path } => ("Read", path),
+        Action::Read { path, .. } => ("Read", path),
         Action::Create { path, .. } => ("Create", path),
         Action::Edit { path, .. } => ("Edit", path),
         Action::Delete { path } => ("Delete", path),
     };
     ensure!(!raw.is_empty(), "missing path");
+    let (raw, start, count) = if let Action::Read { offset, limit, .. } = &action {
+        let suffix = raw
+            .rsplit_once(':')
+            .filter(|_| !Path::new(raw).exists())
+            .and_then(|(p, n)| Some((p, n.parse::<usize>().ok()?)));
+        (
+            suffix.map_or(raw.as_str(), |v| v.0),
+            offset.or(suffix.map(|v| v.1)),
+            *limit,
+        )
+    } else {
+        (raw.as_str(), None, None)
+    };
     let path = std::path::absolute(raw)?;
     let session = crate::auth::session_path()?;
     let chats = crate::history::root()?;
@@ -197,6 +243,9 @@ fn apply(action: Action) -> Result<String> {
         .parent()
         .ok_or_else(|| anyhow::anyhow!("expected a file path"))?;
     if let Action::Create { content, .. } = action {
+        if path.metadata().is_ok_and(|m| m.len() == 0) {
+            anyhow::bail!("Existing empty file. Use edit with old set to the empty string.")
+        }
         fs::create_dir_all(parent)?;
         check_target(&path, &session, &chats)?;
         crate::checkpoints::change(&path, None, Some(content.as_bytes()))?;
@@ -218,7 +267,7 @@ fn apply(action: Action) -> Result<String> {
     if let Action::Edit { old, content, .. } = action {
         let first = data.find(&old);
         ensure!(
-            !old.is_empty() && first.is_some() && first == data.rfind(&old),
+            (data.is_empty() || !old.is_empty()) && first.is_some() && first == data.rfind(&old),
             "expected one exact match"
         );
         let replacement = data.replacen(&old, &content, 1);
@@ -227,7 +276,31 @@ fn apply(action: Action) -> Result<String> {
         crate::display::diff(Some(&data), Some(&replacement));
         Ok("Edited".into())
     } else {
-        Ok(limit(data.as_bytes()))
+        if data.is_empty() {
+            return Ok("Empty file (0 bytes). Use edit with old set to the empty string.".into());
+        }
+        if start.is_none() && count.is_none() && data.len() <= MAX_OUTPUT {
+            return Ok(data);
+        }
+        let first = start.unwrap_or(1).max(1);
+        let mut out = String::new();
+        for (i, line) in data.lines().enumerate().skip(first - 1) {
+            if i + 1 - first >= count.unwrap_or(usize::MAX) || out.len() > MAX_OUTPUT - 128 {
+                out.push_str(&format!("[next offset {}]", i + 1));
+                break;
+            }
+            let cap = MAX_OUTPUT - 64 - out.len();
+            out.push_str(&format!(
+                "{}: {}\n",
+                i + 1,
+                &line[..line.floor_char_boundary(cap.min(line.len()))]
+            ));
+            if line.len() > cap {
+                out.push_str("[line clipped]\n")
+            }
+        }
+        ensure!(!out.is_empty(), "No lines in range");
+        Ok(out)
     }
 }
 
@@ -317,11 +390,68 @@ pub(crate) fn read_text(path: &Path) -> Result<String> {
     Ok(data)
 }
 
+fn exact_search(query: &str) -> Result<String> {
+    ensure!(!query.is_empty(), "Missing search term");
+    let session = crate::auth::session_path()?;
+    let chats = crate::history::root()?;
+    let mut out = String::new();
+    let mut dirs = vec![std::env::current_dir()?];
+    while let Some(dir) = dirs.pop() {
+        for entry in fs::read_dir(dir)?.flatten() {
+            let p = entry.path();
+            let kind = entry.file_type()?;
+            if kind.is_dir()
+                && !matches!(
+                    entry.file_name().to_str(),
+                    Some(".git" | "target" | "node_modules" | ".venv")
+                )
+            {
+                dirs.push(p);
+                continue;
+            }
+            if !kind.is_file()
+                || check_target(&p, &session, &chats).is_err()
+                || entry.metadata()?.len() > MAX_FILE
+            {
+                continue;
+            }
+            let Ok(text) = read_text(&p) else { continue };
+            for (i, line) in text.lines().enumerate().filter(|(_, l)| l.contains(query)) {
+                out.push_str(&format!(
+                    "{}:{}: {}\n",
+                    p.display(),
+                    i + 1,
+                    line.chars().take(300).collect::<String>()
+                ));
+                if out.len() >= MAX_OUTPUT {
+                    return Ok(out);
+                }
+            }
+            ensure!(!crate::interrupt::cancelled(), "Cancelled");
+        }
+    }
+    Ok(out)
+}
+
+fn stop(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    unsafe {
+        libc::kill(-(child.id() as i32), libc::SIGKILL);
+    }
+    #[cfg(windows)]
+    let _ = std::process::Command::new("taskkill")
+        .args(["/T", "/F", "/PID", &child.id().to_string()])
+        .output();
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 fn limit(data: &[u8]) -> String {
     if data.len() > MAX_OUTPUT {
         format!(
-            "{}\n[truncated]",
-            String::from_utf8_lossy(&data[..MAX_OUTPUT])
+            "{}\n[… omitted …]\n{}",
+            String::from_utf8_lossy(&data[..MAX_OUTPUT / 2 - 128]),
+            String::from_utf8_lossy(&data[data.len() - MAX_OUTPUT / 2 + 128..])
         )
     } else {
         String::from_utf8_lossy(data).into_owned()
@@ -336,19 +466,38 @@ pub(crate) fn run_env(
     timeout: Duration,
     root: Option<&std::path::Path>,
 ) -> Result<String> {
-    let mut shell = if cfg!(windows) {
-        let mut c = Command::new("powershell.exe");
+    run_at(command, timeout, root, None)
+}
+fn run_at(
+    command: &str,
+    timeout: Duration,
+    root: Option<&Path>,
+    cwd: Option<&Path>,
+) -> Result<String> {
+    #[cfg(windows)]
+    let mut shell = {
+        let mut c = std::process::Command::new("powershell.exe");
         c.args(["-NoProfile", "-NonInteractive", "-Command"]);
         c
-    } else {
-        let mut c = Command::new("sh");
+    };
+    #[cfg(unix)]
+    let mut shell = {
+        let mut c = crate::isolation::shell()?;
         c.arg("-c");
         c
     };
+    if let Some(cwd) = cwd {
+        shell.current_dir(cwd);
+    }
     if let Some(root) = root {
         crate::environment::apply(&mut shell, root)?;
     }
     let (mut reader, writer) = io::pipe()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        shell.process_group(0);
+    }
     let mut child = shell
         .arg(command)
         .stdin(Stdio::null())
@@ -362,21 +511,51 @@ pub(crate) fn run_env(
     let (live, updates) = mpsc::sync_channel(8);
     std::thread::spawn(move || {
         let mut bytes = Vec::new();
+        let mut log = None;
+        let mut total = 0usize;
         let mut buf = [0u8; 2048];
         let result = loop {
             match reader.read(&mut buf) {
                 Ok(0) => break Ok(()),
                 Ok(n) => {
+                    total += n;
+                    if total > MAX_OUTPUT && log.is_none() {
+                        log = tempfile::Builder::new()
+                            .prefix("hanasand-output-")
+                            .tempfile()
+                            .ok();
+                        if let Some(f) = log.as_mut() {
+                            let _ = f.write_all(&bytes);
+                        }
+                    }
+                    if let Some(f) = log.as_mut() {
+                        if total <= MAX_FILE as usize {
+                            let _ = f.write_all(&buf[..n]);
+                        }
+                    }
                     bytes.extend_from_slice(&buf[..n]);
                     let _ = live.try_send(String::from_utf8_lossy(&buf[..n]).into_owned());
-                    if bytes.len() > MAX_OUTPUT {
-                        break Ok(());
+                    if bytes.len() > MAX_OUTPUT * 2 {
+                        bytes.drain(MAX_OUTPUT / 2..bytes.len() - MAX_OUTPUT / 2 - 1);
                     }
                 }
                 Err(e) => break Err(e),
             }
         };
-        let _ = send.send(result.map(|_| limit(&bytes)));
+        let _ = send.send(result.map(|_| {
+            let mut output = limit(&bytes);
+            if let Some(f) = log {
+                let path = f.path().to_owned();
+                let note = if total > MAX_FILE as usize {
+                    "First MiB"
+                } else {
+                    "Full output"
+                };
+                output.push_str(&format!("\n{note}: {}", path.display()));
+                LOGS.lock().unwrap().push(f);
+            }
+            output
+        }));
         let _ = io::copy(&mut reader, &mut io::sink());
     });
     let watch = crate::interrupt::Watch::start();
@@ -411,8 +590,7 @@ pub(crate) fn run_env(
             tick = std::time::Instant::now();
         }
         if watch.stopped() {
-            let _ = child.kill();
-            let _ = child.wait();
+            stop(&mut child);
             anyhow::bail!("Cancelled")
         }
         let remaining = deadline.saturating_duration_since(std::time::Instant::now());
@@ -429,8 +607,7 @@ pub(crate) fn run_env(
         Some(s) if s.success() => "Success".into(),
         Some(s) => s.to_string(),
         None => {
-            child.kill()?;
-            child.wait()?;
+            stop(&mut child);
             "Command timed out".into()
         }
     };
@@ -438,6 +615,50 @@ pub(crate) fn run_env(
         .recv_timeout(Duration::from_secs(1))
         .unwrap_or_else(|_| Ok("[output still open]".into()))?;
     Ok(format!("{status}\n{output}"))
+}
+
+pub(crate) fn in_tree(reply: &str, tree: &Path) -> Option<Result<String>> {
+    let mut action = parse(reply)?;
+    Some((|| {
+        crate::policy::check(&action)?;
+        match &mut action {
+            Action::Run {
+                command, timeout, ..
+            } => {
+                return run_at(
+                    command,
+                    Duration::from_secs(timeout.unwrap_or(300).clamp(1, 3600)),
+                    None,
+                    Some(tree),
+                )
+            }
+            Action::Git { mode } => {
+                let command = match mode.as_str() {
+                    "status" => "git status --short",
+                    "diff" => "git diff",
+                    "staged" => "git diff --cached",
+                    _ => anyhow::bail!("Invalid git mode"),
+                };
+                return run_at(command, Duration::from_secs(30), None, Some(tree));
+            }
+            Action::Read { path, .. }
+            | Action::Create { path, .. }
+            | Action::Edit { path, .. }
+            | Action::Delete { path } => {
+                let p = tree.join(&*path);
+                ensure!(
+                    resolved(&p)?.starts_with(tree),
+                    "Use relative worktree paths"
+                );
+                *path = p
+                    .to_str()
+                    .ok_or_else(|| anyhow::anyhow!("Invalid path"))?
+                    .to_string()
+            }
+            _ => anyhow::bail!("Use read, create, edit, delete, git or run in isolated worktrees"),
+        }
+        apply(action)
+    })())
 }
 
 #[cfg(test)]
@@ -461,7 +682,14 @@ mod tests {
         };
         assert!(apply(edit("e")).is_err());
         apply(edit("before"))?;
-        assert_eq!(apply(Action::Read { path: path() })?, "after");
+        assert_eq!(
+            apply(Action::Read {
+                path: path(),
+                offset: None,
+                limit: None
+            })?,
+            "after"
+        );
         let alias = dir.path().join("alias");
         fs::hard_link(&file, &alias)?;
         assert!(check_target(&file, &alias, &dir.path().join("chats")).is_err());
@@ -516,7 +744,7 @@ mod tests {
     #[test]
     fn output_and_timeout() -> Result<()> {
         let text = run("yes x | head -c 50000", Duration::from_secs(5))?;
-        assert!(text.ends_with("[truncated]") && text.len() < MAX_OUTPUT + 32);
+        assert!(text.contains("Full output:") && text.len() < MAX_OUTPUT + 256);
         assert!(run("exec sleep 10", Duration::from_millis(100))?.contains("timed out"));
         Ok(())
     }

@@ -1,0 +1,141 @@
+use anyhow::{ensure, Context, Result};
+use serde_json::Value;
+use std::collections::VecDeque;
+
+fn normalize(mut value: Value) -> Result<String> {
+    if value.get("action").is_none() {
+        let name = value["tool"]
+            .as_str()
+            .or_else(|| value["name"].as_str())
+            .context("Missing tool name")?;
+        let action = match name {
+            "file_write" | "write_file" => "create",
+            "file_read" | "read_file" => "read",
+            "file_edit" | "edit_file" => "edit",
+            "run_command" => "run",
+            other => other,
+        }
+        .to_owned();
+        let mut args = value
+            .get("arguments")
+            .or_else(|| value.get("input"))
+            .context("Missing tool arguments")?
+            .clone();
+        if let Some(s) = args.as_str() {
+            args = serde_json::from_str(s)?;
+        }
+        ensure!(
+            args.is_object() && args.get("action").is_none(),
+            "Expected argument object"
+        );
+        args["action"] = Value::String(action);
+        value = args;
+    }
+    match value["action"].as_str() {
+        Some("plan" | "delegate" | "wait" | "share") => (),
+        _ => {
+            serde_json::from_value::<crate::actions::Action>(value.clone())?;
+        }
+    }
+    Ok(value.to_string())
+}
+
+// Consume the complete envelope. Never search quoted examples or file contents for nested actions.
+pub fn decode(text: &str) -> Result<VecDeque<String>> {
+    let mut s = text.trim();
+    if let Some((lead, rest)) = s.split_once('\n') {
+        let lead = lead.trim().to_ascii_lowercase();
+        if lead.len() < 160
+            && ["i'll ", "i’ll ", "let me ", "i will "]
+                .iter()
+                .any(|x| lead.starts_with(x))
+            && !lead.contains("example")
+            && !lead.contains('{')
+        {
+            s = rest.trim_start();
+        }
+    }
+    let tagged = ["<tool_use>", "<tool_call>", "<tools>", "<tools/>"]
+        .iter()
+        .any(|t| s.starts_with(t));
+    let candidate = s
+        .strip_prefix("```json")
+        .or_else(|| s.strip_prefix("```"))
+        .unwrap_or(s)
+        .trim_start();
+    let json = candidate.starts_with(['{', '[']);
+    let markers = ["\"action\"", "\"tool\"", "\"tool_calls\"", "\"tool_use\""];
+    let protocol = json
+        && (markers.iter().any(|k| candidate.contains(k))
+            || candidate.contains("\"name\"")
+                && (candidate.contains("\"arguments\"") || candidate.contains("\"input\"")));
+    if !tagged && !protocol {
+        if s.starts_with("<tool_") || s.starts_with("<tools") || s.starts_with("<function=") {
+            anyhow::bail!("Use local JSON actions")
+        }
+        return Ok(VecDeque::new());
+    }
+    let mut calls = VecDeque::new();
+    while !s.is_empty() {
+        let end = [
+            ("```json", "```"),
+            ("```", "```"),
+            ("<tools/>", ""),
+            ("<tools>", "</tools>"),
+            ("<tool_use>", "</tool_use>"),
+            ("<tool_call>", "</tool_call>"),
+        ]
+        .into_iter()
+        .find_map(|(open, close)| {
+            s.strip_prefix(open).map(|rest| {
+                s = rest.trim_start();
+                close
+            })
+        })
+        .unwrap_or("");
+        let mut stream = serde_json::Deserializer::from_str(s).into_iter::<Value>();
+        let v = stream.next().context("Missing JSON action")??;
+        let values = match v {
+            Value::Array(items) => items,
+            one => vec![one],
+        };
+        for item in values {
+            ensure!(calls.len() < 16, "Too many actions");
+            calls.push_back(normalize(item)?)
+        }
+        s = s[stream.byte_offset()..]
+            .trim_start()
+            .strip_prefix(end)
+            .context("Missing closing tag")?
+            .trim_start();
+    }
+    ensure!(!calls.is_empty(), "Missing action");
+    ensure!(
+        calls.len() == 1
+            || calls.iter().all(|s| !matches!(
+                serde_json::from_str::<Value>(s).unwrap()["action"].as_str(),
+                Some("ship" | "delegate" | "wait" | "share")
+            )),
+        "Send this action separately"
+    );
+    Ok(calls)
+}
+
+#[test]
+fn envelopes() {
+    let read = r#"{"action":"read","path":"x"}"#;
+    assert_eq!(
+        decode(&format!("I'll read first.\n{read}\n{read}"))
+            .unwrap()
+            .len(),
+        2
+    );
+    assert!(decode(&format!("Example:\n{read}")).unwrap().is_empty());
+    assert!(decode(&format!("{read}\n{{\"action\":\"edit\"}}")).is_err());
+    assert!(decode(
+        r#"<tool_use>{"tool":"file_write","arguments":{"path":"a","content":"{}"}}</tool_use>"#
+    )
+    .unwrap()[0]
+        .contains("create"));
+    assert!(decode("<tools/>").is_err());
+}

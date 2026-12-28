@@ -82,6 +82,12 @@ fn key(s: &str) -> Result<PathBuf> {
     Ok(path)
 }
 impl Board {
+    pub(super) fn release(&mut self, id: usize) {
+        if self.exclusive == Some(id) {
+            self.exclusive = None
+        }
+        self.owners.retain(|_, owner| *owner != id);
+    }
     pub(super) fn claim(&mut self, id: usize, reply: &str) -> Result<()> {
         let raw = reply.trim();
         let raw = raw
@@ -103,6 +109,29 @@ impl Board {
                 .filter_map(|e| e["path"].as_str())
                 .map(key)
                 .collect::<Result<Vec<_>>>()?,
+            Some("run")
+                if matches!(
+                    v["command"].as_str(),
+                    Some(
+                        "git log"
+                            | "git status"
+                            | "git status --short"
+                            | "git diff"
+                            | "git log --oneline"
+                            | "pwd"
+                            | "ls"
+                            | "ls -la"
+                            | "cargo test"
+                            | "python -m unittest"
+                            | "python3 -m unittest"
+                            | "python -m pytest"
+                            | "python3 -m pytest"
+                            | "npm test"
+                    )
+                ) =>
+            {
+                return Ok(())
+            }
             Some("run" | "extension" | "web" | "server" | "lsp") => {
                 ensure!(
                     self.exclusive.is_none_or(|i| i == id)

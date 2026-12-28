@@ -3,6 +3,9 @@ set -eu
 out=$(cd "$1" && pwd)
 shift
 test "$#" -gt 0
+cargo test --locked
+cargo build --locked
+python3 scripts/regression.py "${CARGO_TARGET_DIR:-target}/debug/hanasand"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 git archive HEAD .github/workflows/candidates.yml scripts/candidate.py scripts/offline-smoke.py scripts/windows_fixture.py | tar -xf - -C "$tmp"

@@ -411,10 +411,10 @@ pub fn command(prompt: &str) -> Result<bool> {
                         .notes
                         .lines()
                         .filter(|l| !l.starts_with(&prefix))
-                        .map(|l| format!("{l}\\n"))
+                        .map(|l| format!("{l}\n"))
                         .collect::<String>();
                     if op == "set" {
-                        notes.push_str(&format!("{prefix}{value}\\n"))
+                        notes.push_str(&format!("{prefix}{value}\n"))
                     }
                     p.save(notes)?;
                     println!("{}", if op == "set" { "Saved" } else { "Removed" });
@@ -533,7 +533,16 @@ pub(crate) fn test_command(root: &Path, path: &Path) -> Option<&'static str> {
     match path.extension()?.to_str()? {
         "rs" if manifest("Cargo.toml") => Some("cargo test --offline --quiet"),
         "go" if manifest("go.mod") => Some("go test ./..."),
-        "py" if manifest("pyproject.toml") && root.join("tests").is_dir() => {
+        "py" if root.join("tests").is_dir() => {
+            let python = if cfg!(windows) { "python" } else { "python3" };
+            let pytest=std::process::Command::new(python).args(["-I","-c","import importlib.util,sys;sys.exit(importlib.util.find_spec('pytest') is None)"]).status().is_ok_and(|s|s.success());
+            if !pytest {
+                return Some(if cfg!(windows) {
+                    "python -m unittest discover -s tests"
+                } else {
+                    "python3 -m unittest discover -s tests"
+                });
+            }
             Some(if cfg!(windows) {
                 "python -m pytest -q tests"
             } else {
@@ -589,7 +598,7 @@ pub fn after_change(path: &Path, result: String) -> String {
         p.indexed = false;
         p.matches = None;
         let _ = p.record(path, "");
-        if !p.automatic || p.attempts >= 5 {
+        if !crate::policy::direct() || !p.automatic || p.attempts >= 5 {
             return None;
         }
         let parent = path.parent()?.canonicalize().ok()?;
@@ -608,10 +617,34 @@ pub fn after_change(path: &Path, result: String) -> String {
     println!("Testing · {cmd}");
     let report = crate::actions::run(cmd, Duration::from_secs(90))
         .unwrap_or_else(|e| format!("Test runner failed: {e}"));
+    let (cmd, report) = if report.contains("No module named pytest") && cmd.contains("pytest") {
+        let fallback = if cfg!(windows) {
+            "python -m unittest discover -s tests"
+        } else {
+            "python3 -m unittest discover -s tests"
+        };
+        let output = crate::actions::run(fallback, Duration::from_secs(90))
+            .unwrap_or_else(|e| format!("Test runner failed: {e}"));
+        (
+            fallback,
+            if output.contains("Ran 0 tests in ") {
+                String::from("Test runner failed: no unittest cases. pytest unavailable.")
+            } else {
+                output
+            },
+        )
+    } else {
+        (cmd, report)
+    };
+    let report = if cmd.contains("unittest discover") && report.contains("Ran 0 tests in ") {
+        String::from("Test runner failed: no unittest cases. pytest unavailable.")
+    } else {
+        report
+    };
     let report = crate::coding::recover(cmd, report);
     if unavailable(&report) {
         eprintln!("Tests skipped · {cmd} unavailable");
-        return result;
+        return format!("{result}\nTest runner failed: {cmd} unavailable. {report}");
     }
     PROJECT.with_borrow_mut(|slot| {
         if let Some(p) = slot {
@@ -639,7 +672,7 @@ pub fn after_change(path: &Path, result: String) -> String {
 }
 
 pub fn automatic() -> bool {
-    PROJECT.with_borrow(|p| p.as_ref().is_some_and(|p| p.automatic))
+    crate::policy::direct() && PROJECT.with_borrow(|p| p.as_ref().is_some_and(|p| p.automatic))
 }
 
 #[cfg(test)]
