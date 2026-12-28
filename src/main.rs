@@ -876,7 +876,7 @@ Tab completes commands, paths, models and agent names. Up/Down recall prompts. A
 /summary          Last turn · steps and explanations
 /handoff task ID  Pause and sync worker progress
 /handoff [NOTE]   Sync workspace progress and show link
-/takeover URL     Open synced chat · append | TASK to continue
+/takeover URL     Open synced chat · continue URL resumes work
 /doctor           Check local tools
 /benchmark        Measure local performance
 /usage            Session tokens and costs
