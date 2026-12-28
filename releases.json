@@ -1,4 +1,5 @@
 [
+  ["0.1.74", "Keep persistent goals running and recover them on restart."],
   ["0.1.73", "Reuse unchanged source chunks and trim older tool context."],
   ["0.1.72", "Pause active work at a safe boundary and sync a continuation across devices."],
   ["0.1.71", "Notify when background tasks complete or need attention."],

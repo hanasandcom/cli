@@ -18,9 +18,23 @@ struct Snapshot {
 fn enabled(base: &Path) -> Option<Enabled> {
     serde_json::from_str(&read(base, CONFIG)).ok()
 }
+fn epoch(job: &Path) -> Option<String> {
+    let key = read(job, "goal");
+    if !key.is_empty() {
+        return Some(key);
+    }
+    job.parent().and_then(enabled).map(|cfg| cfg.epoch)
+}
+pub fn goals(account: &str) -> Result<()> {
+    if account.is_empty() {
+        return Ok(());
+    }
+    let base = root(account)?;
+    resume_where(&base, &env::current_dir()?, true)?;
+    Ok(())
+}
 fn ready(job: &Path) -> Result<Snapshot> {
-    let base = job.parent().context("Unknown workspace")?;
-    let cfg = enabled(base).context("Recovery disabled")?;
+    let expected = epoch(job).context("Recovery disabled")?;
     ensure!(
         !job.join("cancel").exists() && !job.join("pause").exists(),
         "Paused or cancelled"
@@ -32,7 +46,7 @@ fn ready(job: &Path) -> Result<Snapshot> {
     );
     let snap: Snapshot = serde_json::from_reader(File::open(job.join(CHECKPOINT))?)?;
     ensure!(
-        snap.epoch == cfg.epoch
+        snap.epoch == expected
             && (1..=crate::chat::TURN_LIMIT).contains(&snap.turn)
             && snap
                 .history
@@ -58,7 +72,7 @@ pub(super) fn begin(
         history.extend(snap.history);
         return Ok((Some(snap.epoch), snap.turn));
     }
-    Ok((job.parent().and_then(enabled).map(|c| c.epoch), 1))
+    Ok((epoch(job), 1))
 }
 pub(super) fn save(
     job: &Path,
@@ -83,8 +97,14 @@ pub(super) fn disarm(job: &Path, epoch: &Option<String>) -> Result<()> {
     Ok(())
 }
 fn resume(base: &Path, working: &Path) -> Result<usize> {
+    resume_where(base, working, false)
+}
+fn resume_where(base: &Path, working: &Path, goals_only: bool) -> Result<usize> {
     let mut count = 0;
     for d in entries(base)? {
+        if goals_only && !d.join("goal").is_file() {
+            continue;
+        }
         if state(&d) != "interrupted" || !d.join("lock").is_file() || ready(&d).is_err() {
             continue;
         }
@@ -275,6 +295,23 @@ pub fn command(prompt: &str, account: &str) -> Result<bool> {
         }
     );
     Ok(true)
+}
+#[test]
+fn goal_boundary() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let job = dir.path();
+    write(job, "goal", "fixed")?;
+    write(job, "task", "verify")?;
+    let mut h = vec![
+        Message::new("system", "sys".into()),
+        Message::new("user", "verify".into()),
+    ];
+    let (id, _) = begin(job, &mut h, false)?;
+    save(job, &id, 3, &h)?;
+    assert_eq!(ready(job)?.turn, 3);
+    disarm(job, &id)?;
+    assert!(ready(job).is_err());
+    Ok(())
 }
 #[cfg(test)]
 mod tests {

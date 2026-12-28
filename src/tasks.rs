@@ -77,6 +77,16 @@ fn launch(
     working: &Path,
     destination: &str,
 ) -> Result<String> {
+    create_job(base, task, context, working, destination, false)
+}
+fn create_job(
+    base: &Path,
+    task: &str,
+    context: &str,
+    working: &Path,
+    destination: &str,
+    goal: bool,
+) -> Result<String> {
     ensure!(
         !task.trim().is_empty() && task.len() <= 32000,
         "Use background TASK"
@@ -89,6 +99,9 @@ fn launch(
     {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
+    }
+    if goal {
+        write(&dir, "goal", &uuid::Uuid::new_v4().to_string())?
     }
     write(&dir, "task", task)?;
     write(&dir, "context", context)?;
@@ -382,8 +395,21 @@ pub fn in_dir(prompt: &str, account: &str, working: &Path) -> Result<bool> {
             dashboard::control(&root_in(account, working)?.join(arg), cmd)?
         }
         "background" if !arg.is_empty() => submit(&root_in(account, working)?, arg, "", working)?,
-        "tasks" if arg.is_empty() => {
-            let dirs = entries(&root_in(account, working)?)?;
+        "goal" if !arg.trim().is_empty() => {
+            create_job(
+                &root_in(account, working)?,
+                arg,
+                "",
+                working,
+                &crate::remote::destination(),
+                true,
+            )?;
+        }
+        "tasks" | "goals" if arg.is_empty() => {
+            let mut dirs = entries(&root_in(account, working)?)?;
+            if cmd == "goals" {
+                dirs.retain(|d| d.join("goal").is_file())
+            }
             if dirs.is_empty() {
                 println!("No tasks.")
             }

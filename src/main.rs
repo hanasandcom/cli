@@ -273,6 +273,9 @@ fn run() -> Result<()> {
             cwd
         ),
     )];
+    if let Err(e) = tasks::recovery::goals(&account) {
+        eprintln!("Goals · {e}")
+    }
     if let Err(e) = tasks::schedule::resume(&account) {
         eprintln!("Schedules · {}", printable(&e.to_string()));
     }
@@ -898,6 +901,7 @@ Tab completes commands, paths, models and agent names. Up/Down recall prompts. A
 /parallel A | B   Isolated Git workers
 /notifications    on · off
 /tell ID MESSAGE  Follow up with one worker
+/goal TASK        Persistent worker · goals lists progress
 /workers          Live dashboard · append TASK | TASK to start
 /pause ID         Pause between actions
 /unpause ID       Resume worker
