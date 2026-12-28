@@ -13,6 +13,7 @@ mod dev;
 mod display;
 mod editing;
 mod extensions;
+mod files;
 mod git_tools;
 mod guest;
 mod history;
@@ -411,6 +412,14 @@ fn run() -> Result<()> {
             Ok(false) => {}
         }
         match lsp::command(&prompt) {
+            Ok(true) => continue,
+            Err(e) => {
+                eprintln!("{}", printable(&e.to_string()));
+                continue;
+            }
+            Ok(false) => {}
+        }
+        match files::command(&prompt) {
             Ok(true) => continue,
             Err(e) => {
                 eprintln!("{}", printable(&e.to_string()));
@@ -866,6 +875,9 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /lsp refs FILE:L:C  References
 /lsp definition FILE:L:C  Definition
 /lsp rename FILE:L:C NAME  Rename symbol
+/files [DIR]      Browse files
+/edit PATH        Edit text
+/diff [PATH]      Review changes
 /symbols NAME     Find declarations
 /undo [NUMBER]    Undo latest or selected change
 /checkpoints      List file snapshots in this directory

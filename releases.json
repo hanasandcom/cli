@@ -1,4 +1,5 @@
 [
+  ["0.1.48", "Browse files, edit text and inspect diffs in the terminal."],
   ["0.1.47", "Synchronize workspace changes and detect conflicts over SSH."],
   ["0.1.46", "Resume opted-in jobs at login."],
   ["0.1.45", "Chat offline with local Ollama and llama.cpp servers."],

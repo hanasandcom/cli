@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.47 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.48 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -302,3 +302,7 @@ Open a Git project root, sign in and select another checkout with `remote ALIAS 
 Tracked and nonignored untracked files are compared by content, including uncommitted changes. The first sync copies new files and records equal files as a baseline for that device pair. Later syncs copy one-sided edits. Different initial contents, competing edits and missing previously synced files are conflicts. No file is deleted. Resolve conflicts manually or use `/push --replace FILE` or `/pull --replace FILE` to explicitly select a version, then sync again. Local pulls use checkpoints. A failed sync may be partial.
 
 The existing 500-file and 16 MiB limits apply per side. Hidden paths, symlinks, common build folders and common credential filenames are excluded. This is a filename filter. Inspect status before syncing and keep secrets out of the chosen scope. Git branches, staging and file modes are not synchronized.
+
+## Local files
+
+Use `files` or `files DIR` to browse your project. Type to filter, press Enter to open, and Esc to go up. `edit PATH` opens an existing UTF-8 file up to 1 MiB. Move with arrows, Home and End. Ctrl+D shows unsaved line differences, Ctrl+S saves with a checkpoint, Esc closes. Press Esc again to discard unsaved changes. `diff [PATH]` shows unstaged Git changes in the scrollable viewer.
