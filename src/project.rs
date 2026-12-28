@@ -18,6 +18,7 @@ struct Project {
     matches: Option<(Vec<String>, String)>,
     automatic: bool,
     attempts: usize,
+    failed_check: Option<(&'static str, &'static str)>,
 }
 
 thread_local! {
@@ -166,12 +167,73 @@ pub fn open(root: &Path, account: &str) -> Result<()> {
             matches: None,
             automatic: true,
             attempts: 0,
+            failed_check: None,
         }))
     });
     Ok(())
 }
 
+fn safe_note(text: &str) -> bool {
+    let s = text.to_ascii_lowercase();
+    !text.is_empty()
+        && text.len() <= 180
+        && !text.chars().any(char::is_control)
+        && ![
+            "password",
+            "secret",
+            "token",
+            "api key",
+            "api_key",
+            "credential",
+            "bearer",
+            "ssh-",
+            "http:",
+            "https:",
+            "=",
+            "@",
+            "sk-",
+            "ghp_",
+        ]
+        .iter()
+        .any(|w| s.contains(w))
+        && text.split_whitespace().all(|w| w.len() < 36)
+}
+fn category(report: &str) -> &'static str {
+    let s = report.to_lowercase();
+    if s.contains("type mismatch") || s.contains("typeerror") || s.contains("mismatched types") {
+        "type mismatch"
+    } else if s.contains("unresolved import") || s.contains("cannot find module") {
+        "imports"
+    } else if s.contains("assert") || s.contains("panic") {
+        "assertion"
+    } else {
+        "verification failure"
+    }
+}
 impl Project {
+    fn learn(&mut self, tag: &str, text: &str) -> Result<()> {
+        let prefix = format!("[learned {tag}] ");
+        let line = format!("{prefix}{text}");
+        let mut rows = self
+            .notes
+            .lines()
+            .filter(|s| !s.starts_with(&prefix))
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        rows.push(line);
+        let mut next = rows.join("\n") + "\n";
+        while next.len() > 4096 || rows.iter().filter(|r| r.starts_with("[learned ")).count() > 8 {
+            let Some(i) = rows.iter().position(|r| r.starts_with("[learned ")) else {
+                break;
+            };
+            rows.remove(i);
+            next = rows.join("\n") + "\n";
+        }
+        if next != self.notes {
+            self.save(next)?
+        }
+        Ok(())
+    }
     fn save(&mut self, notes: String) -> Result<()> {
         ensure!(
             notes.len() <= 4096,
@@ -202,7 +264,34 @@ pub fn command(prompt: &str) -> Result<bool> {
         let Some(p) = guard.as_mut() else {
             return Ok(false);
         };
+        if !crate::remote::active() {
+            let lower = prompt.to_ascii_lowercase();
+            if let Some(text) = prompt.trim_start_matches('/').strip_prefix("correction: ") {
+                ensure!(
+                    safe_note(text),
+                    "Use a short correction without sensitive data"
+                );
+                p.learn("correction", text)?;
+                println!("Saved");
+                return Ok(true);
+            }
+            if (lower.starts_with("prefer ") || lower.starts_with("always use "))
+                && safe_note(prompt)
+            {
+                p.learn("preference", prompt)?
+            }
+        }
         match cmd.trim_start_matches('/') {
+            "forget" if arg == "learned" => {
+                let kept = p
+                    .notes
+                    .lines()
+                    .filter(|s| !s.starts_with("[learned "))
+                    .map(|s| format!("{s}\n"))
+                    .collect::<String>();
+                p.save(kept)?;
+                println!("Cleared");
+            }
             "guidance" if arg.is_empty() && !crate::remote::active() => {
                 let text = crate::context::guidance(&p.root);
                 if text.is_empty() {
@@ -435,6 +524,27 @@ pub fn after_change(path: &Path, result: String) -> String {
         eprintln!("Tests skipped · {cmd} unavailable");
         return result;
     }
+    PROJECT.with_borrow_mut(|slot| {
+        if let Some(p) = slot {
+            if crate::chat::check_failed(&report) {
+                p.failed_check = Some((cmd, category(&report)))
+            } else if report.starts_with("Success") {
+                if let Some((prior, reason)) =
+                    p.failed_check.take().filter(|(prior, _)| *prior == cmd)
+                {
+                    let ext = path
+                        .extension()
+                        .and_then(|s| s.to_str())
+                        .filter(|s| s.len() <= 12 && s.chars().all(char::is_alphanumeric))
+                        .unwrap_or("source");
+                    let _ = p.learn(
+                        &format!("check {ext}"),
+                        &format!("After {reason} in {ext}, verified with {prior}"),
+                    );
+                }
+            }
+        }
+    });
     format!("{result}\n{report}")
 }
 
@@ -445,6 +555,12 @@ pub fn automatic() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn learned() {
+        assert!(!safe_note("always use password xyz"));
+        assert!(safe_note("prefer cargo fmt"));
+        assert_eq!(category("unresolved import foo"), "imports");
+    }
     #[test]
     fn distinguish_runner_from_code_failure() {
         assert!(unavailable(

@@ -919,6 +919,7 @@ Tab completes commands, paths, models and agent names. Up/Down recall prompts. A
 /task ID          Watch progress or read a result
 /retry ID         Continue an interrupted job
 /cancel ID        Stop a job
+/correction: TEXT  Save a correction · forget learned to reset
 /remember NOTE    Save a local project note included in model context
 /memory           Project notes · set KEY TEXT, get KEY, drop KEY
 /forget           Clear notes for this project
