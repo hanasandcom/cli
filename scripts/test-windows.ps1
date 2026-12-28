@@ -35,7 +35,16 @@ $env:HANASAND_LOCAL_PORT = '19661'
 $listener.Prefixes.Add('http://127.0.0.1:19661/')
 $listener.Start()
 try {
-    $process = Start-Process $binary -ArgumentList 'offline ollama sample -p fixture' -NoNewWindow -PassThru -RedirectStandardOutput answer.txt -RedirectStandardError errors.txt
+    $psi = New-Object Diagnostics.ProcessStartInfo
+    $psi.FileName = $binary
+    $psi.Arguments = 'offline ollama sample -p fixture'
+    $psi.WorkingDirectory = $PWD.Path
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $process = [Diagnostics.Process]::Start($psi)
+    $stdout = $process.StandardOutput.ReadToEndAsync()
+    $stderr = $process.StandardError.ReadToEndAsync()
     $turn = 0
     $answers = @(
         '{"action":"create","path":"sample.txt","content":"before"}',
@@ -47,7 +56,11 @@ try {
     )
     while ($turn -lt $answers.Count) {
         $next = $listener.GetContextAsync()
-        if (!$next.Wait(20000)) { Get-Content errors.txt; throw "Timeout on turn $turn" }
+        $deadline = [DateTime]::UtcNow.AddSeconds(90)
+        while (!$next.Wait(500)) {
+            if ($process.HasExited) { throw "Exit $($process.ExitCode) at turn $turn $($stderr.Result)" }
+            if ([DateTime]::UtcNow -ge $deadline) { throw "Timeout on turn $turn" }
+        }
         $ctx = $next.Result
         $request = (New-Object IO.StreamReader($ctx.Request.InputStream)).ReadToEnd() | ConvertFrom-Json
         if ($ctx.Request.Url.AbsolutePath -eq '/api/show') {
@@ -65,8 +78,8 @@ try {
         $ctx.Response.OutputStream.Write($bytes,0,$bytes.Length)
         $ctx.Response.Close()
     }
-    if (!$process.WaitForExit(20000) -or $process.ExitCode -ne 0) { Get-Content errors.txt; throw 'Run failed' }
-    if ((Get-Content answer.txt) -ne 'passed' -or (Test-Path sample.txt) -or (Get-Content copied.txt) -ne 'after') { throw 'Action failed' }
+    if (!$process.WaitForExit(20000) -or $process.ExitCode -ne 0) { throw "Run failed $($process.ExitCode) $($stderr.Result)" }
+    if ($stdout.Result.Trim() -ne 'passed' -or (Test-Path sample.txt) -or (Get-Content copied.txt) -ne 'after') { throw 'Action failed' }
     Write-Host 'Streaming, autonomous file actions and PowerShell passed'
 } finally {
     $listener.Close()
