@@ -766,6 +766,8 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /terminal NAME    Remote console
 /output           Browse recent tool output. Esc collapses it.
 /more  /all       Next inventory page or full list
+/workspace status PATH Compare local and SSH files
+/workspace sync PATH   Sync safe changes both ways
 /remote ALIAS [PATH] Open SSH workspace
 /local            Return to local
 /run COMMAND      Run in remote workspace

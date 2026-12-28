@@ -11,6 +11,8 @@ use std::{
     time::{Duration, Instant},
 };
 use wait_timeout::ChildExt;
+#[path = "mirror.rs"]
+mod mirror;
 const MAX: usize = 16 * 1024 * 1024;
 const HELPER: &str = include_str!("workspace.py");
 #[derive(Clone)]
@@ -297,6 +299,14 @@ pub fn command(prompt: &str, guest: bool) -> Result<bool> {
         ensure!(t.root.starts_with('/'), "Invalid directory");
         println!("{} · {}", t.alias, crate::printable(&t.root));
         VM.set(Some(t));
+        return Ok(true);
+    }
+    if cmd == "workspace"
+        && (prompt.starts_with('/') || arg.starts_with("sync ") || arg.starts_with("status "))
+    {
+        ensure!(!guest, "Sign in first");
+        let t = target().context("Use remote ALIAS /project first")?;
+        crate::display::result(&mirror::run(&t, arg)?);
         return Ok(true);
     }
     let Some(t) = target() else { return Ok(false) };

@@ -56,9 +56,45 @@ def collect(p, out):
         check(sum(len(x[1]) for x in out)+len(data)*4//3<=LIMIT*4//3,'Max 16 MiB')
         out.append([str(p),base64.b64encode(data).decode()])
 
+def allowed(name):
+    parts=Path(name).parts
+    reserved={'credentials','credentials.json','session.json','secrets','auth.json','extensions.json','preferences.json','kubeconfig','netrc','passwd'}
+    return all(not (x.lower() in reserved or x.lower().startswith(('id_rsa','id_ed25519','id_ecdsa','id_dsa','secret.','secrets.','credentials.')) or x.lower().endswith(('.pem','.key','.pfx','.p12','.kdbx','.jks','.env','.keystore','.token','.crt','.der'))) for x in parts)
+
+def workspace(q):
+    import hashlib
+    check(os.getcwd() not in ('/',os.path.expanduser('~')),'Select an explicit project directory')
+    check(Path('.git').exists(),'Open a Git root')
+    scope=scoped(q['path'],True)
+    def safe(name):
+        p=scoped(name,True)
+        check(allowed(name) and (p==scope or scope in p.parents),'Outside scope')
+        return p
+    if q['op']=='workspace-push':
+        for name,b64,digest in q['files']:
+            p=safe(name)
+            check(subprocess.run(['git','check-ignore','-q','--',name],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==1,'Excluded destination')
+            before=load(p) if p.exists() else None
+            check((hashlib.sha256(before).hexdigest() if before is not None else None)==digest,'File changed: '+name)
+            write(p,base64.b64decode(b64,validate=True),before)
+        return 'ok'
+    data=subprocess.check_output(['git','--literal-pathspecs','ls-files','-z','--cached','--others','--exclude-standard','--',str(scope)])
+    out=[]
+    for name in sorted(set(data.decode().split(chr(0)))-{''}):
+        try:
+            p=safe(name)
+        except ValueError:
+            continue
+        if p.is_file():
+            collect(p,out)
+    return out
+
+
 def main(q):
     os.chdir(q['root'] or os.path.expanduser('~'))
     op=q['op']
+    if op in ('workspace','workspace-push'):
+        return workspace(q)
     if op=='open':
         return os.getcwd()
     if op=='run':

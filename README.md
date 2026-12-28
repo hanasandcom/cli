@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.46 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.47 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -294,3 +294,11 @@ No account, cloud sync, online fallback or background updater. History is tempor
 In a signed-in local project, `recovery on` explicitly enables recovery for this account and directory. It registers the current CLI executable at user login via a macOS LaunchAgent, Linux systemd user unit or Windows Startup entry. The next login after a reboot restarts existing schedules and resumes eligible background jobs created after opt-in. Keep the executable in place. `recovery` shows the preference. `recovery off` removes the registration and invalidates those checkpoints.
 
 `recovery run` checks eligible jobs now. Workers save private conversation checkpoints at model-request boundaries. Recovery keeps each task ID, action count, history and log. It skips active, cancelled, paused or expired work. A job interrupted during a tool action requires manual inspection before `retry ID`. A valid saved session and network access are needed for inference. Services inherit the login environment, which may differ from your shell.
+
+## Workspace sync
+
+Open a Git project root, sign in and select another checkout with `remote ALIAS /path/to/project`. Use `workspace status src` to compare, then `workspace sync src` to copy changes in both directions. Use `.` for the whole project. Both ends require Git. Chat sync is separate.
+
+Tracked and nonignored untracked files are compared by content, including uncommitted changes. The first sync copies new files and records equal files as a baseline for that device pair. Later syncs copy one-sided edits. Different initial contents, competing edits and missing previously synced files are conflicts. No file is deleted. Resolve conflicts manually or use `/push --replace FILE` or `/pull --replace FILE` to explicitly select a version, then sync again. Local pulls use checkpoints. A failed sync may be partial.
+
+The existing 500-file and 16 MiB limits apply per side. Hidden paths, symlinks, common build folders and common credential filenames are excluded. This is a filename filter. Inspect status before syncing and keep secrets out of the chosen scope. Git branches, staging and file modes are not synchronized.
