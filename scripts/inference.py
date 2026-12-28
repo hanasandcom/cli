@@ -150,6 +150,10 @@ if __name__=='__main__':
     for name in sys.argv[2:] or cases:
         start=time.time()
         try: results.append(run(name))
-        except Exception as e: record(name,False,start);print(name,str(e)[:200],flush=True);results.append(False)
+        except Exception as e:
+            raw=Path(name+'.raw')
+            record(name,False,start,raw.read_text(errors='replace') if raw.exists() else '')
+            print(name,'FAIL',type(e).__name__,str(e)[:200],flush=True)
+            results.append(False)
     print(sum(results),'/',len(results))
     sys.exit(not all(results))

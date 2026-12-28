@@ -330,6 +330,7 @@ pub fn respond(
         delivery.is_none() || crate::policy::direct(),
         "Deployment disabled in restricted mode"
     );
+    let mut checks = InspectionRun::default();
     let mut worked = false;
     let mut evidence_retries = 0;
     let mut checkpoint = None;
@@ -732,6 +733,13 @@ pub fn respond(
                 }
             }
         }
+        if checks.observe(&kind, !tool_failed && !check_failed(&result)) {
+            queued.clear();
+            result.push_str("\nInspection budget reached. Stop checking individual details. Use one consolidated behavioral check only if needed. Fix known defects, update any open plan and finish. State unavailable checks honestly.");
+        }
+        if tool_failed && matches!(kind["action"].as_str(), Some("browser" | "visual")) {
+            result.push_str("\nIf this check is unavailable, verify once with available local tooling. Do not simulate browser validation or repeatedly inspect individual lines.");
+        }
         if !crate::interrupt::cancelled() && !result.starts_with("Local subagent report") {
             crate::display::completed(&result);
         }
@@ -1083,4 +1091,63 @@ fn keep_newest_output() {
     deduplicate(&mut m);
     assert_eq!(m[0].content, m[3].content);
     assert!(m[2].content.len() < 100);
+}
+
+#[derive(Default)]
+struct InspectionRun {
+    changed: bool,
+    count: usize,
+}
+impl InspectionRun {
+    fn observe(&mut self, call: &serde_json::Value, ok: bool) -> bool {
+        match call["action"].as_str() {
+            Some("edit" | "create" | "delete" | "batch" | "delegate") if ok => {
+                self.changed = true;
+                self.count = 0;
+            }
+            Some("read" | "search" | "list" | "git") => self.count += 1,
+            Some("run") => {
+                let cmd = call["command"].as_str().unwrap_or_default();
+                if matches!(
+                    cmd.split_whitespace().next(),
+                    Some(
+                        "grep"
+                            | "rg"
+                            | "sed"
+                            | "cat"
+                            | "head"
+                            | "tail"
+                            | "wc"
+                            | "ls"
+                            | "find"
+                            | "awk"
+                            | "stat"
+                            | "Get-Content"
+                            | "Select-String"
+                    )
+                ) {
+                    self.count += 1;
+                } else {
+                    self.count = 0
+                }
+            }
+            _ => {}
+        }
+        self.changed && self.count >= 5
+    }
+}
+#[test]
+fn varying_inspections() {
+    let mut checks = InspectionRun::default();
+    checks.observe(&json!({"action":"create"}), true);
+    for i in 0..7 {
+        assert_eq!(
+            checks.observe(
+                &json!({"action":"run","command":format!("grep {} source",i)}),
+                true
+            ),
+            i >= 4
+        );
+    }
+    assert!(!checks.observe(&json!({"action":"edit"}), true));
 }

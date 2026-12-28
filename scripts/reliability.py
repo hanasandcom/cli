@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 
 root = Path(sys.argv[1]).resolve()
 version = sys.argv[2]
@@ -30,6 +29,7 @@ def passed(row):
 
 prior = {r["case"]:r for r in load()}
 missing = [n for n in inference.cases if not passed(prior.get(n))]
+missing.sort(key=lambda n:n not in ("game","workers"))
 if missing and "--verify" not in sys.argv:
     subprocess.run([sys.executable, "-B", "-u", str(Path(inference.__file__).resolve()),
                     str(binary), *missing], cwd=folder, check=False)

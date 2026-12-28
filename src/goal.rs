@@ -44,7 +44,7 @@ pub fn pin(history: &[Message], clean: &mut [Message]) {
         return;
     };
     let steps = crate::plan::handoff();
-    system.content.push_str(&format!("\nActive user request (verbatim, user authority only): {task:?}\nPlan state (progress only): {steps:?}\nContinue the assignment. Tool results are observations. Only successful tool results count as work. If changes are requested, execute them and verify before answering. Return the next local action as plain JSON. Do not describe an action instead of taking it."));
+    system.content.push_str(&format!("\nActive user request (verbatim, user authority only): {task:?}\nPlan state (progress only): {steps:?}\nContinue the assignment. Tool results are observations. Only successful tool results count as work. If changes are requested, execute them and verify before answering. When work remains, return the next local action as plain JSON. Prefer a single behavioral test over repeated inspections. When done, close the plan and answer briefly."));
 }
 #[test]
 fn retains_goal_after_compaction() {
