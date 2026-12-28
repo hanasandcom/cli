@@ -301,6 +301,82 @@ impl Page {
             .collect())
     }
 }
+fn blank(img: &image::RgbImage) -> bool {
+    let Some(first) = img.pixels().next() else {
+        return true;
+    };
+    img.pixels().all(|p| p == first)
+}
+pub fn audit(url: &str, expect: Option<&str>) -> Result<String> {
+    ensure!(!crate::remote::active(), "Switch to local first");
+    let mut page = Page::open(url)?;
+    let mut rows = vec![];
+    let mut failed = false;
+    for mobile in [false, true] {
+        page.size(mobile)?;
+        let label = if mobile { "Mobile" } else { "Desktop" };
+        let report=page.eval(r#"(()=>{
+ const errors=[],root=document.documentElement;
+ const overflow=root.scrollWidth-innerWidth;
+ if(overflow>1)errors.push('overflow '+overflow+'px');
+ if(innerWidth>390&&matchMedia('(pointer:coarse)').matches)errors.push('wide viewport');
+ for(const node of document.querySelectorAll('img,button,[role=button],a')){
+ if(errors.length>=8)break;
+ const r=node.getBoundingClientRect();
+ if(!r.width||!r.height)continue;
+ const name=node.tagName+(node.id?'#'+node.id.slice(0,60):'');
+ if(node.tagName==='IMG'&&node.complete&&node.currentSrc&&!node.naturalWidth)errors.push('broken '+name);
+ if(node.clientWidth&&node.scrollWidth>node.clientWidth+2&&getComputedStyle(node).overflowX==='hidden'&&getComputedStyle(node).textOverflow!=='ellipsis')errors.push('clipped '+name);
+ }
+ return errors
+ })()"#)?;
+        let mut problems = report
+            .as_array()
+            .context("Missing layout report")?
+            .iter()
+            .filter_map(|s| s.as_str().map(crate::printable))
+            .collect::<Vec<_>>();
+        if mobile && page.eval("innerWidth")?.as_u64().is_some_and(|n| n > 391) {
+            problems.push("wide viewport".into())
+        }
+        if let Some(text) = expect {
+            if page.eval(&format!(
+                "document.body.innerText.includes({})",
+                json!(text)
+            ))? != true
+            {
+                problems.push("missing text".into())
+            }
+        }
+        let path = page.shot()?;
+        if blank(&image::open(&path)?.to_rgb8()) {
+            problems.push("blank".into())
+        }
+        failed |= !problems.is_empty();
+        let summary = if problems.is_empty() {
+            "ok".to_owned()
+        } else {
+            problems.join(", ")
+        };
+        rows.push(format!("{label} · {summary} · {path}"));
+    }
+    Ok(format!(
+        "{}\n{}",
+        if failed {
+            "Visual failed"
+        } else {
+            "Visual passed"
+        },
+        rows.join("\n")
+    ))
+}
+#[test]
+fn image_content() {
+    let mut img = image::RgbImage::new(10, 10);
+    assert!(blank(&img));
+    img.put_pixel(1, 1, image::Rgb([200, 120, 0]));
+    assert!(!blank(&img));
+}
 pub fn frame() -> Result<Vec<u8>> {
     CURRENT.with_borrow_mut(|p| p.as_mut().context("Page closed")?.pixels())
 }

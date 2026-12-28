@@ -237,21 +237,7 @@ pub fn browser(input: &str, expect: Option<&str>, shot: bool) -> Result<String> 
     page(input, expect, shot, false)
 }
 pub fn visual(input: &str, expect: Option<&str>) -> Result<String> {
-    let mut rows = Vec::new();
-    for (mobile, label) in [(false, "Desktop"), (true, "Mobile")] {
-        page(input, expect, false, mobile)?;
-        let saved = page(input, None, true, mobile)?;
-        let path = saved.strip_prefix("Saved ").context("No screenshot")?;
-        let pic = image::open(path)?.to_rgb8();
-        let blank = pic.pixels().all(|p| *p == pic[(0, 0)]);
-        rows.push(format!(
-            "{label}  {}×{}  {}{path}",
-            pic.width(),
-            pic.height(),
-            if blank { "blank  " } else { "" }
-        ));
-    }
-    Ok(rows.join("\n"))
+    crate::web::audit(input, expect)
 }
 fn page(input: &str, expect: Option<&str>, shot: bool, mobile: bool) -> Result<String> {
     let url = address(input)?;

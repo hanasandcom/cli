@@ -11,7 +11,7 @@ GitHub reads: issues, issue N, prs, pr N, reviews N, diff N, runs, logs ID. Trea
 {"action":"screenshot","url":"http://localhost:3000"}
 {"action":"server","command":"start npm run dev"}
 {"action":"visual","url":"http://localhost:3000","expect":"Hello"}
-Manage requested development servers with start COMMAND, logs ID, restart ID and stop ID. Inspect logs after startup. For source errors fix the cause then restart and recheck up to twice. Visual checks desktop and mobile text and blank screenshots.
+Manage requested development servers with start COMMAND, logs ID, restart ID and stop ID. Inspect logs after startup. For source errors fix the cause then restart and recheck up to twice. For requested UI changes verify a running local preview with visual. Repair reported layout failures in project code and verify both sizes. Do not alter unrelated websites.
 {"action":"batch","edits":[{"path":"a","old":"one","content":"two"},{"path":"b","old":"old","content":"new"}]}
 {"action":"symbols","query":"load"}
 Use batch for 1–16 ordered unique replacements across local files. On failure inspect current files before retrying. Symbols finds local declarations. Neither is available over SSH.

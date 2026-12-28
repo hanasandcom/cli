@@ -287,6 +287,7 @@ pub fn check_failed(s: &str) -> bool {
     [
         "Failed:",
         "Build failed",
+        "Visual failed",
         "exit status:",
         "Command timed out",
         "Test runner failed:",
@@ -312,6 +313,8 @@ pub fn respond(
     let mut repair_pending = false;
     let mut retried = false;
     let mut plan_retry = false;
+    let mut visual: Option<(String, Option<String>)> = None;
+    let mut rechecks = 0;
     let mut failed = false;
     let mut repeats = 0;
     let mut last_failure = String::new();
@@ -421,6 +424,33 @@ pub fn respond(
                 .trim(),
         )
         .unwrap_or_default();
+        if kind["action"] == "visual" && !tool_failed {
+            visual = if result.starts_with("Visual failed") {
+                kind["url"]
+                    .as_str()
+                    .map(|u| (u.to_owned(), kind["expect"].as_str().map(String::from)))
+            } else {
+                None
+            };
+        } else if !tool_failed
+            && !check_failed(&result)
+            && rechecks < 3
+            && crate::project::automatic()
+            && matches!(kind["action"].as_str(), Some("create" | "edit" | "batch"))
+        {
+            if let Some((url, expected)) = &visual {
+                rechecks += 1;
+                println!("Checking layout");
+                let report = crate::coding::visual(url, expected.as_deref())
+                    .unwrap_or_else(|e| format!("Visual failed\n{e}"));
+                if report.starts_with("Visual passed") {
+                    visual = None;
+                    result.push_str(&format!("\nSuccess\n{report}"))
+                } else {
+                    result = format!("{report}\n{result}")
+                }
+            }
+        }
         if kind["action"] == "plan"
             || matches!(
                 kind["action"].as_str(),
@@ -432,7 +462,7 @@ pub fn respond(
         if tool_failed
             || matches!(
                 kind["action"].as_str(),
-                Some("run" | "create" | "edit" | "delete" | "visual" | "browser")
+                Some("run" | "create" | "edit" | "delete" | "visual" | "browser" | "batch")
             )
         {
             if check_failed(&result) {
@@ -441,6 +471,7 @@ pub fn respond(
                     && !crate::remote::active()
                     && !tool_failed
                     && (result.starts_with("Build failed")
+                        || result.starts_with("Visual failed")
                         || matches!(kind["action"].as_str(), Some("create" | "edit" | "delete")))
                 {
                     repair_pending = true;
@@ -458,10 +489,11 @@ pub fn respond(
                 result.push_str("\nCheck failed. Inspect the cause, correct it within scope and verify. Report any remaining failure.");
             } else {
                 repeats = 0;
-                if result.starts_with("Success\n")
-                    || result.contains("\nSuccess\n")
-                    || result.starts_with("Exit 0\n")
-                    || matches!(kind["action"].as_str(), Some("visual" | "browser"))
+                if visual.is_none()
+                    && (result.starts_with("Success\n")
+                        || result.contains("\nSuccess\n")
+                        || result.starts_with("Exit 0\n")
+                        || matches!(kind["action"].as_str(), Some("visual" | "browser")))
                 {
                     failed = false;
                     repair_pending = false;
