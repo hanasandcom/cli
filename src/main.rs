@@ -38,6 +38,7 @@ mod relay;
 mod remote;
 mod search;
 mod shells;
+mod ship;
 mod tasks;
 mod timeline;
 mod ui;
@@ -393,7 +394,13 @@ fn run() -> Result<()> {
             }
             _ => {}
         }
-        match environment::command(&prompt) {
+        match ship::command(&prompt).and_then(|done| {
+            if done {
+                Ok(true)
+            } else {
+                environment::command(&prompt)
+            }
+        }) {
             Ok(true) => continue,
             Ok(false) => {}
             Err(e) => {
@@ -864,6 +871,7 @@ Tab completes commands, paths, models and agent names. Up/Down recall prompts. A
 /vms              Virtual machines
 /hosts            Hosts
 /dashboard        VM metrics
+/ship NAME        Deploy configured profile with rollback
 /deployments      Recent deployments
 /terminal NAME    Remote console
 /output           Browse recent tool output. Esc collapses it.

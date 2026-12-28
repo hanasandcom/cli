@@ -1,4 +1,5 @@
 [
+  ["0.1.80", "Build, deploy, verify and roll back named releases."],
   ["0.1.79", "Inspect VM resources, system services, logs and endpoint health."],
   ["0.1.78", "Run verified browser workflows with waits and form controls."],
   ["0.1.77", "Inspect rendered pages and recheck layout repairs automatically."],
