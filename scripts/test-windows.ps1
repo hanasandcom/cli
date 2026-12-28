@@ -55,7 +55,7 @@ try {
             $ctx.Response.ContentType = 'application/json'
         } else {
             if ($turn -eq 3 -and $request.messages[-1].content -notmatch 'after') { throw 'Read failed' }
-            $delta = @{choices=@(@{delta=@{content=$answers[$turn]}})} | ConvertTo-Json -Depth 6 -Compress
+            $delta = @{choices=@(@{delta=@{content=$answers[$turn]};finish_reason="stop"})} | ConvertTo-Json -Depth 6 -Compress
             $data = "data: $delta" + [Environment]::NewLine * 2 + 'data: [DONE]' + [Environment]::NewLine * 2
             $ctx.Response.ContentType = 'text/event-stream'
             $turn++
