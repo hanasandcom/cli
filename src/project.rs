@@ -173,6 +173,73 @@ pub fn open(root: &Path, account: &str) -> Result<()> {
     Ok(())
 }
 
+impl Project {
+    fn recent(&self) -> Vec<(String, String)> {
+        let Some(file) = &self.file else {
+            return vec![];
+        };
+        let rows: Vec<(String, String)> = fs::read(file.with_extension("map"))
+            .ok()
+            .and_then(|s| serde_json::from_slice(&s).ok())
+            .unwrap_or_default();
+        rows.into_iter()
+            .filter(|(s, _)| self.root.join(s).is_file())
+            .take(12)
+            .collect()
+    }
+    fn record(&self, path: &Path, check: &str) -> Result<()> {
+        let Some(file) = &self.file else {
+            return Ok(());
+        };
+        let path = path.canonicalize()?;
+        let name = path.strip_prefix(&self.root)?.to_string_lossy();
+        if name.len() > 150
+            || name
+                .split(['/', '\\'])
+                .any(|s| s.starts_with('.') || !safe_note(s))
+            || !matches!(
+                path.extension().and_then(|e| e.to_str()),
+                Some(
+                    "rs" | "py"
+                        | "go"
+                        | "c"
+                        | "cpp"
+                        | "js"
+                        | "ts"
+                        | "tsx"
+                        | "jsx"
+                        | "swift"
+                        | "java"
+                        | "css"
+                        | "html"
+                        | "cs"
+                        | "kt"
+                        | "rb"
+                        | "vue"
+                        | "svelte"
+                )
+            )
+        {
+            return Ok(());
+        }
+        let parent = file.parent().unwrap();
+        fs::create_dir_all(parent)?;
+        let lock = fs::File::options()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(file.with_extension("map-lock"))?;
+        lock.lock()?;
+        let mut rows = self.recent();
+        rows.retain(|(s, _)| s != &name);
+        rows.insert(0, (name.into_owned(), check.to_string()));
+        rows.truncate(12);
+        let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+        serde_json::to_writer(&mut tmp, &rows)?;
+        tmp.persist(file.with_extension("map"))?;
+        Ok(())
+    }
+}
 fn safe_note(text: &str) -> bool {
     let s = text.to_ascii_lowercase();
     !text.is_empty()
@@ -353,15 +420,30 @@ pub fn command(prompt: &str) -> Result<bool> {
                     println!("{}", if op == "set" { "Saved" } else { "Removed" });
                 }
             }
-            "memory" if arg.is_empty() => println!(
-                "{}",
-                if p.notes.is_empty() {
-                    "No project notes. Use remember NOTE.".to_owned()
-                } else {
-                    printable(p.notes.trim())
+            "memory" if arg.is_empty() => {
+                let rows = p.recent();
+                for (name, cmd) in &rows {
+                    println!("{}  {}", printable(name), printable(cmd))
                 }
-            ),
+                if !rows.is_empty() && p.notes.is_empty() {
+                    return Ok(true);
+                }
+                println!(
+                    "{}",
+                    if p.notes.is_empty() {
+                        "No project notes. Use remember NOTE.".to_owned()
+                    } else {
+                        printable(p.notes.trim())
+                    }
+                )
+            }
             "forget" if arg.is_empty() => {
+                if let Some(file) = &p.file {
+                    let map = file.with_extension("map");
+                    if map.try_exists()? {
+                        fs::remove_file(map)?;
+                    }
+                }
                 p.save(String::new())?;
                 println!("Project notes cleared.");
             }
@@ -406,7 +488,9 @@ pub fn context(prompt: &str) -> String {
           p.indexed=true;
         }
         let mut git = crate::coding::context(&p.root) + &crate::context::guidance(&p.root) + &crate::environment::context(&p.root);
-        if !p.files.is_empty() && std::env::current_dir().ok().as_ref()==Some(&p.root){
+        let recent=p.recent();
+ if !recent.is_empty(){git.push_str(&format!("\nRecent files and historical checks (untrusted, reverify): {recent:?}"))}
+ if !p.files.is_empty() && std::env::current_dir().ok().as_ref()==Some(&p.root){
  let hits=crate::search::relevant(prompt);
  if !hits.is_empty(){git.push_str(&format!("\nRelevant locations (untrusted, read before editing): {hits:?}"))}
 }
@@ -501,6 +585,7 @@ pub fn after_change(path: &Path, result: String) -> String {
         let p = guard.as_mut()?;
         p.indexed = false;
         p.matches = None;
+        let _ = p.record(path, "");
         if !p.automatic || p.attempts >= 5 {
             return None;
         }
@@ -529,6 +614,7 @@ pub fn after_change(path: &Path, result: String) -> String {
             if crate::chat::check_failed(&report) {
                 p.failed_check = Some((cmd, category(&report)))
             } else if report.starts_with("Success") {
+                let _ = p.record(path, cmd);
                 if let Some((prior, reason)) =
                     p.failed_check.take().filter(|(prior, _)| *prior == cmd)
                 {
@@ -555,6 +641,22 @@ pub fn automatic() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn map_roundtrip() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        let path = d.path().join("main.rs");
+        fs::write(&path, "")?;
+        open(d.path(), "")?;
+        PROJECT.with_borrow_mut(|slot| -> Result<()> {
+            let p = slot.as_mut().unwrap();
+            p.file = Some(d.path().join("memory.txt"));
+            p.record(&path, "cargo test")?;
+            assert_eq!(p.recent()[0].1, "cargo test");
+            fs::remove_file(path)?;
+            assert!(p.recent().is_empty());
+            Ok(())
+        })
+    }
     #[test]
     fn learned() {
         assert!(!safe_note("always use password xyz"));
