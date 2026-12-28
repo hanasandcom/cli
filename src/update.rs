@@ -41,6 +41,7 @@ fn version(s: &str) -> Result<[u32; 3]> {
 }
 
 fn release_client() -> Result<Client> {
+    anyhow::ensure!(!crate::offline::active(), "Offline");
     let client = Client::builder()
         .https_only(true)
         .redirect(Policy::none())

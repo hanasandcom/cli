@@ -1,4 +1,5 @@
 [
+  ["0.1.45", "Chat offline with local Ollama and llama.cpp servers."],
   ["0.1.44", "Install Hanasand with Nix flakes and Home Manager."],
   ["0.1.43", "Check runtime compatibility and benchmark local CLI operations."],
   ["0.1.42", "Track token usage and costs and select supported models."],

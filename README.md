@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.44 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.45 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -282,3 +282,9 @@ Click a turn or use ↑ and ↓. Scroll the message with the wheel or Page Up an
 On Linux with flakes enabled use `nix run github:hanasandcom/cli` or `nix profile install github:hanasandcom/cli`. Both command names are installed. Use Nix to upgrade the profile. The flake follows the latest verified binary manifest, which may trail the source while a release is being published.
 
 For Home Manager, add `inputs.hanasand.url = "github:hanasandcom/cli";` to the flake, include `inputs.hanasand.homeManagerModules.default` in the modules list and set `programs.hanasand.enable = true;`.
+
+## Offline chat
+
+Start a local server with a downloaded model. Run `hanasand offline ollama qwen3:8b` or `hanasand offline llama.cpp local` (use the llama-server model alias). Append a prompt if wanted. Both use the OpenAI-compatible streaming API on 127.0.0.1. Default ports are 11434 and 8080 respectively. Set `HANASAND_LOCAL_PORT` to change the port.
+
+No account, cloud sync, online fallback or background updater. History is temporary. Use `offline` to see the model. Tool use needs a model that follows JSON instructions. Local tools, extensions and shell commands retain their normal network permissions. For full network isolation run the server and CLI in an isolated environment.

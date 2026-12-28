@@ -21,6 +21,7 @@ mod lsp;
 mod mesh;
 mod model_export;
 mod nav;
+mod offline;
 mod picture;
 mod plan;
 mod preview;
@@ -62,7 +63,9 @@ use input::read_line;
 fn menu(label: &str) -> Result<String> {
     print!("\r\x1b[2K");
     loop {
-        let account_action = if guest::active() {
+        let account_action = if offline::active() {
+            "Model"
+        } else if guest::active() {
             "Sign in"
         } else {
             "Log out"
@@ -94,6 +97,7 @@ fn menu(label: &str) -> Result<String> {
             "4" => "/history",
             "5" => "/agents",
             "6" => "/help",
+            "7" if offline::active() => "/offline",
             "7" if guest::active() => "/login",
             "7" => "/logout",
             "8" => "/exit",
@@ -151,11 +155,16 @@ fn run() -> Result<()> {
         return Ok(());
     }
     let raw = env::args().skip(1).collect::<Vec<_>>().join(" ");
-    let args = commands::route(&raw);
+    let local = offline::configure()?;
+    let args = if local.is_some() {
+        String::new()
+    } else {
+        commands::route(&raw)
+    };
     if audit::command(&args)? {
         return Ok(());
     }
-    let mut initial = None;
+    let mut initial = local.filter(|s| !s.is_empty());
     match args.as_str() {
         "/versions" => {
             update::versions();
@@ -166,7 +175,7 @@ fn run() -> Result<()> {
             return Ok(());
         }
         "/help" | "--help" | "-h" | "help" => {
-            println!("hanasand [prompt]    Start a chat in the current directory\nhanasand guest       Try one temporary chat without signing in\nhanasand login       Sign in and start chatting\nhanasand logout      Remove saved login\nhanasand desktop     Install Hanasand Desktop\nhanasand versions    Show CLI versions and release notes\nhanasand update      Check for CLI updates now\nchat                 Start Hanasand AI\nhanasand chats       Pick an account chat\nhanasand resume N    Resume chat N\nhanasand --continue  Continue the most recent chat\nhanasand agent TASK  Start a local subagent");
+            println!("hanasand [prompt]    Start a chat in the current directory\nhanasand offline ollama|llama.cpp MODEL [prompt]   Use local server\nhanasand guest       Try one temporary chat without signing in\nhanasand login       Sign in and start chatting\nhanasand logout      Remove saved login\nhanasand desktop     Install Hanasand Desktop\nhanasand versions    Show CLI versions and release notes\nhanasand update      Check for CLI updates now\nchat                 Start Hanasand AI\nhanasand chats       Pick an account chat\nhanasand resume N    Resume chat N\nhanasand --continue  Continue the most recent chat\nhanasand agent TASK  Start a local subagent");
             return Ok(());
         }
         "/update" | "update" => return update::manual(),
@@ -189,9 +198,13 @@ fn run() -> Result<()> {
     );
     let executable = env::current_exe()?;
     productivity::load();
-    update::background();
+    if !offline::active() {
+        update::background();
+    }
     let cwd = env::current_dir()?;
-    let (client, _, account, label) = if matches!(args.as_str(), "guest" | "--guest") {
+    let (client, _, account, label) = if offline::active() {
+        (offline::client()?, false, String::new(), offline::label())
+    } else if matches!(args.as_str(), "guest" | "--guest") {
         auth::guest()?
     } else {
         auth::start(args != "login")?
@@ -199,14 +212,20 @@ fn run() -> Result<()> {
     let guest = account.is_empty();
     let _checkpoint_guard = checkpoints::init(&account)?;
 
-    let _guest_lock = if guest { Some(guest::acquire()?) } else { None };
+    let _guest_lock = if guest && !offline::active() {
+        Some(guest::acquire()?)
+    } else {
+        None
+    };
     let client = std::rc::Rc::new(std::cell::RefCell::new(client));
     let mut library = history::Library::open(&account, sync::Cloud(client.clone()))?;
     if args == "setup" && yes("Install Hanasand Desktop too?") {
         offer_desktop()
     }
     ctrlc::set_handler(interrupt::cancel)?;
-    if guest {
+    if offline::active() {
+        println!("{}", printable(&label));
+    } else if guest {
         println!("Hanasand AI  ·  Guest  ·  Temporary chat, 15 tokens/s  ·  login to save");
     } else {
         println!(
@@ -274,6 +293,23 @@ fn run() -> Result<()> {
             continue;
         }
 
+        if matches!(prompt.as_str(), "offline" | "/offline") {
+            if offline::active() {
+                println!("{}", printable(&offline::label()));
+            } else {
+                println!("hanasand offline ollama|llama.cpp MODEL");
+            }
+            continue;
+        }
+        if offline::active()
+            && matches!(
+                prompt.as_str(),
+                "/desktop" | "/update" | "/login" | "login" | "sign in" | "logg inn"
+            )
+        {
+            println!("Offline");
+            continue;
+        }
         if prompt == "/restart" {
             web::close();
             dev::shutdown();
@@ -281,7 +317,9 @@ fn run() -> Result<()> {
             drop(_guest_lock);
             drop(_checkpoint_guard);
             let mut cmd = std::process::Command::new(&executable);
-            if guest {
+            if let Some(args) = offline::args() {
+                cmd.args(args);
+            } else if guest {
                 cmd.arg("guest");
             }
             #[cfg(unix)]
@@ -803,6 +841,7 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /3d               Reopen the latest 3D scene in this chat
 /3d SUBJECT       Ask the model for an interactive 3D scene
 /preview          Reopen the latest visualization or inventory
+/offline          Local model
 /version          Show installed version
 /versions         Show CLI versions and release notes
 /update           Check for updates

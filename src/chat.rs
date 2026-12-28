@@ -127,6 +127,9 @@ pub fn request_attached(
         last["content"] = content.clone();
     }
     let client = client.clone();
+    if crate::offline::active() {
+        return crate::offline::request(client, messages);
+    }
     let latest = clean.last().context("No prompt")?.content.clone();
     let answer = crate::guest::wait(move |stream| {
         if let Some(subject) = latest.strip_prefix("/3d ") {
