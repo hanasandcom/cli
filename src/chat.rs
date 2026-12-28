@@ -386,6 +386,12 @@ pub fn respond(
         crate::show_preview(&message);
         history.push(message);
         let Some(result) = action else {
+            if crate::headless::active() {
+                save(history)?;
+                anyhow::ensure!(!failed, "Last check failed");
+                anyhow::ensure!(!crate::plan::unfinished(), "Plan incomplete");
+                return Ok(());
+            }
             if failed {
                 eprintln!("Last check failed");
             } else if crate::plan::unfinished() {

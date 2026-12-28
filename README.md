@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.81 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.82 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -403,3 +403,5 @@ After `remote ALIAS /project`, use `inspect resources`, `inspect services`, `ins
 `ship add NAME JSON` stores trusted shell commands for this checkout in the user configuration directory. Provide four strings named `build`, `deploy`, `verify` and `rollback`. Each must exit zero on success. `ship NAME` runs them locally, retries verification three times, and rolls back and rechecks a failed deployment. Build failures stop before deployment. Use `ship` to list profiles. Keep credentials outside commands. The existing `deploy to VM` uses Hanasand staging separately.
 
 `correction: TEXT` records a short project correction. Leading `prefer …` and `always use …` preferences are learned from typed prompts. After an automatic check fails then passes, the CLI saves the failure category, file type and successful check command. `memory` shows learned entries and `forget learned` clears them. No raw logs are stored in these entries. Keep sensitive content out of notes.
+
+Use `hanasand -p "fix failing tests"` for one run. Redirected prompts also run once. Sign in first or use `hanasand offline ollama MODEL -p "prompt"`. Scripts receive the final answer on stdout and a nonzero exit on execution errors or incomplete checks.

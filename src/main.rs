@@ -21,6 +21,7 @@ mod git_tools;
 mod github;
 mod graph;
 mod guest;
+mod headless;
 mod history;
 mod live;
 mod lsp;
@@ -177,6 +178,14 @@ fn run() -> Result<()> {
     }
     let raw = env::args().skip(1).collect::<Vec<_>>().join(" ");
     let local = offline::configure()?;
+    let input = local.as_deref().unwrap_or(&raw);
+    if let Some(prompt) = input
+        .strip_prefix("-p ")
+        .or_else(|| input.strip_prefix("--headless "))
+    {
+        return headless::run(prompt);
+    }
+    ensure!(!matches!(input, "-p" | "--headless"), "Missing prompt");
     let args = if local.is_some() {
         String::new()
     } else {
@@ -196,7 +205,7 @@ fn run() -> Result<()> {
             return Ok(());
         }
         "/help" | "--help" | "-h" | "help" => {
-            println!("hanasand [prompt]    Start a chat in the current directory\nhanasand offline ollama|llama.cpp MODEL [prompt]   Use local server\nhanasand guest       Try one temporary chat without signing in\nhanasand login       Sign in and start chatting\nhanasand logout      Remove saved login\nhanasand desktop     Install Hanasand Desktop\nhanasand versions    Show CLI versions and release notes\nhanasand update      Check for CLI updates now\nchat                 Start Hanasand AI\nhanasand chats       Pick an account chat\nhanasand resume N    Resume chat N\nhanasand --continue  Continue the most recent chat\nhanasand agent TASK  Start a local subagent");
+            println!("hanasand -p PROMPT   Run once\nhanasand [prompt]    Start a chat in the current directory\nhanasand offline ollama|llama.cpp MODEL [prompt]   Use local server\nhanasand guest       Try one temporary chat without signing in\nhanasand login       Sign in and start chatting\nhanasand logout      Remove saved login\nhanasand desktop     Install Hanasand Desktop\nhanasand versions    Show CLI versions and release notes\nhanasand update      Check for CLI updates now\nchat                 Start Hanasand AI\nhanasand chats       Pick an account chat\nhanasand resume N    Resume chat N\nhanasand --continue  Continue the most recent chat\nhanasand agent TASK  Start a local subagent");
             return Ok(());
         }
         "/update" | "update" => return update::manual(),
@@ -212,6 +221,12 @@ fn run() -> Result<()> {
             initial = Some(format!("/{args}"))
         }
         _ => initial = Some(args.clone()),
+    }
+    if let Some(prompt) = initial
+        .as_deref()
+        .filter(|_| !io::stdin().is_terminal() || !io::stdout().is_terminal())
+    {
+        return headless::run(if offline::active() { prompt } else { &raw });
     }
     ensure!(
         io::stdin().is_terminal(),
