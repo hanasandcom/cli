@@ -15,10 +15,10 @@ You can also use `wget -qO- https://hanasand.com/install.sh | sh`. The command i
 The Linux release is one static musl binary with TLS and certificate roots built in. It works on x86-64 and ARM64 without nix-ld, a compiler or a language runtime. The installer needs a POSIX shell, coreutils and one downloader. If you only have Nix, use its downloader for both the script and binary.
 
 ```sh
-sh "$(nix-prefetch-url --print-path https://hanasand.com/install.sh | tail -n 1)"
+sh "$(nix-prefetch-url --print-path https://hanasand.com/install.sh | tail -n 1)" && export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Start later sessions with `~/.local/bin/hanasand`. File operations run directly in the CLI. Shell actions use `sh` and any commands you choose to run. Decline the optional Desktop prompt on NixOS. The current Linux Desktop package requires Debian or Ubuntu.
+The command above is for Bash and Zsh. For a managed Home Manager profile add `home.sessionPath = [ "$HOME/.local/bin" ];` to your configuration and apply it for future shells. For Fish use `fish_add_path "$HOME/.local/bin"`. Start later sessions with `~/.local/bin/hanasand`. File operations run directly in the CLI. Shell actions use `sh` and any commands you choose to run. The current Linux Desktop package requires Debian or Ubuntu.
 
 ## Windows PowerShell
 
