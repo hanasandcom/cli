@@ -1,4 +1,5 @@
 [
+  ["0.1.91", "Show worker steps and changed files in a live dashboard."],
   ["0.1.90", "Isolate parallel edits and integrate compatible overlapping patches."],
   ["0.1.89", "Diagnose failed commands with stack frames and project server state."],
   ["0.1.88", "Remember recent source files and verified checks across project chats."],

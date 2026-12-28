@@ -410,7 +410,9 @@ pub fn in_dir(prompt: &str, account: &str, working: &Path) -> Result<bool> {
         "parallel" if arg.contains('|') || prompt.starts_with('/') => {
             parallel::run(account, working, arg)?
         }
-        "workers" if arg.is_empty() || prompt.starts_with('/') || arg.contains('|') => {
+        "dashboard" | "workers"
+            if arg.is_empty() || prompt.starts_with('/') || arg.contains('|') =>
+        {
             dashboard::run(&root_in(account, working)?, working, arg)?
         }
         "pause" | "unpause" if validated(arg) => {

@@ -82,7 +82,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.90 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.91 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -423,3 +423,5 @@ Each signed-in project keeps up to twelve recent source paths and their last pas
 Failed local commands trigger a repair pass with stack frames, process IDs, exit states and matching error lines from CLI-managed servers in this directory. Remote logs stay separate.
 
 Signed-in parallel assignments at a clean local Git root automatically use detached worktrees. Compatible edits merge through a disposable index. Unresolved conflicts stay in the worker checkout for review.
+
+`dashboard` shows background jobs, their status, action counts and recent file edits. Parallel runs display a single updating progress line. File counts cover direct file actions.

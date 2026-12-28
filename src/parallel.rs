@@ -140,7 +140,33 @@ fn execute(account: &str, root: &Path, args: &str) -> Result<String> {
         )?;
         jobs.push((tree, dir.join(&id), id));
     }
+    use std::io::IsTerminal;
+    let mut last = String::new();
     while jobs.iter().any(|(_, d, _)| state(d) == ACTIVE) {
+        if std::io::stdout().is_terminal() {
+            let next = jobs
+                .iter()
+                .enumerate()
+                .map(|(i, (_, d, _))| {
+                    format!(
+                        "{} {} {}",
+                        ["◆", "●", "▲", "✦"][i],
+                        read(d, "progress"),
+                        dashboard::summary(d)
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("  ");
+            if next != last {
+                let width = crossterm::terminal::size().map_or(80, |s| s.0 as usize);
+                print!(
+                    "\r\x1b[2K{}",
+                    crate::nav::clip(&printable(&next), width.saturating_sub(1).max(1))
+                );
+                std::io::stdout().flush()?;
+                last = next;
+            }
+        }
         if crate::interrupt::cancelled() {
             for (_, d, _) in &jobs {
                 write(d, "cancel", "1")?;
@@ -148,6 +174,9 @@ fn execute(account: &str, root: &Path, args: &str) -> Result<String> {
             break;
         }
         thread::sleep(Duration::from_millis(200));
+    }
+    if !last.is_empty() {
+        print!("\r\x1b[2K")
     }
     for (tree, dir, id) in jobs {
         let status = state(&dir);

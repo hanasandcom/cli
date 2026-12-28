@@ -63,6 +63,40 @@ fn split(input: &str) -> Result<Vec<&str>> {
     );
     Ok(tasks)
 }
+pub(super) fn summary(dir: &Path) -> String {
+    let raw = read(dir, "steps");
+    let mut names = std::collections::BTreeSet::new();
+    for row in raw.lines() {
+        let Some((file, "returned")) = row.rsplit_once(" · ") else {
+            continue;
+        };
+        if let Some(("edit" | "create" | "delete", path)) = file.split_once(' ') {
+            names.insert(path);
+        }
+    }
+    let count = raw.lines().count();
+    let mut text = format!("{count} steps");
+    if !names.is_empty() {
+        text.push_str(&format!(
+            " · {} {} · {}",
+            names.len(),
+            if names.len() == 1 { "file" } else { "files" },
+            names.into_iter().take(4).collect::<Vec<_>>().join(", ")
+        ))
+    }
+    text
+}
+#[test]
+fn activity_summary() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    write(
+        dir.path(),
+        "steps",
+        "edit a · returned\nedit a · returned\nedit b · failed\nread c · returned\n",
+    )?;
+    assert_eq!(summary(dir.path()), "4 steps · 1 file · a");
+    Ok(())
+}
 pub(super) fn run(base: &Path, working: &Path, input: &str) -> Result<()> {
     if !input.is_empty() {
         for task in split(input)? {
@@ -127,7 +161,10 @@ pub(super) fn run(base: &Path, working: &Path, input: &str) -> Result<()> {
                 line
             })
         }
-        lines.push(clip(&format!("Log  {} {}", read(d, "error"), note)));
+        lines.push(clip(&summary(d)));
+        if !note.is_empty() || d.join("error").exists() {
+            lines.push(clip(&format!("{} {}", read(d, "error"), note)));
+        }
         let log = if detail {
             lines.clear();
             lines.push(crate::display::paint(
@@ -138,7 +175,11 @@ pub(super) fn run(base: &Path, working: &Path, input: &str) -> Result<()> {
                     status(d)
                 )),
             ));
-            format!("› {}\\n{}", read(d, "task"), read(d, "log"))
+            format!(
+                "› {}\\n{}",
+                read(d, "task"),
+                format_args!("{}\n{}", read(d, "steps"), read(d, "log"))
+            )
         } else {
             tail(d).unwrap_or_default()
         };

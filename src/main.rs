@@ -717,7 +717,7 @@ fn run() -> Result<()> {
                 continue;
             }
             "/agents" | "/agent" | "/team" => {
-                println!("{}\n/workers TASK | TASK opens live controls.\n/agent TASK runs one worker. /agents TASK | TASK runs up to four.\nEach worker starts in this directory with its own context. Describe paths explicitly.",agents::ROSTER);
+                println!("{}\n/dashboard opens live controls.\n/agent TASK runs one worker. /agents TASK | TASK runs up to four.\nEach worker starts in this directory with its own context. Describe paths explicitly.",agents::ROSTER);
                 continue;
             }
             "/logout" if guest => return Ok(()),
