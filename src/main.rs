@@ -10,6 +10,7 @@ mod desktop;
 mod dev;
 mod display;
 mod editing;
+mod extensions;
 mod git_tools;
 mod guest;
 mod history;
@@ -295,6 +296,14 @@ fn run() -> Result<()> {
                 continue;
             }
         }
+        match extensions::command(&mut prompt) {
+            Ok(true) => continue,
+            Ok(false) => {}
+            Err(e) => {
+                eprintln!("{}", printable(&e.to_string()));
+                continue;
+            }
+        }
         match tasks::command(&prompt, &account) {
             Ok(true) => continue,
             Err(e) => {
@@ -486,6 +495,7 @@ fn run() -> Result<()> {
             continue;
         }
         history[0].content = remote::context(&base_system, &prompt);
+        history[0].content.push_str(&extensions::context());
         let (cmd, tasks) = prompt.split_once(' ').unwrap_or((&prompt, ""));
         if matches!(cmd, "/agent" | "/agents" | "/team") {
             let tasks = if cmd == "/agent" {
@@ -603,6 +613,10 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /push PATH        Copy local to remote
 /pull PATH        Copy remote to local
 /infra            VM, host, deployment and console commands
+/extensions       List tools, servers and skills
+/mcp SERVER       Discover tools · SERVER.TOOL JSON to run
+/tool NAME JSON   Run custom tool
+/skill NAME TASK  Apply skill
 /voice            Dictate into prompt
 /paste            Send clipboard image with optional question
 /attach PATH      Send file · append | question

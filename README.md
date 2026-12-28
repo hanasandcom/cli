@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.31 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.32 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -196,3 +196,27 @@ Use `git pr`, `git pr NUMBER` or `git pr create TITLE` with authenticated GitHub
 Use `web open http://localhost:3000` to open a fresh headless Chrome session. Then use `web text`, `web fill #name | Alex`, `web click #submit`, `web expect Saved` and `web console`. Select visible controls with CSS. Avoid secrets in chat. The latest 100 console messages are available until you open a new page or close the session.
 
 `web mobile` and `web desktop` adjust viewport emulation. `web shot` saves the current view. `web check` captures both sizes and reports horizontal overflow. `web close` ends the session. Requires a local Chrome or Chromium executable. Set `HANASAND_BROWSER` to override discovery.
+
+## Extensions
+
+Run `extensions` to see configured entries or the path to the optional per-user `extensions.json`. The CLI only reads this config beside its session file. Use trusted absolute executable paths. Programs run with your permissions and environment in the current directory. The local chat model can invoke them directly, including in guest mode. Keep secrets out of descriptions and skills. Remote mode disables extensions.
+
+```json
+{
+  "mcpServers": {
+    "docs": {"command": "/opt/tools/docs-server", "args": ["--stdio"], "description": "Search project docs"}
+  },
+  "tools": {
+    "format": {"command": "/opt/tools/format", "description": "Format a file using a path argument"}
+  },
+  "skills": {
+    "review": "Review the diff for regressions. List findings by severity."
+  }
+}
+```
+
+- `mcp docs` lists tools and input schemas. `mcp docs.search {"query":"setup"}` runs one. Each command starts a fresh MCP stdio server. Resources, prompts and HTTP transports are unsupported.
+- `tool format {"path":"main.rs"}` sends one JSON object to stdin, then reads UTF-8 stdout. Exit zero indicates success.
+- `skill review src` sends the saved instructions and task as a chat message.
+
+Calls time out after 60 seconds. Tool output and MCP frames are limited to 1 MiB each. Chat results are clipped at 16 KiB.

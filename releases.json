@@ -1,4 +1,5 @@
 [
+  ["0.1.32", "Connect local MCP servers, custom tools and reusable skills."],
   ["0.1.31", "Interact with browser pages, inspect console errors and test responsive layouts."],
   ["0.1.30", "Manage branches, commits, pull requests and merge conflicts."],
   ["0.1.29", "Compact older turns and include project guidance from AGENTS.md."],

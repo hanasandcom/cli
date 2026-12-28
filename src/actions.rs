@@ -35,6 +35,10 @@ const MAX_FILE: u64 = 1024 * 1024;
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "lowercase", deny_unknown_fields)]
 pub(crate) enum Action {
+    Extension {
+        name: String,
+        arguments: serde_json::Value,
+    },
     Batch {
         edits: Vec<crate::editing::Replacement>,
     },
@@ -114,6 +118,10 @@ fn apply(action: Action) -> Result<String> {
         Action::Web { command } => {
             println!("Web");
             return crate::web::execute(command);
+        }
+        Action::Extension { name, arguments } => {
+            println!("Extension {name:?}");
+            return crate::extensions::invoke(name, arguments.clone());
         }
         Action::Server { command } => {
             println!("Server {command:?}");
