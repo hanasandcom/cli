@@ -6,6 +6,12 @@ test "$#" -gt 0
 cargo test --locked
 cargo build --locked
 python3 scripts/regression.py "${CARGO_TARGET_DIR:-target}/debug/hanasand"
+for version in "$@"; do
+    case "$version" in
+        0.1.10[7-9]|0.1.11[0-5]) continue ;;
+    esac
+    python3 -B scripts/reliability.py "$out" "$version"
+done
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 git archive HEAD .github/workflows/candidates.yml scripts/candidate.py scripts/offline-smoke.py scripts/windows_fixture.py | tar -xf - -C "$tmp"

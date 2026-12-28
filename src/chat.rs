@@ -161,6 +161,9 @@ pub fn request_attached(
     if crate::offline::active() {
         return crate::offline::request(client, messages);
     }
+    let measure = std::env::var_os("HANASAND_INFERENCE_METRICS")
+        .is_some()
+        .then(|| messages.to_string().len());
     let latest = clean.last().context("No prompt")?.content.clone();
     let answer = crate::guest::wait(move |stream| {
         if let Some(subject) = latest.strip_prefix("/3d ") {
@@ -199,6 +202,9 @@ pub fn request_attached(
             Err(error) => Err(error),
         }
     })?;
+    if let (Some(size), Some(reply)) = (measure, &answer.0) {
+        eprintln!("INFERENCE {} {}", size, reply.content.len());
+    }
     Ok(crate::live::remember(answer))
 }
 
@@ -259,9 +265,6 @@ fn request_body(
             }
             if response.headers().contains_key("x-hanasand-guest-stream") {
                 let message = crate::guest::read(response, &stream)?;
-                if std::env::var_os("HANASAND_INFERENCE_METRICS").is_some() {
-                    eprintln!("INFERENCE {} {}", body.to_string().len(), message.len());
-                }
                 return Ok(Some(Reply {
                     status: "completed".into(),
                     message,

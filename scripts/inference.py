@@ -105,10 +105,11 @@ assert 'recurring' in s and 'net_amount' in s and '14' in s and len(Path('billin
 register(test)
 if len(cases)!=50: raise ValueError("Expected 50 distinct scenarios")
 digest=hashlib.sha256(binary.read_bytes()).hexdigest()
+suite=hashlib.sha256(Path(__file__).read_bytes()+Path(__file__).with_name("cases115.py").read_bytes()).hexdigest()
 def record(name,ok,start,log='',false_success=False):
     attempts=re.findall(r'INFERENCE (\d+) (\d+)',log)
     recovery=bool(re.search(r'(Failed:|Exit [1-9]|Retrying|Repeated action skipped|Check failed)',log))
-    row=dict(case=name,sha256=digest,passed=ok,seconds=round(time.time()-start,2),
+    row=dict(case=name,suite=suite,sha256=digest,passed=ok,seconds=round(time.time()-start,2),
              false_success=false_success,recovery_attempted=recovery,recovered=ok and recovery,
              requests=len(attempts),estimated_tokens=sum(int(a)+int(b) for a,b in attempts)//4)
     with Path('metrics.jsonl').open('a') as f:

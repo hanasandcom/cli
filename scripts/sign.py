@@ -7,6 +7,8 @@ file=out/'cli-releases/latest.json'
 doc=json.loads(file.read_bytes())
 version=doc['version']
 verified=json.loads((out/'native-verified.json').read_bytes())[version]
+if tuple(map(int,version.split("."))) >= (0,1,116):
+    subprocess.run([sys.executable,"-B",str(root/"scripts/reliability.py"),str(out),version,"--verify"],check=True)
 for name,asset in doc['assets'].items():
     data=(file.parent/version/name).read_bytes()
     digest=hashlib.sha256(data).hexdigest()
