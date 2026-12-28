@@ -82,7 +82,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.102 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.103 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -447,3 +447,5 @@ The compact header shows your account, project and Git branch. Long diffs fold a
 Paste a screenshot with Ctrl+V when the terminal forwards that key, or use `/paste`. Drop local files or file URLs together. DOCX and ODT text extraction runs in the binary with bounded decompression. PDF and Linux clipboard support still use the existing platform helpers.
 
 `web network` lists the last 100 responses and failures in the isolated tab. `web diagnose` combines failed requests, console errors, overflow and broken images. Failed workflows include diagnostics. Network rows omit headers, queries and bodies.
+
+`fleet local :: run tests | staging /srv/app :: inspect health` launches 2–4 signed-in agents concurrently, one assignment per workspace. SSH targets use existing host keys and Python 3 on the remote. Esc detaches the display. `dashboard` keeps status, logs and controls.

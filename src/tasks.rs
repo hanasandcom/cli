@@ -3,6 +3,8 @@
 mod dashboard;
 #[path = "detach.rs"]
 pub mod detach;
+#[path = "fleet.rs"]
+mod fleet;
 #[path = "parallel.rs"]
 pub(crate) mod parallel;
 #[path = "recovery.rs"]
@@ -389,6 +391,9 @@ pub fn in_dir(prompt: &str, account: &str, working: &Path) -> Result<bool> {
     let raw = prompt.strip_prefix('/').unwrap_or(prompt);
     let (cmd, arg) = raw.split_once(' ').unwrap_or((raw, ""));
     match cmd {
+        "fleet" if arg.contains(" :: ") || prompt.starts_with('/') => {
+            fleet::run(account, working, arg)?
+        }
         "parallel" if arg.contains('|') || prompt.starts_with('/') => {
             let _task = crate::timeline::capture();
             parallel::run(account, working, arg)?

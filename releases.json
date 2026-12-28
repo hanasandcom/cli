@@ -1,4 +1,5 @@
 [
+  ["0.1.103", "Coordinate workers across local and SSH workspaces."],
   ["0.1.102", "Inspect request failures, console errors and rendered layout together."],
   ["0.1.101", "Attach Office documents and dropped file URLs alongside screenshots."],
   ["0.1.100", "Align the terminal header, fold long diffs and show task totals."],

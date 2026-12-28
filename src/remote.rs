@@ -59,7 +59,7 @@ pub fn context(local: &str, task: &str) -> String {
         format!("{}{}", local, crate::project::context(task))
     }
 }
-fn valid(s: &str) -> bool {
+pub(crate) fn valid(s: &str) -> bool {
     !s.is_empty()
         && s.len() < 150
         && !s.starts_with('-')

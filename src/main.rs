@@ -955,7 +955,7 @@ Tab completes commands, paths, models and agent names. Up/Down recall prompts. A
 /parallel A | B   Isolated Git workers
 /notifications    on · off
 /tell ID MESSAGE  Follow up with one worker
-/goal TASK        Persistent worker · goals lists progress
+/fleet            local :: TASK | SSH_ALIAS /path :: TASK\n/goal TASK        Persistent worker · goals lists progress
 /workers          Live dashboard · append TASK | TASK to start
 /pause ID         Pause between actions
 /unpause ID       Resume worker
