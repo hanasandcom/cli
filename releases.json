@@ -1,4 +1,5 @@
 [
+  ["0.1.51", "Debug programs with breakpoints and runtime inspection."],
   ["0.1.50", "Detect project dependencies and manage local environments."],
   ["0.1.49", "Share live terminal output with web and Desktop."],
   ["0.1.48", "Browse files, edit text and inspect diffs in the terminal."],

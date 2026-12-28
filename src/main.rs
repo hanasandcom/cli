@@ -8,6 +8,7 @@ mod checkpoints;
 mod coding;
 mod commands;
 mod context;
+mod debugger;
 mod desktop;
 mod dev;
 mod display;
@@ -430,6 +431,14 @@ fn run() -> Result<()> {
             Ok(false) => {}
         }
         match files::command(&prompt) {
+            Ok(true) => continue,
+            Err(e) => {
+                eprintln!("{}", printable(&e.to_string()));
+                continue;
+            }
+            Ok(false) => {}
+        }
+        match debugger::command(&prompt) {
             Ok(true) => continue,
             Err(e) => {
                 eprintln!("{}", printable(&e.to_string()));
@@ -891,6 +900,11 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /files [DIR]      Browse files
 /edit PATH        Edit text
 /diff [PATH]      Review changes
+/debug break FILE:LINE  Toggle breakpoint
+/debug breaks     List breakpoints
+/debug clear      Clear breakpoints
+/debug run FILE   Open LLDB or GDB
+/debug inspect FILE  Stack and variables at first stop
 /symbols NAME     Find declarations
 /undo [NUMBER]    Undo latest or selected change
 /checkpoints      List file snapshots in this directory

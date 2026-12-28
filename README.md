@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.50 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.51 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -319,3 +319,9 @@ Run `env` in a project directory to detect dependency manifests, package manager
 - `env run COMMAND` adds the local Python virtual environment and Node executables to the child command's search path. Your shell is unchanged.
 
 Supported installers include npm, pnpm, Yarn, Bun, Cargo, Go, uv, Poetry, Python venv and pip, Bundler, Composer, Nix flakes and nix-shell. Competing Node lockfiles block automatic selection. For Python projects without uv or Poetry locks, requirements.txt takes priority over pyproject.toml. For Poetry-managed or Nix shells use `env run poetry run COMMAND` or `env run nix develop --command COMMAND`. Setup requires installed package managers. Remote workspaces use their own SSH environment.
+
+## Debugging
+
+Use a trusted local program built with debugging symbols. `debug break src/main.c:12` toggles a breakpoint, `debug breaks` lists session breakpoints and `debug clear` removes them. Without breakpoints the debugger stops at main.
+
+`debug run ./app` starts interactive LLDB or GDB. Step and inspect variables in the native debugger, then quit to return. `debug inspect ./app` runs the program once, collects its backtrace and locals at the first stop, then exits. Use `output` for the full report. Both commands accept whitespace-separated arguments after ` -- `. To choose the debugger set HANASAND_DEBUGGER to lldb or gdb. Launch requires local debugging permissions.
