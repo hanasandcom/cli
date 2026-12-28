@@ -74,7 +74,14 @@ install_hanasand() {
             export PATH="$dir:$PATH"
             ;;
     esac
-    if ( : </dev/tty ) 2>/dev/null; then
+    # macOS kqueue cannot watch the /dev/tty proxy. Resolve the actual
+    # terminal from stdout before command substitution redirects it.
+    if [ "$os" = darwin ]; then
+        { device=$(tty <&3 2>/dev/null) || device=; } 3>&1
+        case "$device" in
+            /dev/tty?*) exec "$dir/hanasand" setup <"$device" ;;
+        esac
+    elif ( : </dev/tty ) 2>/dev/null; then
         exec "$dir/hanasand" setup </dev/tty
     fi
     echo "Run \"$dir/hanasand\" setup in a terminal to sign in."

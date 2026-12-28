@@ -34,7 +34,7 @@ Guest history stays in memory in the CLI. Prompts, context and tool results stil
 
 Sign in with your Hanasand username or email and password. Desktop is optional. Type a prompt to begin, or use `/help`. Run `hanasand` or `chat` again to start a new conversation. Run `hanasand desktop` to install the app later. [Desktop downloads and release history](https://hanasand.com/download) cover macOS, x64 Windows and x86-64 Debian/Ubuntu.
 
-The CLI stores a bearer session in the user configuration directory under `hanasand/session.json`. Use `hanasand logout` to remove it. Chats are saved locally as private, unencrypted files under the platform data directory in `hanasand/chats`, separated by account. Prompts and recent context go to Hanasand AI. Local actions run immediately by default, including subagent actions. Shell commands have your account's permissions, can access secrets and the network, and send output to the model. Use `/approvals on` to review actions, `/approvals off` to return to direct execution, or set `HANASAND_APPROVALS=on` before launch. Review mode is especially useful in shared chats and untrusted directories. File reads also send content. Use version control or backups before editing or deleting files.
+The CLI stores a bearer session in the user configuration directory under `hanasand/session.json`. Use `hanasand logout` to remove it. Chats are saved locally as private, unencrypted files under the platform data directory in `hanasand/chats`, separated by account. Prompts and recent context go to Hanasand AI. Local actions run immediately, including subagent actions. Shell commands have your account's permissions, can access secrets and the network, and send output to the model. File reads also send content. Use version control or backups before editing or deleting files.
 
 ## Chats and subagents
 
@@ -80,4 +80,4 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.8 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.9 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.

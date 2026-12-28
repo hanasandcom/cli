@@ -1,5 +1,5 @@
 //! Each worker owns its conversation. Only the coordinator touches the terminal
-//! and executes actions, so approvals never overlap.
+//! and executes local actions in order.
 use crate::{
     actions,
     chat::{self, Message},
@@ -125,14 +125,10 @@ fn coordinate(
                             worker.log("Done", &reply)
                         }
                         Some(result) => {
-                            worker
-                                .transcript
-                                .push_str(&format!("Proposed action\n{reply}\n"));
+                            worker.transcript.push_str(&format!("Action\n{reply}\n"));
                             let outcome = result.unwrap_or_else(|e| format!("Failed: {e}"));
                             worker.log("Outcome", &outcome);
-                            if outcome == "Action declined" {
-                                worker.log("Stopped", "Approval declined.");
-                            } else if worker.turns >= MAX_ACTIONS {
+                            if worker.turns >= MAX_ACTIONS {
                                 worker.log("Stopped", "Reached the action limit.");
                             } else {
                                 worker.record(reply, &outcome);
@@ -164,7 +160,7 @@ mod tests {
     #[test]
     fn parallel_requests_and_serial_actions() -> Result<()> {
         let barrier = Barrier::new(2);
-        let mut approvals = Vec::new();
+        let mut executions = Vec::new();
         let transcript = coordinate(
             vec!["first".into(), "second".into()],
             |history| {
@@ -174,7 +170,6 @@ mod tests {
                     barrier.wait();
                     Ok(Some(format!("inspect {task}")))
                 } else {
-                    assert_eq!(task, "first");
                     assert!(messages[3]["content"]
                         .as_str()
                         .unwrap()
@@ -186,20 +181,19 @@ mod tests {
                 if reply == "all done" {
                     return None;
                 }
-                approvals.push(reply.to_owned());
-                Some(Ok(if reply == "inspect first" {
-                    "contents"
-                } else {
-                    "Action declined"
-                }
-                .into()))
+                executions.push(reply.to_owned());
+                Some(Ok("contents".into()))
             },
         )?;
-        assert_eq!(approvals.len(), 2);
+        assert_eq!(executions.len(), 2);
         assert!(transcript.replies.contains("all done"));
         assert!(!transcript.replies.contains("contents"));
-        assert!(transcript.transcript.contains("◆ Ingrid · Task\nfirst\nProposed action\ninspect first\nOutcome\ncontents\nDone\nall done"));
-        assert!(transcript.transcript.contains("● Lars · Task\nsecond\nProposed action\ninspect second\nOutcome\nAction declined\nStopped"));
+        assert!(transcript.transcript.contains(
+            "◆ Ingrid · Task\nfirst\nAction\ninspect first\nOutcome\ncontents\nDone\nall done"
+        ));
+        assert!(transcript.transcript.contains(
+            "● Lars · Task\nsecond\nAction\ninspect second\nOutcome\ncontents\nDone\nall done"
+        ));
         Ok(())
     }
 

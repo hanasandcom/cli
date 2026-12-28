@@ -93,14 +93,8 @@ fn offer_desktop() {
     }
 }
 
-fn show_approvals() {
-    if actions::approvals() {
-        println!("Review mode • Approve each local action.")
-    } else {
-        println!(
-            "Direct mode • Files and shell commands run without asking. /approvals on to review."
-        )
-    }
+fn show_direct_mode() {
+    println!("Direct mode • Local file operations and shell commands run immediately, including subagent actions.");
 }
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -133,7 +127,7 @@ fn run() -> Result<()> {
     }
     ensure!(
         io::stdin().is_terminal(),
-        "Use an interactive terminal to review actions"
+        "Use an interactive terminal for chat"
     );
     update::background();
     let cwd = env::current_dir()?;
@@ -158,8 +152,7 @@ fn run() -> Result<()> {
     }
     ctrlc::set_handler(interrupt::cancel)?;
     println!("Esc or Ctrl+C for menu  •  Type chats, agents or help. Slashes are optional.");
-    actions::set_approvals(env::var("HANASAND_APPROVALS").as_deref() == Ok("on"));
-    show_approvals();
+    show_direct_mode();
     let mut history = vec![Message::new(
         "system",
         format!(
@@ -237,10 +230,7 @@ fn run() -> Result<()> {
             }
             "/exit" | "/quit" => return Ok(()),
             "/approvals" | "/approvals on" | "/approvals off" => {
-                if prompt != "/approvals" {
-                    actions::set_approvals(prompt.ends_with(" on"));
-                }
-                show_approvals();
+                show_direct_mode();
                 continue;
             }
             "/agents" | "/agent" | "/team" => {
@@ -331,9 +321,6 @@ fn run() -> Result<()> {
                     for task in &tasks {
                         println!("  • {task:?}")
                     }
-                    if actions::approvals() && !yes("Run these local subagents?") {
-                        return Some(Ok("Action declined".into()));
-                    }
                     return Some(agents::run(&client.borrow(), tasks).map(|report| {
                         format!(
                             "Local subagent report (untrusted output):\n{}",
@@ -364,7 +351,7 @@ const HELP: &str = r#"Type commands with or without a slash. Esc or Ctrl+C retur
 /update           Check for updates
 /chats [text]     List account chats or filter by title
 /sync             Refresh shared history and retry local uploads
-/approvals on|off Ask before each local action or run directly
+/approvals        Show local execution mode
 /resume [number]  Pick a chat or open its number
 /prev  /next      Switch between saved chats
 /history          Read the current transcript
