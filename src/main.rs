@@ -151,7 +151,7 @@ fn run() -> Result<()> {
     if shells::worker()? {
         return Ok(());
     }
-    if tasks::schedule::worker()? || tasks::worker()? {
+    if tasks::schedule::worker()? || tasks::worker()? || tasks::recovery::startup()? {
         return Ok(());
     }
     let raw = env::args().skip(1).collect::<Vec<_>>().join(" ");
@@ -379,6 +379,14 @@ fn run() -> Result<()> {
             _ => {}
         }
         match extensions::command(&mut prompt) {
+            Ok(true) => continue,
+            Ok(false) => {}
+            Err(e) => {
+                eprintln!("{}", printable(&e.to_string()));
+                continue;
+            }
+        }
+        match tasks::recovery::command(&prompt, &account) {
             Ok(true) => continue,
             Ok(false) => {}
             Err(e) => {
@@ -770,6 +778,7 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /skill NAME TASK  Apply skill
 /schedule in 5m TASK   Run once
 /schedule every 2h TASK Repeat
+/recovery         Resume jobs at login · on, off, run
 /schedules        List timers
 /unschedule ID    Remove timer
 /fullscreen       Split chat and message view

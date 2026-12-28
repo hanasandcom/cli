@@ -1,0 +1,320 @@
+//! Restore only jobs parked at inference boundaries. Any uncertain action stays stopped.
+use super::*;
+use serde::{Deserialize, Serialize};
+pub(super) const RESTORE: &str = "HANASAND_RESTORE_JOB";
+const CONFIG: &str = "recovery.json";
+const CHECKPOINT: &str = "resume.json";
+#[derive(Serialize, Deserialize)]
+struct Enabled {
+    directory: PathBuf,
+    epoch: String,
+}
+#[derive(Serialize, Deserialize)]
+struct Snapshot {
+    epoch: String,
+    turn: usize,
+    history: Vec<Message>,
+}
+fn enabled(base: &Path) -> Option<Enabled> {
+    serde_json::from_str(&read(base, CONFIG)).ok()
+}
+fn ready(job: &Path) -> Result<Snapshot> {
+    let base = job.parent().context("Unknown workspace")?;
+    let cfg = enabled(base).context("Recovery disabled")?;
+    ensure!(
+        !job.join("cancel").exists() && !job.join("pause").exists(),
+        "Paused or cancelled"
+    );
+    let meta = job.join(CHECKPOINT).symlink_metadata()?;
+    ensure!(
+        meta.is_file() && meta.len() <= 32 * 1048576,
+        "Invalid checkpoint"
+    );
+    let snap: Snapshot = serde_json::from_reader(File::open(job.join(CHECKPOINT))?)?;
+    ensure!(
+        snap.epoch == cfg.epoch
+            && (1..=20).contains(&snap.turn)
+            && snap
+                .history
+                .first()
+                .is_some_and(|m| m.role == "user" && m.content == read(job, "task"))
+            && snap.history.last().is_some_and(|m| m.role == "user")
+            && snap
+                .history
+                .iter()
+                .all(|m| matches!(m.role.as_str(), "assistant" | "user")),
+        "Expired checkpoint"
+    );
+    Ok(snap)
+}
+pub(super) fn begin(
+    job: &Path,
+    history: &mut Vec<Message>,
+    restore: bool,
+) -> Result<(Option<String>, usize)> {
+    if restore {
+        let snap = ready(job)?;
+        history.truncate(1);
+        history.extend(snap.history);
+        return Ok((Some(snap.epoch), snap.turn));
+    }
+    Ok((job.parent().and_then(enabled).map(|c| c.epoch), 1))
+}
+pub(super) fn save(
+    job: &Path,
+    epoch: &Option<String>,
+    turn: usize,
+    history: &[Message],
+) -> Result<()> {
+    if let Some(id) = epoch {
+        let snap = Snapshot {
+            epoch: id.clone(),
+            turn,
+            history: history[1..].to_vec(),
+        };
+        write(job, CHECKPOINT, &serde_json::to_string(&snap)?)?;
+    }
+    Ok(())
+}
+pub(super) fn disarm(job: &Path, epoch: &Option<String>) -> Result<()> {
+    if epoch.is_some() {
+        fs::remove_file(job.join(CHECKPOINT))?;
+    }
+    Ok(())
+}
+fn resume(base: &Path, working: &Path) -> Result<usize> {
+    let mut count = 0;
+    for d in entries(base)? {
+        if state(&d) != "interrupted" || !d.join("lock").is_file() || ready(&d).is_err() {
+            continue;
+        }
+        let mut cmd = Command::new(env::current_exe()?);
+        cmd.current_dir(working)
+            .env(WORKER, d.file_name().unwrap())
+            .env(RESTORE, "1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            cmd.process_group(0);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x00000008 | 0x00000200);
+        }
+        let mut child = cmd.spawn()?;
+        thread::spawn(move || {
+            let _ = child.wait();
+        });
+        count += 1;
+    }
+    Ok(count)
+}
+pub fn startup() -> Result<bool> {
+    if env::args().nth(1).as_deref() != Some("--restore-background") {
+        return Ok(false);
+    }
+    let id = env::args().nth(2).context("Missing workspace")?;
+    ensure!(
+        id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()),
+        "Invalid workspace"
+    );
+    let base = crate::history::root()?.join(".tasks").join(&id);
+    let Some(cfg) = enabled(&base) else {
+        return Ok(true);
+    };
+    let Ok((_, account)) = crate::auth::background_client() else {
+        return Ok(true);
+    };
+    if root_in(&account, &cfg.directory)? != base {
+        return Ok(true);
+    }
+    env::set_current_dir(&cfg.directory)?;
+    resume(&base, &cfg.directory)?;
+    schedule::resume(&account)?;
+    Ok(true)
+}
+fn service(base: &Path) -> Result<(PathBuf, String)> {
+    let key = base
+        .file_name()
+        .and_then(|p| p.to_str())
+        .context("Workspace key")?;
+    let label = format!("com.hanasand.cli.resume.{key}");
+    let exe = env::current_exe()?;
+    let exe = exe.to_str().context("Invalid executable path")?;
+    ensure!(
+        !exe.chars().any(char::is_control),
+        "Unsupported executable path"
+    );
+    let home = dirs::home_dir().context("Home folder")?;
+    if cfg!(target_os = "macos") {
+        let path = home
+            .join("Library/LaunchAgents")
+            .join(format!("{label}.plist"));
+        let exe = exe
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
+        Ok((
+            path,
+            format!(
+                r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>Label</key><string>{label}</string>
+<key>ProgramArguments</key><array><string>{exe}</string><string>--restore-background</string><string>{key}</string></array>
+<key>RunAtLoad</key><true/>
+</dict></plist>
+"#
+            ),
+        ))
+    } else if cfg!(windows) {
+        ensure!(
+            !exe.contains(['%', '!', '"']),
+            "Unsupported executable path"
+        );
+        let path = dirs::config_dir()
+            .context("Startup folder")?
+            .join("Microsoft/Windows/Start Menu/Programs/Startup")
+            .join(format!("{label}.cmd"));
+        Ok((
+            path,
+            format!("@echo off\r\n\"{exe}\" --restore-background {key}\r\n"),
+        ))
+    } else {
+        let path = dirs::config_dir()
+            .context("User config")?
+            .join("systemd/user")
+            .join(format!("{label}.service"));
+        let exe = exe
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('%', "%%")
+            .replace('$', "$$");
+        Ok((path,format!("[Unit]\nDescription=Hanasand background recovery\nAfter=network-online.target\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=\"{exe}\" --restore-background {key}\n[Install]\nWantedBy=default.target\n")))
+    }
+}
+fn switch(path: &Path, on: bool) -> Result<()> {
+    if cfg!(any(windows, target_os = "macos")) {
+        return Ok(());
+    }
+    let status = Command::new("systemctl")
+        .arg("--user")
+        .arg(if on { "enable" } else { "disable" })
+        .arg(path.file_name().unwrap())
+        .status()?;
+    ensure!(status.success(), "User systemd service unavailable");
+    Ok(())
+}
+fn configure(base: &Path, on: bool) -> Result<()> {
+    let (path, body) = service(base)?;
+    if !on {
+        if base.join(CONFIG).try_exists()? {
+            fs::remove_file(base.join(CONFIG))?
+        }
+        if path.try_exists()? {
+            ensure!(
+                path.symlink_metadata()?.is_file() && fs::read_to_string(&path)? == body,
+                "Startup entry changed · left in place"
+            );
+            switch(&path, false)?;
+            fs::remove_file(path)?;
+        }
+        return Ok(());
+    }
+    fs::create_dir_all(base)?;
+    fs::create_dir_all(path.parent().unwrap())?;
+    if !path.try_exists()? {
+        let mut f = NamedTempFile::new_in(path.parent().unwrap())?;
+        f.write_all(body.as_bytes())?;
+        f.persist_noclobber(&path)?;
+    } else {
+        ensure!(
+            path.symlink_metadata()?.is_file() && fs::read_to_string(&path)? == body,
+            "Startup entry changed"
+        )
+    }
+    switch(&path, true)?;
+    if enabled(base).is_none() {
+        let cfg = Enabled {
+            directory: env::current_dir()?.canonicalize()?,
+            epoch: uuid::Uuid::new_v4().simple().to_string(),
+        };
+        write(base, CONFIG, &serde_json::to_string(&cfg)?)?;
+    }
+    Ok(())
+}
+pub fn command(prompt: &str, account: &str) -> Result<bool> {
+    let raw = prompt.strip_prefix('/').unwrap_or(prompt);
+    let arg = match raw {
+        "recovery" | "recovery status" => "status",
+        "recovery on" => "on",
+        "recovery off" => "off",
+        "recovery run" => "run",
+        _ => return Ok(false),
+    };
+    ensure!(!crate::remote::active(), "Switch to local first");
+    let base = root(account)?;
+    match arg {
+        "on" | "off" => configure(&base, arg == "on")?,
+        "run" => {
+            ensure!(enabled(&base).is_some(), "Recovery off");
+            println!("{} resumed", resume(&base, &env::current_dir()?)?);
+            return Ok(true);
+        }
+        _ => {}
+    }
+    println!(
+        "Recovery {}",
+        if enabled(&base).is_some() {
+            "on"
+        } else {
+            "off"
+        }
+    );
+    Ok(true)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn boundaries() -> Result<()> {
+        let t = tempfile::tempdir()?;
+        let b = t.path();
+        let d = b.join("worker");
+        fs::create_dir(&d)?;
+        let mut h = vec![
+            Message::new("system", "rules".into()),
+            Message::new("user", "task".into()),
+        ];
+        write(&d, "task", "task")?;
+        assert!(begin(&d, &mut h, false)?.0.is_none());
+        let cfg = Enabled {
+            directory: b.into(),
+            epoch: "first".into(),
+        };
+        write(b, CONFIG, &serde_json::to_string(&cfg)?)?;
+        let (epoch, turn) = begin(&d, &mut h, false)?;
+        save(&d, &epoch, turn, &h)?;
+        assert_eq!(ready(&d)?.turn, 1);
+        disarm(&d, &epoch)?;
+        assert!(ready(&d).is_err());
+        save(&d, &epoch, 2, &h)?;
+        write(&d, "pause", "")?;
+        assert!(ready(&d).is_err());
+        fs::remove_file(d.join("pause"))?;
+        assert_eq!(begin(&d, &mut h, true)?.1, 2);
+        write(
+            b,
+            CONFIG,
+            &serde_json::to_string(&Enabled {
+                epoch: "other".into(),
+                ..cfg
+            })?,
+        )?;
+        assert!(ready(&d).is_err());
+        Ok(())
+    }
+}

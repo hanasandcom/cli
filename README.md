@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.45 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.46 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -288,3 +288,9 @@ For Home Manager, add `inputs.hanasand.url = "github:hanasandcom/cli";` to the f
 Start a local server with a downloaded model. Run `hanasand offline ollama qwen3:8b` or `hanasand offline llama.cpp local` (use the llama-server model alias). Append a prompt if wanted. Both use the OpenAI-compatible streaming API on 127.0.0.1. Default ports are 11434 and 8080 respectively. Set `HANASAND_LOCAL_PORT` to change the port.
 
 No account, cloud sync, online fallback or background updater. History is temporary. Use `offline` to see the model. Tool use needs a model that follows JSON instructions. Local tools, extensions and shell commands retain their normal network permissions. For full network isolation run the server and CLI in an isolated environment.
+
+## Background recovery
+
+In a signed-in local project, `recovery on` explicitly enables recovery for this account and directory. It registers the current CLI executable at user login via a macOS LaunchAgent, Linux systemd user unit or Windows Startup entry. The next login after a reboot restarts existing schedules and resumes eligible background jobs created after opt-in. Keep the executable in place. `recovery` shows the preference. `recovery off` removes the registration and invalidates those checkpoints.
+
+`recovery run` checks eligible jobs now. Workers save private conversation checkpoints at model-request boundaries. Recovery keeps each task ID, action count, history and log. It skips active, cancelled, paused or expired work. A job interrupted during a tool action requires manual inspection before `retry ID`. A valid saved session and network access are needed for inference. Services inherit the login environment, which may differ from your shell.
