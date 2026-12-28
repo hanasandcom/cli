@@ -33,6 +33,8 @@ struct Worker {
     transcript: String,
     sizes: Vec<usize>,
     turns: usize,
+    failed_action: String,
+    failures: usize,
 }
 
 impl Worker {
@@ -51,6 +53,8 @@ impl Worker {
             transcript,
             sizes: Vec::new(),
             turns: 0,
+            failed_action: String::new(),
+            failures: 0,
         }
     }
 
@@ -208,7 +212,20 @@ fn coordinate(
                             let outcome = result.unwrap_or_else(|e| format!("Failed: {e}"));
                             worker.log("Outcome", &outcome);
                             board.note(index, &worker.name, "Result", &outcome);
-                            if worker.turns >= MAX_ACTIONS || crate::plan::pending() {
+                            if crate::chat::check_failed(&outcome) {
+                                if worker.failed_action == reply {
+                                    worker.failures += 1
+                                } else {
+                                    worker.failed_action.clone_from(&reply);
+                                    worker.failures = 1
+                                }
+                            } else {
+                                worker.failures = 0
+                            }
+                            if worker.failures >= 3 {
+                                worker.log("Stopped", "Repeated failure");
+                                replies[index] = format!("{} · Repeated failure", worker.name);
+                            } else if worker.turns >= MAX_ACTIONS || crate::plan::pending() {
                                 worker.log(
                                     "Stopped",
                                     if crate::plan::pending() {
@@ -294,7 +311,7 @@ mod tests {
     }
 
     #[test]
-    fn failures_stop_at_limit_and_preserve_history() -> Result<()> {
+    fn identical_failures_stop_early_and_preserve_history() -> Result<()> {
         let mut count = 0;
         let transcript = coordinate(
             vec!["inspect".into()],
@@ -304,9 +321,9 @@ mod tests {
                 Some(Err(anyhow::anyhow!("missing file")))
             },
         )?;
-        assert_eq!(count, MAX_ACTIONS);
+        assert_eq!(count, 3);
         assert!(transcript.transcript.contains("Failed: missing file"));
-        assert!(transcript.transcript.contains("Reached the action limit"));
+        assert!(transcript.transcript.contains("Repeated failure"));
         Ok(())
     }
 }
