@@ -31,6 +31,7 @@ struct Page {
     id: u64,
     session: String,
     log: VecDeque<String>,
+    network: Traffic,
     mobile: bool,
 }
 fn check(start: Instant) -> Result<()> {
@@ -40,6 +41,74 @@ fn check(start: Instant) -> Result<()> {
         "Browser timed out"
     );
     Ok(())
+}
+#[derive(Default)]
+struct Traffic {
+    pending: std::collections::HashMap<String, String>,
+    rows: VecDeque<(bool, String)>,
+}
+impl Traffic {
+    fn observe(&mut self, e: &Value) {
+        let p = &e["params"];
+        let Some(id) = p["requestId"].as_str() else {
+            return;
+        };
+        let method = e["method"].as_str().unwrap_or("");
+        if method == "Network.requestWillBeSent" {
+            let r = &p["request"];
+            let Ok(url) = reqwest::Url::parse(r["url"].as_str().unwrap_or("")) else {
+                return;
+            };
+            if !matches!(url.scheme(), "http" | "https") {
+                return;
+            }
+            if self.pending.len() >= 256 {
+                self.pending.clear()
+            }
+            let path = crate::nav::clip(url.path(), 110);
+            self.pending.insert(
+                id.into(),
+                format!(
+                    "{} {}{path}",
+                    r["method"].as_str().unwrap_or("GET"),
+                    url.host_str().unwrap_or("")
+                ),
+            );
+            return;
+        }
+        if !matches!(method, "Network.responseReceived" | "Network.loadingFailed") {
+            return;
+        }
+        let Some(request) = self.pending.remove(id) else {
+            return;
+        };
+        let code = p["response"]["status"].as_f64().unwrap_or(0.) as u16;
+        let label = if code == 0 {
+            "failed".into()
+        } else {
+            code.to_string()
+        };
+        self.rows
+            .push_back((code == 0 || code >= 400, format!("{label}  {request}")));
+        if self.rows.len() > 100 {
+            self.rows.pop_front();
+        }
+    }
+    fn report(&self, errors: bool) -> String {
+        self.rows
+            .iter()
+            .filter(|(bad, _)| *bad || !errors)
+            .map(|(_, s)| s.as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+#[test]
+fn scoped_traffic() {
+    let mut t = Traffic::default();
+    t.observe(&json!({"method":"Network.requestWillBeSent","params":{"requestId":"a","request":{"method":"GET","url":"https://example.org/a?secret=42","headers":{"Cookie":"x"}}}}));
+    t.observe(&json!({"method":"Network.responseReceived","params":{"requestId":"a","response":{"status":404}}}));
+    assert_eq!(t.report(true), "404  GET example.org/a")
 }
 fn console(msg: &Value) -> Option<String> {
     let p = &msg["params"];
@@ -131,6 +200,7 @@ impl Page {
             id: 0,
             session: String::new(),
             log: VecDeque::new(),
+            network: Traffic::default(),
             mobile: false,
         };
         let target = s.call("Target.createTarget", json!({"url":"about:blank"}))?;
@@ -142,7 +212,12 @@ impl Page {
             .as_str()
             .context("No browser tab")?
             .into();
-        for name in ["Page.enable", "Runtime.enable", "Log.enable"] {
+        for name in [
+            "Page.enable",
+            "Runtime.enable",
+            "Log.enable",
+            "Network.enable",
+        ] {
             s.call(name, json!({}))?;
         }
         s.size(false)?;
@@ -193,6 +268,9 @@ impl Page {
             if v["id"] == self.id {
                 ensure!(v["error"].is_null(), "{}", v["error"]["message"]);
                 return Ok(v["result"].take());
+            }
+            if v["sessionId"] == self.session {
+                self.network.observe(&v)
             }
             if let Some(line) = console(&v) {
                 if self.log.len() >= 100 {
@@ -293,6 +371,14 @@ impl Page {
  let action=if op=="select"{format!("if(e.tagName!=='SELECT'||e.disabled)throw Error('Select unavailable');e.value={};if(e.selectedIndex<0)throw Error('Option missing');for(const n of ['input','change'])e.dispatchEvent(new Event(n,{{bubbles:true}}));",json!(value))}else{String::new()};
  self.eval(&format!("(()=>{{const e=document.querySelector({});if(!e)throw Error('Element missing');e.scrollIntoView({{block:'center'}});{action}return true}})()",json!(css)))?;
  return Ok("Done".into())
+ }
+ "network"=>{self.eval("0")?;let report=self.network.report(arg=="errors");return Ok(if report.is_empty(){"No matching requests".into()}else{report})},
+ "diagnose"=>{
+ let layout=self.eval("({width:innerWidth,height:innerHeight,overflow:Math.max(0,document.documentElement.scrollWidth-innerWidth),broken:[...document.images].filter(i=>i.complete&&!i.naturalWidth).length})")?;
+ let mut lines=vec![format!("{}×{} · overflow {}px · {} broken images",layout["width"],layout["height"],layout["overflow"],layout["broken"])];
+ lines.extend(self.network.report(true).lines().take(12).map(String::from));
+ lines.extend(self.log.iter().filter(|s|s.starts_with("error")).take(8).cloned());
+ return Ok(lines.join("\n"))
  }
  "console"=>{self.eval("0")?;return Ok(if self.log.is_empty(){"No console messages.".into()}else{self.log.iter().cloned().collect::<Vec<_>>().join("\n")})},
  "shot"=>return self.shot(),
@@ -417,6 +503,8 @@ fn steps(raw: &str) -> Result<Vec<String>> {
                         | "mobile"
                         | "desktop"
                         | "check"
+                        | "network"
+                        | "diagnose"
                         | "console"
                 )
             )),
@@ -444,7 +532,8 @@ pub fn execute(input: &str) -> Result<String> {
         for (i, step) in flow.iter().enumerate() {
             ensure!(!crate::interrupt::cancelled(), "Cancelled");
             if let Err(e) = execute(step) {
-                bail!("Step {} · {e}", i + 1)
+                let report = execute("diagnose").unwrap_or_default();
+                bail!("Step {} · {e}\n{report}", i + 1)
             }
         }
         return Ok(format!("Verified · {} steps", flow.len()));
@@ -479,6 +568,8 @@ pub fn command(prompt: &str) -> Result<bool> {
                     | "scroll"
                     | "wait"
                     | "expect"
+                    | "network"
+                    | "diagnose"
                     | "console"
                     | "shot"
                     | "check"
