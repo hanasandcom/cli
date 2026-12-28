@@ -46,7 +46,17 @@ fn pipeline(p: &Profile, mut step: impl FnMut(&str, &str) -> Result<bool>) -> Re
     if launch {
         for _ in 0..3 {
             if step("Verify", &p.verify)? {
-                return Ok("Deployment verified".into());
+                let mut healthy = true;
+                for _ in 0..3 {
+                    if !step("Monitor", &p.verify)? {
+                        healthy = false;
+                        break;
+                    }
+                }
+                if healthy {
+                    return Ok("Deployment verified · 3 health checks passed".into());
+                }
+                break;
             }
         }
     }
@@ -59,6 +69,22 @@ fn pipeline(p: &Profile, mut step: impl FnMut(&str, &str) -> Result<bool>) -> Re
         "Rollback health check failed"
     );
     bail!("Deployment failed · rollback verified")
+}
+pub const DELIVERY: &str = r#"Implement the requested project using the local tools. Check requirements and verify changes. The CLI owns deployment. Never run deployment or rollback commands, delegate deployment or invoke ship. Once the requested work is complete and the plan finished, reply only {"action":"ready"}. If blocked explain the blocker instead."#;
+pub fn delivery(prompt: &str) -> Result<Option<String>> {
+    let Some(args) = prompt.trim_start_matches('/').strip_prefix("deliver ") else {
+        return Ok(None);
+    };
+    let Some((target, task)) = args.split_once(" | ") else {
+        return Ok(None);
+    };
+    ensure!(
+        !crate::remote::active() && !task.trim().is_empty(),
+        "Use deliver PROFILE | TASK from the local project"
+    );
+    let target = target.trim();
+    profile(&fs::read_to_string(file(target)?).context("Unknown deployment profile")?)?;
+    Ok(Some(target.into()))
 }
 pub fn run(name: &str) -> Result<String> {
     ensure!(!crate::remote::active(), "Switch to local first");
@@ -75,12 +101,19 @@ pub fn run(name: &str) -> Result<String> {
             "Cancelled · inspect deployment"
         );
         println!("{label}");
+        if label == "Monitor" {
+            std::thread::sleep(Duration::from_secs(2))
+        }
         if label.starts_with("Verify") {
             std::thread::sleep(Duration::from_secs(1))
         }
         let result = crate::actions::run(
             cmd,
-            Duration::from_secs(if label.starts_with("Verify") { 60 } else { 900 }),
+            Duration::from_secs(if label == "Monitor" || label.starts_with("Verify") {
+                60
+            } else {
+                900
+            }),
         )?;
         let success = result.starts_with("Success\n");
         if !success {
@@ -136,6 +169,19 @@ pub fn command(prompt: &str) -> Result<bool> {
 #[test]
 fn rollback() {
     let p = profile(r#"{"build":"b","deploy":"d","verify":"v","rollback":"r"}"#).unwrap();
+    let mut probes = 0;
+    let monitor = pipeline(&p, |label, _| {
+        if label == "Monitor" {
+            probes += 1
+        }
+        Ok(label != "Monitor" || probes < 2)
+    });
+    assert!(monitor
+        .unwrap_err()
+        .to_string()
+        .contains("rollback verified"));
+    let good = pipeline(&p, |_, _| Ok(true)).unwrap();
+    assert!(good.contains("3 health checks passed"));
     let mut seen = String::new();
     let r = pipeline(&p, |_, s| {
         seen.push_str(s);

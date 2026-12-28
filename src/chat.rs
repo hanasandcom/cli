@@ -311,6 +311,8 @@ pub fn respond(
 ) -> Result<()> {
     let _turn = crate::plan::begin();
     crate::bench::begin();
+    let delivery = crate::ship::delivery(history.last().map_or("", |m| &m.content))?;
+    let mut worked = false;
     let mut checkpoint = None;
     let mut needs_check = false;
     let mut repairs = 0;
@@ -326,7 +328,15 @@ pub fn respond(
         ensure!(!crate::interrupt::cancelled(), "Cancelled");
         print!("{}\r", crate::display::paint("90", "Connecting…"));
         io::stdout().flush()?;
-        let reply = send(&crate::context::compact(history));
+        let mut request = crate::context::compact(history);
+        if delivery.is_some() {
+            if let Some(system) = request.to_mut().first_mut() {
+                system
+                    .content
+                    .push_str(&format!("\n{}", crate::ship::DELIVERY))
+            }
+        }
+        let reply = send(&request);
         print!("\r\x1b[2K");
         if let Some(change) = crate::plan::take() {
             history.push(change);
@@ -335,10 +345,28 @@ pub fn respond(
         }
         let reply = reply?;
         ensure!(!crate::interrupt::cancelled(), "Cancelled");
-        let (message, resume) = crate::live::finish(reply);
+        let (mut message, resume) = crate::live::finish(reply);
+        let signal = if delivery.is_some() && message.preview.is_none() {
+            serde_json::from_str::<serde_json::Value>(
+                message
+                    .content
+                    .trim()
+                    .trim_matches('\x60')
+                    .trim_start_matches("json")
+                    .trim(),
+            )
+            .unwrap_or_default()
+        } else {
+            serde_json::Value::Null
+        };
+        let ready = signal["action"] == "ready";
+        ensure!(
+            signal["action"] != "ship",
+            "Deployment requires completed verification"
+        );
         // A visualization caption is display data, even when it resembles JSON.
         let action_start = std::time::Instant::now();
-        let action = if message.preview.is_some() {
+        let action = if message.preview.is_some() || ready {
             None
         } else {
             crate::plan::update(&message.content).or_else(|| {
@@ -409,6 +437,22 @@ pub fn respond(
             save(history)?;
             continue;
         }
+        if let Some(name) = delivery.as_deref().filter(|_| action.is_none()) {
+            ensure!(ready, "Delivery stopped before deployment");
+            ensure!(
+                worked
+                    && !failed
+                    && !repair_pending
+                    && !crate::plan::unfinished()
+                    && !crate::interrupt::cancelled(),
+                "Delivery incomplete"
+            );
+            message.content = crate::ship::run(name)?;
+            println!("{}", message.content);
+            history.push(message);
+            save(history)?;
+            return Ok(());
+        }
         if action.is_none() && !crate::guest::printed() {
             crate::display::markdown(&message.content)
         }
@@ -478,6 +522,15 @@ pub fn respond(
                 .trim(),
         )
         .unwrap_or_default();
+        if !tool_failed
+            && !check_failed(&result)
+            && matches!(
+                kind["action"].as_str(),
+                Some("create" | "edit" | "delete" | "run" | "batch" | "delegate")
+            )
+        {
+            worked = true
+        }
         if kind["action"] == "visual" && !tool_failed {
             visual = if result.starts_with("Visual failed") {
                 kind["url"]

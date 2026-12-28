@@ -810,6 +810,9 @@ fn run() -> Result<()> {
                 continue;
             }
         };
+        if prompt.starts_with("/deliver ") {
+            prompt = prompt.trim_start_matches('/').to_owned()
+        }
         if prompt.starts_with('/') && !prompt.contains(' ') && !prompt[1..].contains('/') {
             println!("Unknown command. Type /help for commands.");
             continue;
@@ -819,18 +822,27 @@ fn run() -> Result<()> {
         }
         history.push(Message::new("user", prompt));
         library.task_save(&history)?;
-        let mut split = if attachment.is_none() && !guest {
+        let mut split = if attachment.is_none()
+            && !guest
+            && history
+                .last()
+                .is_none_or(|m| !m.content.starts_with("deliver "))
+        {
             history.last().and_then(|m| agents::independent(&m.content))
         } else {
             None
         };
         let original = history.last().unwrap().content.clone();
-        let lease =
-            if !guest && !remote::active() && attachment.is_none() && original.len() <= 32000 {
-                tasks::detach::Lease::new(&account).ok()
-            } else {
-                None
-            };
+        let lease = if !guest
+            && !remote::active()
+            && attachment.is_none()
+            && !original.trim_start_matches('/').starts_with("deliver ")
+            && original.len() <= 32000
+        {
+            tasks::detach::Lease::new(&account).ok()
+        } else {
+            None
+        };
         ui::begin();
         live::conversation(library.chat_id());
         if let Err(e) = chat::respond(
@@ -906,7 +918,7 @@ const HELP: &str = r#"Type commands with or without a slash. Esc or Ctrl+C retur
 Tab completes commands, paths, models and agent names. Up/Down recall prompts. Alt+Enter or Shift+Enter adds a line.
 ~ indicates estimated output tokens (four characters per token).
 /plan             Current steps
-/web diagnose     Layout, failed requests and console · web network for all\n/impact PATH      Trace dependencies\n/queue            List pending follow-ups
+/web diagnose     Layout, failed requests and console · web network for all\n/deliver NAME | TASK  Build, verify, deploy and monitor\n/impact PATH      Trace dependencies\n/queue            List pending follow-ups
 /queue add TEXT   Queue a prompt
 /queue edit N TEXT  Replace prompt
 /queue drop N     Remove prompt
