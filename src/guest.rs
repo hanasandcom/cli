@@ -173,6 +173,10 @@ pub fn wait<T: Send + 'static>(
         print!("\r\n");
         std::io::stdout().flush()?;
     }
+    if foreground && !PRINTED.get() && tick > 0 {
+        print!("\r\x1b[2K");
+        std::io::stdout().flush()?;
+    }
     Ok((result.recv().context("Guest request stopped")??, resume))
 }
 #[cfg(test)]

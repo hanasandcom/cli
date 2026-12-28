@@ -50,7 +50,7 @@ fn with_retries(
         ) {
             restarting += 1;
             if restarting == 21 {
-                bail!("Hanasand AI is restarting. Try again shortly.");
+                bail!("Could not connect. Try again shortly.");
             }
             pause(std::time::Duration::from_secs(2));
             continue;
@@ -177,7 +177,7 @@ pub fn request_attached(
                     matches!(e, tungstenite::Error::Http(_) | tungstenite::Error::Tls(_))
                 }) =>
             {
-                stream.send("\0Live offline · standard chat".into())?;
+                stream.send("\0Connecting".into())?;
                 Ok(request_body(client, payload(&clean)?, stream)?
                     .map(|s| Message::new("assistant", s)))
             }
@@ -230,11 +230,9 @@ fn request_body(
 ) -> Result<Option<String>> {
     with_retries(
         || {
-            if crate::guest::active() {
-                stream.send(String::new())?;
-            }
+            stream.send(String::new())?;
             let restarting = || {
-                stream.send("\0Service restarting".into())?;
+                stream.send("\0Reconnecting".into())?;
                 Ok(Some(Reply {
                     status: "restarting".into(),
                     message: String::new(),
@@ -806,10 +804,7 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(attempts, 21);
-        assert_eq!(
-            error.to_string(),
-            "Hanasand AI is restarting. Try again shortly."
-        );
+        assert_eq!(error.to_string(), "Could not connect. Try again shortly.");
     }
 
     #[test]

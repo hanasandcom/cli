@@ -54,9 +54,11 @@ pub fn request(
         let reason = error.to_string();
         let unavailable = matches!(error.downcast_ref::<tungstenite::Error>(),Some(tungstenite::Error::Http(res)) if res.status().is_server_error());
         let limited = reason.contains("one-minute chat limit") && reason.contains("not sent");
+        let safe_disconnect = error.is::<EarlyClose>();
         if attempt == 2
             || (!unavailable
                 && !limited
+                && !safe_disconnect
                 && !(matches!(
                     reason.as_str(),
                     "Model connection timed out"
@@ -96,11 +98,29 @@ fn unavailable(s: &str) -> bool {
     .iter()
     .any(|p| s.contains(p))
 }
+#[derive(Debug)]
+struct EarlyClose;
+impl std::fmt::Display for EarlyClose {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Connection lost. Try again.")
+    }
+}
+impl std::error::Error for EarlyClose {}
+fn can_retry_close(content: &str, effects: bool) -> bool {
+    content.is_empty() && !effects
+}
 #[test]
 fn failover_scope() {
     assert!(unavailable("Model unavailable. Try again shortly."));
     assert!(!unavailable("Invalid session"));
     assert!(!unavailable("Quota exceeded"));
+}
+#[test]
+fn only_clean_live_disconnects_are_retried() {
+    assert!(can_retry_close("", false));
+    assert!(!can_retry_close("", true));
+    assert!(!can_retry_close("{", false));
+    assert!(!anyhow::anyhow!("Connection lost. Try again.").is::<EarlyClose>());
 }
 fn continuation(messages: &mut Value, prefix: &str, visible: Option<bool>, effects: bool) -> bool {
     if visible != Some(true) || effects || prefix.trim().is_empty() || prefix.len() > 64000 {
@@ -380,9 +400,14 @@ fn exchange(
         }
     }
     ensure!(
-        reconnect
-            && !crate::interrupt::cancelled()
-            && continuation(&mut messages, &output.content, visible, effects),
+        reconnect && !crate::interrupt::cancelled(),
+        "Disconnected · recover"
+    );
+    if can_retry_close(&output.content, effects) {
+        return Err(EarlyClose.into());
+    }
+    ensure!(
+        continuation(&mut messages, &output.content, visible, effects),
         "Disconnected · recover"
     );
     stream.send("\0Reconnecting".into())?;
