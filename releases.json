@@ -1,4 +1,5 @@
 [
+  ["0.1.38", "Attach multiple files, inspect screenshots and read PDF documents."],
   ["0.1.37", "Inspect diagnostics, definitions and references and rename symbols with a language server."],
   ["0.1.36", "Delegate parallel tasks with shared context and prevent conflicting file changes."],
   ["0.1.35", "Steer work in progress, view plans and edit queued prompts."],

@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.37 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.38 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -246,3 +246,9 @@ Foreground teammates receive the assignment list, project context and short, unt
 In a trusted local project, use `lsp diagnostics src/main.rs`, `lsp definition src/main.rs:12:5`, `lsp refs src/main.rs:12:5` or `lsp rename src/main.rs:12:5 new_name`. Lines and UTF-16 columns start at 1. Rename accepts text-only edits to up to 16 files in this directory. Each write has a checkpoint. Resource operations and complex replacements are rejected.
 
 Install the server for your language on PATH (rust-analyzer, clangd, pyright-langserver, gopls or typescript-language-server). Alternatively set HANASAND_LSP to an absolute stdio server or wrapper. Each call starts a fresh server and waits up to 40 seconds. Results depend on indexing and server capabilities. Servers may run project build tools.
+
+## Multiple attachments
+
+Use `/attach a.pdf ; b.png ; notes.txt | Compare these` at the CLI prompt. Separate up to six paths with a space on either side of the semicolon. Use `/analyze screenshot.png | What overlaps?` or `/analyze https://example.org | Check the layout` to capture a URL with Chrome and send the screenshot. Captures are saved locally. Attachment commands require the slash and local mode. Only filenames and questions go into local chat history.
+
+PNG and JPEG images share a 3 MiB budget. Text files are limited to 32 KiB each and 128 KiB combined after escaping. PDFs up to 3 MiB use macOS PDFKit or an installed `pdftotext` executable elsewhere. The CLI sends the first 32 KiB of extracted text per PDF and flags truncation. Scanned pages need OCR beforehand. Image analysis requires a compatible model.

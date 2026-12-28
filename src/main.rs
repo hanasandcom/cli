@@ -670,7 +670,8 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /skill NAME TASK  Apply skill
 /voice            Dictate into prompt
 /paste            Send clipboard image with optional question
-/attach PATH      Send file · append | question
+/attach PATH      Files and PDFs · PATH ; PATH | question
+/analyze URL      Analyze a screenshot or local file · append | question
 /settings         Preferences and shortcuts
 /restart          Restart CLI
 /menu             Open the main menu

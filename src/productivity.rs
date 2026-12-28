@@ -242,7 +242,7 @@ fn payload(data: Vec<u8>, name: &str, question: &str, image_only: bool) -> Resul
 }
 pub fn attach(prompt: &str) -> Result<Option<(String, Value)>> {
     let (kind, args) = prompt.split_once(' ').unwrap_or((prompt, ""));
-    if !matches!(kind, "/attach" | "/paste") {
+    if !matches!(kind, "/attach" | "/paste" | "/analyze") {
         return Ok(None);
     }
     ensure!(
@@ -258,30 +258,7 @@ pub fn attach(prompt: &str) -> Result<Option<(String, Value)>> {
             true,
         )?));
     }
-    let (arg, question) = args.split_once('|').unwrap_or((args, ""));
-    ensure!(!arg.trim().is_empty(), "Use /attach PATH | question");
-    let path = std::path::absolute(unquote(arg))?;
-    crate::actions::check_target(
-        &path,
-        &crate::auth::session_path()?,
-        &crate::history::root()?,
-    )?;
-    ensure!(path.symlink_metadata()?.is_file(), "Select a regular file");
-    let name = path
-        .file_name()
-        .context("Missing filename")?
-        .to_string_lossy();
-    ensure!(
-        !name.starts_with(".env")
-            && !matches!(&*name, "id_rsa" | "id_ed25519" | "credentials.json"),
-        "Protected file"
-    );
-    Ok(Some(payload(
-        bytes(fs::File::open(&path)?, MAX)?,
-        &name,
-        question.trim(),
-        false,
-    )?))
+    Ok(Some(attach_many(kind, args)?))
 }
 fn allowed(name: &str) -> bool {
     matches!(
@@ -334,5 +311,169 @@ mod tests {
             .as_str()
             .unwrap()
             .starts_with("data:image/png;base64,"));
+    }
+}
+
+fn pdf(data: &[u8]) -> Result<(Vec<u8>, bool)> {
+    use std::io::Write;
+    let mut f = tempfile::NamedTempFile::new()?;
+    f.write_all(data)?;
+    f.flush()?;
+    let mut cmd = if cfg!(target_os = "macos") {
+        let mut cmd = Command::new("/usr/bin/osascript");
+        cmd.args([
+            "-l",
+            "JavaScript",
+            "-e",
+            r#"ObjC.import('PDFKit')
+function run(argv) {
+ const doc=$.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(argv[0]));
+ if (!doc || doc.isLocked) throw Error('Locked PDF');
+ let result='';
+ for (let i=0; i<doc.pageCount && result.length<=32768; i++) {
+  result+=(ObjC.unwrap(doc.pageAtIndex(i).string)||'')+'\n';
+ }
+ return result.slice(0,32769);
+}"#,
+        ])
+        .arg(f.path());
+        cmd
+    } else {
+        let mut cmd = Command::new("pdftotext");
+        cmd.args(["-enc", "UTF-8"]).arg(f.path()).arg("-");
+        cmd
+    };
+    cmd.env_remove("HANASAND_JOB");
+    let raw = capture(cmd, 20, 8 * 1024 * 1024).context(if cfg!(target_os = "macos") {
+        "Cannot extract PDF text"
+    } else {
+        "Cannot extract PDF text · check pdftotext"
+    })?;
+    let mut text = String::from_utf8(raw)?;
+    ensure!(!text.trim().is_empty(), "PDF has no readable text");
+    let clipped = text.len() > 32768;
+    if clipped {
+        let mut n = 32768;
+        while !text.is_char_boundary(n) {
+            n -= 1
+        }
+        text.truncate(n);
+    }
+    Ok((text.into_bytes(), clipped))
+}
+fn load_attachment(path: &Path) -> Result<(String, Value)> {
+    crate::actions::check_target(
+        path,
+        &crate::auth::session_path()?,
+        &crate::history::root()?,
+    )?;
+    ensure!(path.symlink_metadata()?.is_file(), "Select a regular file");
+    let name = path
+        .file_name()
+        .context("Missing filename")?
+        .to_string_lossy();
+    let lower = name.to_lowercase();
+    ensure!(
+        !lower.starts_with(".env")
+            && !matches!(lower.as_str(), "id_rsa" | "id_ed25519" | "credentials.json"),
+        "Protected file"
+    );
+    let data = bytes(fs::File::open(path)?, MAX)?;
+    if data.starts_with(b"%PDF-") {
+        let (text, clipped) = pdf(&data)?;
+        let label = if clipped {
+            format!("{name} · first 32 KiB")
+        } else {
+            name.into_owned()
+        };
+        if clipped {
+            println!("{}", crate::printable(&label))
+        }
+        payload(text, &label, "", false)
+    } else {
+        payload(data, &name, "", false)
+    }
+}
+fn combine(files: Vec<(String, Value)>, question: &str) -> Result<(String, Value)> {
+    let mut names = Vec::new();
+    let mut parts = Vec::new();
+    let mut total = 0;
+    let mut text_bytes = 0;
+    for (label, content) in files {
+        names.push(label.trim().to_owned());
+        if let Some(text) = content.as_str() {
+            text_bytes += text.len();
+            parts.push(json!({"type":"text","text":text}));
+        } else {
+            let a = content.as_array().context("Invalid attachment")?;
+            total += a[1]["image_url"]["url"]
+                .as_str()
+                .context("Invalid image")?
+                .len();
+            parts.extend(a.iter().cloned());
+        }
+        ensure!(
+            total <= 4 * 1024 * 1024 + 256 && text_bytes <= 128 * 1024,
+            "Attachments exceed 3 MiB of images or 128 KiB of text"
+        );
+    }
+    let title = format!("{} {question}", names.join(" ")).trim().to_owned();
+    let prompt = if question.is_empty() {
+        "Analyze the attachments."
+    } else {
+        question
+    };
+    parts.insert(0, json!({"type":"text","text":prompt}));
+    let body = if total == 0 {
+        json!(parts
+            .iter()
+            .filter_map(|p| p["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n"))
+    } else {
+        Value::Array(parts)
+    };
+    Ok((title, body))
+}
+fn attach_many(kind: &str, args: &str) -> Result<(String, Value)> {
+    let (arg, question) = args.split_once('|').unwrap_or((args, ""));
+    let arg = arg.trim();
+    ensure!(!arg.is_empty(), "Use /attach PATH ; PATH | question");
+    let files = if kind == "/analyze" && (arg.starts_with("http://") || arg.starts_with("https://"))
+    {
+        let saved = crate::coding::browser(arg, None, true)?;
+        let path = saved.strip_prefix("Saved ").context("No screenshot")?;
+        println!("{}", crate::printable(&saved));
+        vec![load_attachment(Path::new(path))?]
+    } else {
+        let items = arg.split(" ; ").collect::<Vec<_>>();
+        ensure!(items.len() <= 6, "Up to six attachments");
+        let mut values = Vec::new();
+        for item in items {
+            values.push(load_attachment(&std::path::absolute(unquote(item))?)?)
+        }
+        values
+    };
+    combine(files, question.trim())
+}
+#[cfg(test)]
+mod media_tests {
+    use super::*;
+    #[test]
+    fn multiple() {
+        let first = payload(b"hidden sample".to_vec(), "a.txt", "", false).unwrap();
+        let second = payload(b"\x89PNG\r\n\x1a\n".to_vec(), "b.png", "", false).unwrap();
+        let (label, parts) = combine(vec![first, second], "review").unwrap();
+        assert_eq!(label, "[a.txt] [b.png] review");
+        assert_eq!(parts[0]["text"], "review");
+        assert!(parts[1]["text"].as_str().unwrap().contains("hidden sample"));
+        assert_eq!(parts[3]["type"], "image_url");
+    }
+    #[test]
+    fn text_sequence() {
+        let a = payload(b"one".to_vec(), "a", "", false).unwrap();
+        let b = payload(b"two".to_vec(), "b", "", false).unwrap();
+        let (_, text) = combine(vec![a, b], "compare").unwrap();
+        assert!(text.as_str().unwrap().contains("two"));
     }
 }
