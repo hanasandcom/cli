@@ -33,13 +33,23 @@ fn with_retries(
     mut pause: impl FnMut(std::time::Duration),
 ) -> Result<Option<String>> {
     const ATTEMPTS: usize = 3;
-    for attempt in 1..=ATTEMPTS {
+    let mut attempt = 0;
+    let mut restarting = false;
+    loop {
         let Some(reply) = send()? else {
             return Ok(None);
         };
+        if matches!(reply.status.as_str(), "connecting" | "restarting" | "starting") {
+            if !restarting {
+                eprintln!("Restarting… Message queued.");
+            }
+            restarting = true;
+            pause(std::time::Duration::from_secs(2));
+            continue;
+        }
+        attempt += 1;
         let reason = match reply.status.as_str() {
             "completed" if !reply.message.trim().is_empty() => return Ok(Some(reply.message)),
-            "connecting" => "The model is still connecting",
             "retryable" => "The AI service could not finish this request",
             "blocked" | "checkpoint_required" => bail!("Hanasand AI policy stopped this request."),
             _ => bail!("Hanasand AI did not complete the request."),
@@ -56,7 +66,6 @@ fn with_retries(
         }
         pause(std::time::Duration::from_secs(seconds));
     }
-    unreachable!()
 }
 
 fn payload(history: &[Message]) -> Result<serde_json::Value> {
@@ -87,11 +96,21 @@ pub fn request(client: &Client, history: &[Message]) -> Result<Option<String>> {
     let body = payload(history)?;
     with_retries(
         || {
-            let response = client
+            let restarting = || Ok(Some(Reply {
+                status: "restarting".into(),
+                message: String::new(),
+            }));
+            let response = match client
                 .post("https://api.hanasand.com/api/tools/ai")
                 .json(&body)
-                .send()?;
+                .send()
+            {
+                Ok(response) => response,
+                Err(error) if error.is_connect() => return restarting(),
+                Err(error) => return Err(error.into()),
+            };
             match response.status() {
+                StatusCode::SERVICE_UNAVAILABLE | StatusCode::BAD_GATEWAY => return restarting(),
                 StatusCode::UNAUTHORIZED => return Ok(None),
                 StatusCode::TOO_MANY_REQUESTS => {
                     bail!("AI request limit reached. Try again later.")
@@ -187,30 +206,31 @@ mod tests {
             |_| None,
         )
         .unwrap();
-        assert_eq!(delays, [2, 4]);
+        assert_eq!(delays, [2, 2]);
         assert_eq!(h.len(), 2);
         assert_eq!(h[1].content, "proposal");
     }
 
     #[test]
+    fn restart_holds_the_same_turn_until_ready() {
+        let mut states = ["connecting", "starting", "restarting", "connecting", "completed"].into_iter();
+        let answer = with_retries(|| reply(states.next().unwrap()), |_| {}).unwrap();
+        assert_eq!(answer.as_deref(), Some("proposal"));
+    }
+
+    #[test]
     fn transient_errors_stop_after_three_attempts() {
-        for (status, reason) in [
-            ("connecting", "still connecting"),
-            ("retryable", "could not finish"),
-        ] {
-            let mut attempts = 0;
-            let error = with_retries(
-                || {
-                    attempts += 1;
-                    reply(status)
-                },
-                |_| {},
-            )
-            .unwrap_err()
-            .to_string();
-            assert_eq!(attempts, 3);
-            assert!(error.contains(reason) && error.contains("3 attempts"));
-        }
+        let mut attempts = 0;
+        let error = with_retries(
+            || {
+                attempts += 1;
+                reply("retryable")
+            },
+            |_| {},
+        )
+        .unwrap_err();
+        assert_eq!(attempts, 3);
+        assert!(error.to_string().contains("3 attempts"));
     }
 
     #[test]
