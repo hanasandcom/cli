@@ -116,11 +116,11 @@ def run(name):
         Path(name+'.log').write_text(log+'\n'+result.stdout)
         ok=not (res.returncode or result.returncode)
         if name=='workers' and ok:
-            ok = 'Starting' in log and 'Done' in log
+            ok = log.count('· Starting') >= 3 and log.count('· Done') >= 3
         if name=='game' and ok:
             import base64
             html=base64.b64decode(result.stdout.split('GAME=')[-1],validate=False)
-            game="""const {chromium}=require('playwright');(async()=>{let b=await chromium.launch();try{let p=await b.newPage({offline:true});await p.route('**/*',r=>r.abort());await p.setContent(require('fs').readFileSync(0,'utf8'));let score=async()=>Number(await p.locator('#score').innerText());if(await score()!==0)throw Error('initial');await p.locator('#target').click({force:true,timeout:3000});if(await score()!==1)throw Error('score');await p.locator('#restart').click({timeout:3000});if(await score()!==0)throw Error('reset')}finally{await b.close()}})()"""
+            game="""const {chromium}=require('playwright');(async()=>{let b=await chromium.launch();try{let p=await b.newPage({offline:true});await p.route('**/*',r=>r.abort());await p.setContent(require('fs').readFileSync(0,'utf8'));let score=async()=>Number(await p.locator('#score').innerText());if(await score()!==0)throw Error('initial');if(!await p.locator('#target').isVisible())await p.getByRole('button',{name:/start|play/i}).first().click({timeout:3000});await p.locator('#target').waitFor({state:'visible',timeout:3000});await p.locator('#target').click({force:true,timeout:3000});if(await score()!==1)throw Error('score');await p.locator('#restart').click({timeout:3000});if(await score()!==0)throw Error('reset')}finally{await b.close()}})()"""
             ok=sp.run(['node','-e',game],input=html,timeout=25).returncode==0
         print(name,'pass' if ok else 'FAIL',int(time.time()-start),log[-300:] if not ok else '',flush=True)
         return ok

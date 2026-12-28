@@ -55,6 +55,24 @@ pub fn decode(text: &str) -> Result<VecDeque<String>> {
             s = rest.trim_start();
         }
     }
+    if let Some(inner) = s.strip_prefix("<delegate>") {
+        let body = inner
+            .strip_suffix("</delegate>")
+            .context("Unclosed delegation")?
+            .trim();
+        let raw = body
+            .strip_prefix("<tasks>")
+            .and_then(|v| v.strip_suffix("</tasks>"))
+            .context("Expected tasks array")?;
+        let tasks: Vec<String> = serde_json::from_str(raw)?;
+        ensure!(
+            (1..=4).contains(&tasks.len()) && tasks.iter().all(|v| !v.trim().is_empty()),
+            "Invalid task list"
+        );
+        return Ok(VecDeque::from([
+            serde_json::json!({"action":"delegate","tasks":tasks}).to_string(),
+        ]));
+    }
     let tagged = ["<tool_use>", "<tool_call>", "<tools>", "<tools/>"]
         .iter()
         .any(|t| s.starts_with(t));
@@ -138,4 +156,18 @@ fn envelopes() {
     .unwrap()[0]
         .contains("create"));
     assert!(decode("<tools/>").is_err());
+}
+
+#[test]
+fn tagged_delegation() {
+    let call = r#"<delegate>
+<tasks>["First :: Inspect", "Second :: Verify"]</tasks>
+</delegate>"#;
+    let actions = decode(&format!("I'll delegate.\n\n{call}")).unwrap();
+    assert_eq!(actions.len(), 1);
+    let action: Value = serde_json::from_str(&actions[0]).unwrap();
+    assert_eq!(action["action"], "delegate");
+    assert_eq!(action["tasks"][1], "Second :: Verify");
+    assert!(decode(&format!("{call} and more")).is_err());
+    assert!(decode(&format!("Example:\n{call}")).unwrap().is_empty());
 }

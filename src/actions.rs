@@ -6,7 +6,7 @@ For performance requests identify the slow operation, measure a repeatable read-
 Read offset is the first line (one-based), limit is a line count. Both optional. For exact matches use {"action":"search","query":"literal","exact":true}. Run accepts timeout seconds up to 3600. For long interactive jobs use background:true then server logs ID to check completion.
 {"action":"create","path":"file.txt","content":"hello"}
 {"action":"edit","path":"file.txt","old":"exact unique text","content":"replacement"}
-For an existing empty file, use edit with old set to "". Use create only for missing files.
+For large files use several small actions. Create a working skeleton, then expand individual sections with exact edits. Keep each action under 1000 tokens to avoid timeouts. For an existing empty file, use edit with old set to "". Use create only for missing files.
 {"action":"delete","path":"file.txt"}
 {"action":"git","mode":"status"}
 {"action":"ship","name":"profile"}
