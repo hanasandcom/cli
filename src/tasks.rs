@@ -16,7 +16,7 @@ use std::{
 use tempfile::NamedTempFile;
 const WORKER: &str = "HANASAND_JOB";
 const ACTIVE: &str = "active";
-fn root(account: &str) -> Result<PathBuf> {
+pub(crate) fn root(account: &str) -> Result<PathBuf> {
     root_in(account, &env::current_dir()?)
 }
 fn root_in(account: &str, dir: &Path) -> Result<PathBuf> {

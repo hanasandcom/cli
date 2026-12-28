@@ -1,4 +1,5 @@
 [
+  ["0.1.34", "Run persistent named shells and attach to background processes."],
   ["0.1.33", "Defer indexing, cache project matches and reduce streaming overhead."],
   ["0.1.32", "Connect local MCP servers, custom tools and reusable skills."],
   ["0.1.31", "Interact with browser pages, inspect console errors and test responsive layouts."],

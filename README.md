@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.33 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.34 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -224,3 +224,7 @@ Calls time out after 60 seconds. Tool output and MCP frames are limited to 1 MiB
 ## Performance
 
 The source index loads on first use. Repeated prompts reuse the previous filename ranking. Direct file changes invalidate the index. Use `index` after external changes. The first text chunk prints immediately. Subsequent bursts share a redraw within 16 ms.
+
+## Persistent terminals
+
+Signed in, run `shell start api`, `shell send api npm run dev`, `shell logs api` or `shell attach api`. Esc detaches. `shell` lists sessions and `shell stop api` ends one. Each terminal belongs to its launch directory and account. Shells survive CLI exit until stopped, signed out or rebooted. Unix uses a PTY with sh, Windows uses line-oriented cmd.exe pipes. The viewer shows plain text. Input while active and the last 64 KiB of output are stored locally. Avoid entering secrets.

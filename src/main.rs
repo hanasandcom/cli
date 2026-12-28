@@ -23,6 +23,7 @@ mod preview;
 mod productivity;
 mod project;
 mod remote;
+mod shells;
 mod tasks;
 mod ui;
 mod viewer;
@@ -138,6 +139,9 @@ fn show_direct_mode() {
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 fn run() -> Result<()> {
+    if shells::worker()? {
+        return Ok(());
+    }
     if tasks::worker()? {
         return Ok(());
     }
@@ -295,6 +299,14 @@ fn run() -> Result<()> {
                 eprintln!("{}", printable(&e.to_string()));
                 continue;
             }
+        }
+        match shells::command(&prompt, &account) {
+            Ok(true) => continue,
+            Err(e) => {
+                eprintln!("{}", printable(&e.to_string()));
+                continue;
+            }
+            _ => {}
         }
         match extensions::command(&mut prompt) {
             Ok(true) => continue,
@@ -650,6 +662,12 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /project NAME PATH Register directory
 /projects         List projects
 /in NAME TASK     Start work or view tasks
+/shell            Named terminals
+/shell start NAME Start in this directory
+/shell send NAME CMD  Run in background
+/shell attach NAME    Interactive shell · Esc detaches
+/shell logs NAME  Recent output
+/shell stop NAME  End shell
 /servers          List servers
 /server start CMD Start server · optional @NAME before command
 /server logs ID   View output
