@@ -602,16 +602,43 @@ fn matching(
     Ok(None)
 }
 pub(crate) fn repeating(history: &[Message], reply: &str) -> bool {
-    let s = reply.trim();
-    (s.starts_with('{') || s.starts_with("\x60\x60\x60"))
+    let reply = reply.trim();
+    if !reply.starts_with(['{', '`']) {
+        return false;
+    }
+    let start = history
+        .iter()
+        .rposition(|m| m.role == "user" && !m.content.starts_with("Local result"))
+        .map_or(0, |i| i + 1);
+    if history.len() >= 3
         && history
             .iter()
             .rev()
-            .filter(|m| m.role == "assistant")
-            .take_while(|m| m.content.trim() == s)
             .take(3)
-            .count()
-            == 3
+            .all(|m| m.role == "assistant" && m.content.trim() == reply)
+    {
+        return true;
+    }
+    let pairs: Vec<_> = history[start..]
+        .windows(2)
+        .rev()
+        .filter(|w| w[0].role == "assistant" && w[1].content.starts_with("Local result"))
+        .take(12)
+        .map(|w| (w[0].content.trim(), w[1].content.as_str()))
+        .collect();
+    (1..=pairs.len() / 2)
+        .any(|period| pairs[period - 1].0 == reply && pairs[..period] == pairs[period..period * 2])
+}
+#[test]
+fn detect_cycle() {
+    let mut h = vec![];
+    for name in ["{a}", "{b}", "{a}", "{b}"] {
+        h.push(Message::new("assistant", name.into()));
+        h.push(Message::new("user", "Local result: same".into()));
+    }
+    assert!(repeating(&h, "{a}"));
+    h.last_mut().unwrap().content.push('!');
+    assert!(!repeating(&h, "{a}"));
 }
 #[test]
 fn duplicate_work() -> Result<()> {

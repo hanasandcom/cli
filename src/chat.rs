@@ -422,6 +422,9 @@ pub fn respond(
                 }
             }
         }
+        if message.preview.is_none() && crate::tasks::repeating(history, &message.content) {
+            bail!("Repeated actions without progress");
+        }
         let action_start = std::time::Instant::now();
         let action = if message.preview.is_some() || ready {
             None
