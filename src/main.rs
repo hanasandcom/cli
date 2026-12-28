@@ -839,7 +839,7 @@ fn main() {
 }
 
 const HELP: &str = r#"Type commands with or without a slash. Esc or Ctrl+C returns to the menu. Esc in the menu quits.
-Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Enter adds a line.
+Tab completes commands, paths, models and agent names. Up/Down recall prompts. Alt+Enter or Shift+Enter adds a line.
 ~ indicates estimated output tokens (four characters per token).
 /plan             Current steps
 /queue            List pending follow-ups
@@ -849,7 +849,14 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /queue run        Run in order
 /summary          Last turn · steps and explanations
 /handoff task ID  Pause and sync worker progress
-/handoff [NOTE]   Sync workspace progress and show link\n/takeover URL     Open synced chat · append | TASK to continue\n/doctor           Check local tools\n/benchmark        Measure local performance\n/usage            Session tokens and costs\n/models [NAME]    List models or select one · auto resets\n/rates IN OUT     USD per million tokens\n/context          Model and local chat budget
+/handoff [NOTE]   Sync workspace progress and show link
+/takeover URL     Open synced chat · append | TASK to continue
+/doctor           Check local tools
+/benchmark        Measure local performance
+/usage            Session tokens and costs
+/models [NAME]    List models or select one · auto resets
+/rates IN OUT     USD per million tokens
+/context          Model and local chat budget
 /guidance         Project AGENTS.md
 /vms              Virtual machines
 /hosts            Hosts
@@ -925,7 +932,8 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /shell            Named terminals
 /shell start NAME Start in this directory
 /shell send NAME CMD  Run in background
-/shell share NAME     Stream new output · read only\n/shell attach NAME    Interactive shell · Esc detaches
+/shell share NAME     Stream new output · read only
+/shell attach NAME    Interactive shell · Esc detaches
 /shell logs NAME  Recent output
 /shell stop NAME  End shell
 /servers          List servers
@@ -948,7 +956,8 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /browser URL      Inspect page text or append expected text to check
 /screenshot URL   Save a PNG
 /autotest on|off  Run project tests after file edits (default on)
-/retry            Resume interrupted work\n/resume-task      Continue interrupted work in this directory
+/retry            Resume interrupted work
+/resume-task      Continue interrupted work in this directory
 /import PATH      OBJ, STL, glTF or GLB
 /model            Reopen local edits
 /image PATH       View PNG or JPEG

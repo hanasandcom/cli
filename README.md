@@ -92,7 +92,7 @@ Use Up and Down to recall prompts in this session. Alt+Enter or Shift+Enter inse
 
 Start in a project directory. Use `remember NOTE`, `memory` and `forget` for local project notes. Notes and up to 24 matching filenames go to the model. The path index skips hidden and generated directories. Refresh with `index` or filter with `index TEXT`. Signed-in notes persist by account and directory. Guest notes are temporary.
 
-Use `resume-task` to continue an interrupted saved task in the same directory. Automatic tests run with your permissions after recognized source edits in Rust, Go, Python and JavaScript or TypeScript projects, up to twice per task context. Failures return to the model for repair. Use `autotest off` in untrusted projects. Shell writes do not trigger automatic tests.
+Use `resume-task` to continue an interrupted saved task in the same directory. Automatic tests run with your permissions after recognized source edits in Rust, Go, Python and JavaScript or TypeScript projects, up to five times per task context. Failures return to the model for repair. Use `autotest off` in untrusted projects. Shell writes do not trigger automatic tests.
 
 ## File recovery
 
@@ -215,7 +215,7 @@ Run `extensions` to see configured entries or the path to the optional per-user 
 }
 ```
 
-- `mcp docs` lists tools and input schemas. `mcp docs.search {"query":"setup"}` runs one. Each command starts a fresh MCP stdio server. Resources, prompts and HTTP transports are unsupported.
+- `mcp docs` lists tools and input schemas. `mcp docs.search {"query":"setup"}` runs one. Each command starts a fresh MCP stdio server. Resources and prompts are available over stdio. HTTP transport is unsupported.
 - `tool format {"path":"main.rs"}` sends one JSON object to stdin, then reads UTF-8 stdout. Exit zero indicates success.
 - `skill review src` sends the saved instructions and task as a chat message.
 
@@ -358,22 +358,32 @@ Select a Hanasand VM with `remote ALIAS /project` using its configured SSH alias
 
 If a plain text response disconnects midstream, the CLI requests one continuation from the received text. It skips automatic continuation after tool or scene events. `recover` resumes the latest matching interrupted turn in this workspace. Check state after interrupted actions.
 
+## Terminal and workers
+
 The header shows the account and working folder. A compact status line shows model, context use and tool count. `NO_COLOR=1` disables color.
 
 Press Tab after `models ` or `agent @` to select a discovered model or a named worker. `agent @Lars TASK` assigns the task to Lars.
 
 In `workers`, Enter opens a live conversation. Scroll with arrows and press Esc to return. `tell ID MESSAGE` queues a message at the next worker boundary or starts a follow-up with the stopped worker’s recent transcript and destination.
 
+## MCP connections
+
 Use `mcp add NAME {"command":"/absolute/path","args":[]}` for a trusted stdio server. `mcp NAME` lists tools. `mcp NAME.@resources` and `mcp NAME.@prompts` list resources and prompts. Call `NAME.@read` with a URI object or `NAME.@prompt` with name and arguments. `mcp remove NAME` removes a server.
+
+## Repository tools
 
 In a GitHub checkout with authenticated `gh`, use `github issues`, `github issue N`, `github prs`, `github pr N`, `github reviews N`, `github diff N`, `github runs` or `github logs RUN_ID`. The built-in GitHub tool reads repository data. Use `output` for expanded results.
 
 `lsp graph FILE` lists direct dependencies and candidate importers for common Rust, Python, JS and TS syntax. This is a bounded source scan, so aliases, dynamic imports and duplicate module names may need verification. Use `lsp definition`, `lsp refs` and `lsp diagnostics` with a language server for precise results.
+
+## Autonomous work
 
 Every task starts automatically. The CLI follows unfinished plans, checks file writes and runs detected tests. It retries recoverable failures and stops on cancellation, a blocker, repeated failure or the 128-step guard. `autotest off` disables project test commands. Esc cancels the active turn.
 
 `notifications off` silences background completion and failure alerts. `notifications on` restores them. Alerts contain only a task ID and status. macOS uses Notification Center, Windows uses the system tray, and Linux uses notify-send when available.
 
 `handoff task ID` pauses a worker between actions and opens a new synced chat containing its assignment and recent action names and paths. Open the link on web or Desktop to continue there. `takeover URL | TASK` opens a synced conversation and runs the typed task locally. The source worker stays paused. Files, shell state, commands and tool output are not transferred by this handoff.
+
+## Index refreshes
 
 Index refreshes reuse unchanged file chunks and rebuild ranking weights. `search --refresh` forces a full scan. Earlier long tool results are shortened for model requests. Local transcripts keep full output.
