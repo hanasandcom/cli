@@ -82,7 +82,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.95 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.96 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -433,3 +433,5 @@ Signed-in chats sync concise plan milestones to web and Desktop. Use `continue h
 Long conversations retain the current request, recent plan and verification evidence. Large tool results keep both ends and diagnostic lines. Saved transcripts remain intact.
 
 Before accepting a foreground coding result at a Git root, the CLI checks the task diff and reruns detected project tests. It returns failures to the agent for up to two repair passes. `autotest off` disables automatic checks.
+
+Signed-in local prompts can continue in a detached worker if the terminal closes during inference. Reopening the project follows active work. Esc leaves the live view. Explicit cancellation, attachments and uncertain in-flight tool calls do not trigger a replay.

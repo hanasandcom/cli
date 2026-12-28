@@ -170,7 +170,7 @@ fn run() -> Result<()> {
         println!("{VERSION}");
         return Ok(());
     }
-    if shells::worker()? {
+    if tasks::detach::worker()? || shells::worker()? {
         return Ok(());
     }
     if tasks::schedule::worker()? || tasks::worker()? || tasks::recovery::startup()? {
@@ -294,6 +294,11 @@ fn run() -> Result<()> {
     }
     if let Err(e) = tasks::schedule::resume(&account) {
         eprintln!("Schedules · {}", printable(&e.to_string()));
+    }
+    if !guest && initial.is_none() {
+        if let Err(e) = tasks::detach::reconnect(&account) {
+            eprintln!("{e}")
+        }
     }
     let mut fullscreen = None;
     let base_system = history[0].content.clone();
@@ -801,6 +806,13 @@ fn run() -> Result<()> {
         } else {
             None
         };
+        let original = history.last().unwrap().content.clone();
+        let lease =
+            if !guest && !remote::active() && attachment.is_none() && original.len() <= 32000 {
+                tasks::detach::Lease::new(&account).ok()
+            } else {
+                None
+            };
         ui::begin();
         live::conversation(library.chat_id());
         if let Err(e) = chat::respond(
@@ -815,7 +827,12 @@ fn run() -> Result<()> {
                         .last()
                         .is_some_and(|m| m.role == "user" && !m.content.starts_with("Local result"))
                 });
-                let reply = chat::request_attached(&client.borrow(), turns, body)?;
+                let send = || chat::request_attached(&client.borrow(), turns, body);
+                let reply = if let Some(lease) = &lease {
+                    lease.request(&original, turns, send)?
+                } else {
+                    send()?
+                };
                 if let Some(reply) = reply {
                     return Ok(reply);
                 }

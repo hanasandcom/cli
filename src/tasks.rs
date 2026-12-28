@@ -1,6 +1,8 @@
 //! Local jobs. Only the parent launches jobs. Workers consume private, one-shot requests.
 #[path = "dashboard.rs"]
 mod dashboard;
+#[path = "detach.rs"]
+pub mod detach;
 #[path = "parallel.rs"]
 pub(crate) mod parallel;
 #[path = "recovery.rs"]
@@ -128,27 +130,7 @@ fn create_job(
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        // Create a new session before exec so terminal hangup cannot kill the worker.
-        unsafe {
-            cmd.pre_exec(|| {
-                extern "C" {
-                    fn setsid() -> i32;
-                }
-                if setsid() < 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x00000008 | 0x00000200);
-    }
+    detach::independent(&mut cmd);
     let mut child = cmd.spawn().inspect_err(|_| {
         let _ = write(&dir, "state", "failed");
     })?;
