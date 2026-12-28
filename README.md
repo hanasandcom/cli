@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.35 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.36 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -234,3 +234,9 @@ Signed in, run `shell start api`, `shell send api npm run dev`, `shell logs api`
 During a chat request type a correction and press Enter. A pending reply is discarded before its tools run. Running tools can finish first. Press Tab instead to queue the text for after the answer. Esc interrupts and retains saved progress. Use `retry` to continue. `plan` shows the current steps when supplied by the model.
 
 Use `queue add TEXT`, `queue edit N TEXT`, `queue drop N`, `queue clear`, `queue` and `queue run`. The session queue runs prompts in order under the chat action limit. Switching chats or workspaces clears the queue.
+
+## Delegation
+
+Signed-in chats automatically split independent inspection prompts such as `Review src/app.rs; Inspect src/db.rs`. The model can also delegate separate assignments. Use `agents A | B` for an explicit split.
+
+Foreground teammates receive the assignment list, project context and short, untrusted peer updates between actions. The coordinator serializes actions and reserves structured edit paths per worker. An overlapping write is rejected. Shell, extension, server and interactive browser actions claim the workspace for one worker. Ask the coordinator to run shared builds after integration. These reservations last for one foreground group and do not lock out other processes or background jobs.

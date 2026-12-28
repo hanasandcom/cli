@@ -1,11 +1,14 @@
 //! Each worker owns its conversation. Only the coordinator touches the terminal
 //! and executes local actions in order.
+#[path = "ownership.rs"]
+mod ownership;
 use crate::{
     actions,
     chat::{self, Message},
     printable,
 };
 use anyhow::{ensure, Result};
+pub(crate) use ownership::independent;
 use reqwest::blocking::Client;
 use std::{env, sync::mpsc, thread};
 
@@ -99,6 +102,18 @@ fn coordinate(
             env::current_dir()?
         )
     };
+    let shared = tasks
+        .iter()
+        .enumerate()
+        .map(|(i, t)| format!("{}: {}", names[i], t.chars().take(800).collect::<String>()))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let system = if tasks.len() > 1 {
+        format!("{system}\nTeam assignments for context only. Work on your own task. Prefer file tools, leave shell, extensions, servers and browser state to the coordinator. Never work around a file claim. Report dependencies.\n{shared}")
+    } else {
+        system
+    };
+    let mut board = ownership::Board::default();
     let mut replies = vec![String::new(); tasks.len()];
     let mut transcripts = vec![String::new(); tasks.len()];
     thread::scope(|scope| -> Result<()> {
@@ -159,21 +174,41 @@ fn coordinate(
                 Ok(Some(reply)) => {
                     worker.turns += 1;
                     println!("{} · Turn {}", worker.name, worker.turns);
-                    match execute(&reply) {
+                    let action = if crate::plan::pending() {
+                        Some(Err(anyhow::anyhow!("Redirected by user")))
+                    } else if replies.len() > 1 {
+                        match board.claim(index, &reply) {
+                            Ok(()) => execute(&reply),
+                            Err(e) => Some(Err(e)),
+                        }
+                    } else {
+                        execute(&reply)
+                    };
+                    match action {
                         None => {
                             replies[index] = format!("{}\n{}", worker.name, reply);
+                            board.note(index, &worker.name, "Done", &reply);
                             worker.log("Done", &reply)
                         }
                         Some(result) => {
                             worker.transcript.push_str(&format!("Action\n{reply}\n"));
                             let outcome = result.unwrap_or_else(|e| format!("Failed: {e}"));
                             worker.log("Outcome", &outcome);
-                            if worker.turns >= MAX_ACTIONS {
-                                worker.log("Stopped", "Reached the action limit.");
+                            board.note(index, &worker.name, "Result", &outcome);
+                            if worker.turns >= MAX_ACTIONS || crate::plan::pending() {
+                                worker.log(
+                                    "Stopped",
+                                    if crate::plan::pending() {
+                                        "Redirected"
+                                    } else {
+                                        "Reached the action limit."
+                                    },
+                                );
                             } else {
                                 turns[index] = worker.turns;
-                                worker.record(reply, &outcome);
-                                println!("{} · Thinking…", worker.name);
+                                let context = board.context(index);
+                                worker.record(reply, &format!("{outcome}{context}"));
+
                                 resume
                                     .send(worker)
                                     .map_err(|_| anyhow::anyhow!("Worker disconnected"))?;
