@@ -1,0 +1,58 @@
+#!/bin/sh
+# Generated with scripts/package.sh before publication.
+set -eu
+
+install_hanasand() {
+    case "$(uname -s)" in
+        Darwin) os=darwin ;;
+        Linux) os=linux ;;
+        *) echo 'Hanasand CLI requires macOS, Linux or Windows (PowerShell).' >&2; exit 1 ;;
+    esac
+    case "$(uname -m)" in
+        arm64|aarch64) arch=arm64 ;;
+        amd64|x86_64) arch=amd64 ;;
+        *) echo 'Hanasand CLI requires ARM64 or x86-64.' >&2; exit 1 ;;
+    esac
+    case "$os-$arch" in
+        darwin-arm64) expected=@darwin-arm64@ ;;
+        darwin-amd64) expected=@darwin-amd64@ ;;
+        linux-arm64) expected=@linux-arm64@ ;;
+        linux-amd64) expected=@linux-amd64@ ;;
+    esac
+    url="https://hanasand.com/cli-releases/@VERSION@/hanasand-$os-$arch"
+    dir="$HOME/.local/bin"
+    mkdir -p "$dir"
+    tmp=$(mktemp "$dir/.hanasand.XXXXXXXX")
+    trap 'rm -f "$tmp"' EXIT
+    if command -v curl >/dev/null; then
+        curl -fsSL --proto '=https' -o "$tmp" "$url"
+    else
+        wget --https-only -O "$tmp" "$url"
+    fi
+    if command -v sha256sum >/dev/null; then
+        digest=$(sha256sum < "$tmp")
+    else
+        digest=$(shasum -a 256 < "$tmp")
+    fi
+    if [ "${digest%% *}" != "$expected" ]; then
+        echo 'Hanasand CLI checksum failed. Installation stopped.' >&2
+        exit 1
+    fi
+    chmod 755 "$tmp"
+    mv -f "$tmp" "$dir/hanasand"
+    trap - EXIT
+    echo "Installed Hanasand CLI @VERSION@ in $dir"
+    case ":$PATH:" in
+        *":$dir:"*) ;;
+        *)
+            echo 'To use hanasand in future sessions, add $HOME/.local/bin to your PATH.'
+            export PATH="$dir:$PATH"
+            ;;
+    esac
+    if ( : </dev/tty ) 2>/dev/null; then
+        exec "$dir/hanasand" setup </dev/tty
+    fi
+    echo "Run \"$dir/hanasand\" setup in a terminal to sign in."
+}
+
+install_hanasand
