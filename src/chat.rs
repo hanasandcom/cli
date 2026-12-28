@@ -363,7 +363,10 @@ pub fn respond(
             && !crate::interrupt::cancelled()
         {
             if let Some(task) = &checkpoint {
-                if let Err(error) = task.verify() {
+                if let Err(error) = task
+                    .verify()
+                    .and_then(|_| crate::review::run(task, history, &mut send))
+                {
                     ensure!(
                         repairs < 2 && !crate::interrupt::cancelled(),
                         "Verification failed · {error}"

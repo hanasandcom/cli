@@ -118,6 +118,31 @@ thread_local! {
 }
 pub struct Task(std::path::PathBuf, String);
 impl Task {
+    pub(crate) fn patch_for_review(&self) -> Result<String> {
+        let current = Tree(&self.0).snapshot()?;
+        if current == self.1 {
+            return Ok(String::new());
+        }
+        let paths = [
+            "*.rs", "*.py", "*.go", "*.ts", "*.js", "*.jsx", "*.tsx", "*.css", "*.html", "*.swift",
+            "*.c", "*.cpp", "*.cs", "*.java", "*.kt", "*.sh", "*.sql", "*.rb", "*.vue", "*.svelte",
+        ];
+        let output = Command::new("git")
+            .current_dir(&self.0)
+            .args([
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--unified=2",
+                &self.1,
+                &current,
+                "--",
+            ])
+            .args(paths)
+            .output()?;
+        ensure!(output.status.success(), "Review diff unavailable");
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
     pub fn verify(&self) -> Result<()> {
         let current = Tree(&self.0).snapshot()?;
         if self.1 == current {

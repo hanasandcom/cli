@@ -37,6 +37,7 @@ mod productivity;
 mod project;
 mod relay;
 mod remote;
+mod review;
 mod search;
 mod shells;
 mod ship;
@@ -835,7 +836,10 @@ fn run() -> Result<()> {
                         .is_some_and(|m| m.role == "user" && !m.content.starts_with("Local result"))
                 });
                 let send = || chat::request_attached(&client.borrow(), turns, body);
-                let reply = if let Some(lease) = &lease {
+                let reply = if let Some(lease) = lease
+                    .as_ref()
+                    .filter(|_| turns.first().is_none_or(|m| m.content != review::ROLE))
+                {
                     lease.request(&original, turns, send)?
                 } else {
                     send()?
