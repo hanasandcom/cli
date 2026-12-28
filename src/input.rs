@@ -287,7 +287,7 @@ fn read_prompt(prompt: &str, account: &str) -> Result<String> {
                 if cmd == "paste" {
                     let before = line.text.iter().collect::<String>();
                     line = Line::default();
-                    line.insert(&format!("/paste {before}"));
+                    line.insert(&crate::productivity::with_clipboard(&before));
                 } else if line.text.is_empty() {
                     line.insert(&format!("/{cmd}"));
                     if cmd == "attach" {
@@ -362,8 +362,14 @@ fn read_prompt(prompt: &str, account: &str) -> Result<String> {
                 line.selected = 0;
                 line.edit(key)
             }
-            Event::Paste(text) if recall && line.text.is_empty() => {
-                line.insert(&crate::productivity::dropped(&text).unwrap_or(text))
+            Event::Paste(text) if recall => {
+                let before = line.text.iter().collect::<String>();
+                if let Some(next) = crate::productivity::combine_drop(&before, &text) {
+                    line = Line::default();
+                    line.insert(&next)
+                } else {
+                    line.insert(&text)
+                }
             }
             Event::Paste(text) => line.insert(&text),
             Event::Resize(..) => {}

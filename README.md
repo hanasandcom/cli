@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.59 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.60 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -349,3 +349,5 @@ Use `memory set architecture TEXT`, `memory set conventions TEXT` or `memory set
 With `autotest on`, failed builds and tests supply focused diagnostics to the model. It gets one additional repair prompt if it stops early. Automatic checks run at most three times per turn.
 
 `timeline on` in a trusted Git root enables snapshots before foreground prompts. `timeline` lists snapshots for this checkout. `rewind N` saves the current state then restores files without changing the branch, real index or chat. `timeline off` stops capture. Snapshots persist locally under refs/hanasand, including nonignored untracked files. Ignored files, empty directories, submodule contents and remote workspaces are outside the timeline.
+
+Drag up to six files into a prompt in terminals with bracketed paste. Ctrl+V includes a clipboard screenshot alongside files. Review the attachment list and press Enter.

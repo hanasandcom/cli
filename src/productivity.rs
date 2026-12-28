@@ -205,6 +205,52 @@ fn unquote(s: &str) -> PathBuf {
         .unwrap_or(s);
     PathBuf::from(s.replace("\\ ", " "))
 }
+pub fn with_clipboard(before: &str) -> String {
+    if before.starts_with("/paste ") || before.contains(" ; @clipboard |") {
+        return before.into();
+    }
+    if let Some((items, question)) = before.split_once(" | ") {
+        if items.starts_with("/attach ") {
+            return format!("{items} ; @clipboard | {question}");
+        }
+    }
+    format!("/paste {before}")
+}
+pub fn combine_drop(before: &str, text: &str) -> Option<String> {
+    if text.contains(" ; ") || text.contains('|') || crate::remote::active() {
+        return None;
+    }
+    let paths = if dropped(text).is_some() {
+        text.trim().to_string()
+    } else {
+        let mut files = Vec::new();
+        let mut piece = String::new();
+        for ch in text.chars().chain([' ']) {
+            if ch.is_whitespace() && !piece.ends_with('\\') && dropped(&piece).is_some() {
+                files.push(piece.trim().to_string());
+                piece.clear()
+            } else {
+                piece.push(ch)
+            }
+        }
+        if !piece.trim().is_empty() || files.is_empty() {
+            return None;
+        }
+        files.join(" ; ")
+    };
+    if let Some(items) = before.strip_prefix("/attach ") {
+        let (list, question) = items.split_once(" | ").unwrap_or((items, ""));
+        let sep = if list.trim().is_empty() { "" } else { " ; " };
+        return Some(format!("/attach {list}{sep}{paths} | {question}"));
+    }
+    if let Some(question) = before.strip_prefix("/paste ") {
+        return Some(format!("/attach {paths} ; @clipboard | {question}"));
+    }
+    if before.starts_with('/') {
+        return None;
+    }
+    Some(format!("/attach {paths} | {before}"))
+}
 pub fn dropped(text: &str) -> Option<String> {
     if crate::remote::active() || text.chars().any(char::is_control) {
         return None;
@@ -450,6 +496,19 @@ fn attach_many(kind: &str, args: &str) -> Result<(String, Value)> {
         ensure!(items.len() <= 6, "Up to six attachments");
         let mut values = Vec::new();
         for item in items {
+            if item.trim() == "@clipboard" {
+                values.push((
+                    "Clipboard".into(),
+                    payload(
+                        clipboard().context("No clipboard image")?,
+                        "Clipboard",
+                        "",
+                        true,
+                    )?
+                    .1,
+                ));
+                continue;
+            }
             values.push(load_attachment(&std::path::absolute(unquote(item))?)?)
         }
         values
@@ -459,6 +518,18 @@ fn attach_many(kind: &str, args: &str) -> Result<(String, Value)> {
 #[cfg(test)]
 mod media_tests {
     use super::*;
+    #[test]
+    fn drops() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        let a = d.path().join("foo bar.png");
+        std::fs::write(&a, "x")?;
+        let path = a.display().to_string();
+        let cmd = combine_drop("review", &format!("'{path}' '{path}'")).unwrap();
+        assert!(cmd.contains(" ; "));
+        assert!(with_clipboard(&cmd).ends_with("@clipboard | review"));
+        assert!(combine_drop("test", "ordinary text").is_none());
+        Ok(())
+    }
     #[test]
     fn multiple() {
         let first = payload(b"hidden sample".to_vec(), "a.txt", "", false).unwrap();
