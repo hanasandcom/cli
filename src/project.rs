@@ -412,7 +412,7 @@ pub fn after_change(path: &Path, result: String) -> String {
         let p = guard.as_mut()?;
         p.indexed = false;
         p.matches = None;
-        if !p.automatic || p.attempts >= 3 {
+        if !p.automatic || p.attempts >= 5 {
             return None;
         }
         let parent = path.parent()?.canonicalize().ok()?;

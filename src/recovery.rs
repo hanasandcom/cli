@@ -33,7 +33,7 @@ fn ready(job: &Path) -> Result<Snapshot> {
     let snap: Snapshot = serde_json::from_reader(File::open(job.join(CHECKPOINT))?)?;
     ensure!(
         snap.epoch == cfg.epoch
-            && (1..=20).contains(&snap.turn)
+            && (1..=crate::chat::TURN_LIMIT).contains(&snap.turn)
             && snap
                 .history
                 .first()

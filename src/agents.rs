@@ -13,7 +13,7 @@ use reqwest::blocking::Client;
 use std::{env, sync::mpsc, thread};
 
 pub const ROSTER: &str = "◆ Ingrid   ● Lars   ▲ Astrid   ✦ Olav";
-const MAX_ACTIONS: usize = 20;
+const MAX_ACTIONS: usize = chat::TURN_LIMIT;
 
 pub struct Report {
     pub transcript: String,

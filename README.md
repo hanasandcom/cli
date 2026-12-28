@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.69 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.70 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -346,7 +346,7 @@ Use `memory set architecture TEXT`, `memory set conventions TEXT` or `memory set
 
 `activity` lists recent tools, files and agent results. `activity N` expands a result. Esc collapses it. `activity clear` removes the session list.
 
-With `autotest on`, failed builds and tests supply focused diagnostics to the model. It gets one additional repair prompt if it stops early. Automatic checks run at most three times per turn.
+With `autotest on`, failed builds and tests supply focused diagnostics to the model. It gets one additional repair prompt if it stops early. Automatic checks run at most five times per turn.
 
 `timeline on` in a trusted Git root enables snapshots before foreground prompts. `timeline` lists snapshots for this checkout. `rewind N` saves the current state then restores files without changing the branch, real index or chat. `timeline off` stops capture. Snapshots persist locally under refs/hanasand, including nonignored untracked files. Ignored files, empty directories, submodule contents and remote workspaces are outside the timeline.
 
@@ -369,3 +369,5 @@ Use `mcp add NAME {"command":"/absolute/path","args":[]}` for a trusted stdio se
 In a GitHub checkout with authenticated `gh`, use `github issues`, `github issue N`, `github prs`, `github pr N`, `github reviews N`, `github diff N`, `github runs` or `github logs RUN_ID`. The built-in GitHub tool reads repository data. Use `output` for expanded results.
 
 `lsp graph FILE` lists direct dependencies and candidate importers for common Rust, Python, JS and TS syntax. This is a bounded source scan, so aliases, dynamic imports and duplicate module names may need verification. Use `lsp definition`, `lsp refs` and `lsp diagnostics` with a language server for precise results.
+
+Every task starts automatically. The CLI follows unfinished plans, checks file writes and runs detected tests. It retries recoverable failures and stops on cancellation, a blocker, repeated failure or the 128-step guard. `autotest off` disables project test commands. Esc cancels the active turn.

@@ -1,4 +1,5 @@
 [
+  ["0.1.70", "Work autonomously by default and verify before finishing."],
   ["0.1.69", "Trace imports and reverse dependencies alongside LSP navigation."],
   ["0.1.68", "Inspect GitHub issues, pull requests, reviews and CI logs."],
   ["0.1.67", "Manage MCP servers and browse resources and prompts."],

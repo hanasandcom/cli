@@ -157,6 +157,9 @@ pub fn next() -> Option<String> {
         v
     })
 }
+pub fn unfinished() -> bool {
+    STATE.with_borrow(|s| s.done < s.steps.len())
+}
 pub fn handoff() -> String {
     STATE.with_borrow(|s| {
         let mut result = String::new();
