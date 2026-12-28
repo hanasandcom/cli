@@ -1,5 +1,5 @@
 [
-  ["0.1.116", "Recover expired sessions, require verification before completion, and continue incomplete plans autonomously."],
+  ["0.1.116", "Recover restart-time 401s, verify plan completion, continue fixes autonomously, and compact reply status."],
   ["0.1.115", "Run 50 isolated live inference tasks and record independent outcomes."],
   ["0.1.114", "Skip redundant context work and condense repeated tool output."],
   ["0.1.113", "Merge adjacent edits in an isolated index and preserve conflicting work."],

@@ -146,18 +146,16 @@ impl Renderer {
         }
         let rendered = line(&self.pending, self.code);
         let plain = strip_ansi(&rendered);
-        print!("{rendered}\r\n");
-        self.rows = plain.width().saturating_sub(1) / width + 1;
         let count = self.chars.div_ceil(4);
         let rate = count as f64 / self.first.unwrap().elapsed().as_secs_f64().max(0.25);
-        let status = format!(
-            "~{count} tok · ~{rate:.1} tok/s · {:.1}s",
-            start.elapsed().as_secs_f64()
-        );
-        print!(
-            "{}",
-            paint("90", &status.chars().take(width - 1).collect::<String>())
-        );
+        let status = format!("({rate:.0} tok/s | {:.1}s)", start.elapsed().as_secs_f64());
+        print!("{rendered}  {}", paint("90", &status));
+        self.rows = plain
+            .width()
+            .saturating_add(2 + status.width())
+            .saturating_sub(1)
+            / width
+            + 1;
     }
 }
 fn strip_ansi(s: &str) -> String {

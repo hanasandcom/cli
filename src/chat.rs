@@ -602,15 +602,6 @@ pub fn respond(
                 eprintln!("Plan incomplete");
             }
             save(history)?;
-            if history
-                .last()
-                .is_some_and(|m| m.preview.is_none() && m.targets.is_none())
-            {
-                println!(
-                    "{}",
-                    crate::display::paint("90", &crate::ui::status(history))
-                );
-            }
             crate::viewer::completed(history.last().unwrap(), resume)?;
             if !failed && !crate::plan::unfinished() && !crate::interrupt::cancelled() {
                 if let Some(next) = crate::plan::next() {
