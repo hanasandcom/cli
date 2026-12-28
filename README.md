@@ -2,7 +2,7 @@
 
 Start an interactive Hanasand AI session in the current directory.
 
-## macOS and Linux
+## macOS and Linux (including NixOS)
 
 ```sh
 curl -fsSL https://hanasand.com/install.sh | sh
@@ -10,7 +10,7 @@ curl -fsSL https://hanasand.com/install.sh | sh
 
 You can also use `wget -qO- https://hanasand.com/install.sh | sh`. The command installs into `~/.local/bin`. Add that directory to your PATH if your shell cannot find `hanasand`.
 
-### Minimal NixOS
+### NixOS without curl or wget
 
 The Linux release is one static musl binary with TLS and certificate roots built in. It works on x86-64 and ARM64 without nix-ld, a compiler or a language runtime. The installer needs a POSIX shell, coreutils and one downloader. If you only have Nix, use its downloader for both the script and binary.
 
@@ -277,9 +277,11 @@ Click a turn or use ↑ and ↓. Scroll the message with the wheel or Page Up an
 
 `hanasand doctor` checks tool discovery without signing in. `hanasand benchmark` measures seven version launches, context compaction on synthetic messages and source indexing in the current directory. No prompt is sent. Run `python3 scripts/smoke.py target/debug/hanasand` on Unix to exercise guest mode, queue editing, usage and fullscreen input with a temporary profile. Completed actions keep lengthy output under `output`.
 
-## Nix flakes
+## Optional Nix flakes
 
-On Linux with flakes enabled use `nix run github:hanasandcom/cli` or `nix profile add github:hanasandcom/cli`. Both command names are installed. Use Nix to upgrade the profile. The flake follows the latest verified binary manifest, which may trail the source while a release is being published.
+The standard installer above works on NixOS. To manage upgrades through Nix, use `nix run github:hanasandcom/cli` or `nix profile add github:hanasandcom/cli`. Both command names are installed. Use Nix to upgrade the profile. The flake follows the latest verified binary manifest, which may trail the source while a release is being published.
+
+A standalone flake is also available at `https://hanasand.com/hanasand-cli.tar.gz`.
 
 For Home Manager, add `inputs.hanasand.url = "github:hanasandcom/cli";` to the flake, include `inputs.hanasand.homeManagerModules.default` in the modules list and set `programs.hanasand.enable = true;`.
 
@@ -335,5 +337,3 @@ Use `/search session authentication` or `search code session authentication` for
 The in-memory index refreshes when file metadata changes. Use `/search --refresh` to force a rebuild. It uses the project scan's file filters and caps, 1 MiB per file, 32 MiB total, up to 4,096 chunks of 28 lines, and the first 300 characters per line.
 
 Run `python3 scripts/offline-smoke.py target/debug/hanasand` on Unix to test streamed replies and file reads against loopback fixtures for both local providers.
-
-A standalone flake is also available at `https://hanasand.com/hanasand-cli.tar.gz`.
