@@ -131,15 +131,56 @@ fn authenticated(
     };
     let mut response = request()?;
     if response.status() == reqwest::StatusCode::UNAUTHORIZED {
-        drop(response);
-        client.replace(renew()?);
-        response = request()?;
-        ensure!(
-            response.status() != reqwest::StatusCode::UNAUTHORIZED,
-            "Conversation access denied after session refresh. Sign in again."
-        );
+        // A service restart can briefly reject a still-valid session. Retry the
+        // same request before rotating credentials or telling a signed-in user to log in.
+        for delay in [Duration::from_millis(300), Duration::from_secs(1)] {
+            drop(response);
+            std::thread::sleep(delay);
+            response = request()?;
+            if response.status() != reqwest::StatusCode::UNAUTHORIZED {
+                break;
+            }
+        }
+        if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+            drop(response);
+            client.replace(renew()?);
+            response = request()?;
+            ensure!(
+                response.status() != reqwest::StatusCode::UNAUTHORIZED,
+                "Conversation access denied after session refresh. Sign in again."
+            );
+        }
     }
     Ok(response.error_for_status()?)
+}
+
+#[test]
+fn restart_401_retries_with_the_signed_in_session() -> Result<()> {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+    let url = format!("http://{}", listener.local_addr()?);
+    let server = std::thread::spawn(move || {
+        for code in ["401 Unauthorized", "200 OK"] {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut buf = [0; 4096];
+            let n = socket.read(&mut buf).unwrap();
+            assert!(String::from_utf8_lossy(&buf[..n]).starts_with("GET /conversation"));
+            write!(
+                socket,
+                "HTTP/1.1 {code}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            )
+            .unwrap();
+        }
+    });
+    let client = RefCell::new(Client::new());
+    let response = authenticated(
+        &client,
+        |c| c.get(format!("{url}/conversation")),
+        || anyhow::bail!("valid session must not be refreshed for a restart-time 401"),
+    )?;
+    assert!(response.status().is_success());
+    server.join().unwrap();
+    Ok(())
 }
 
 #[test]
@@ -151,6 +192,8 @@ fn expired_sync_retries_once() -> Result<()> {
         for code in [
             "401 Unauthorized",
             "200 OK",
+            "401 Unauthorized",
+            "401 Unauthorized",
             "401 Unauthorized",
             "401 Unauthorized",
         ] {
