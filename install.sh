@@ -21,6 +21,8 @@ install_hanasand() {
     esac
     url="https://hanasand.com/cli-releases/@VERSION@/hanasand-$os-$arch"
     dir="$HOME/.local/bin"
+    set -- setup
+    if [ -x "$dir/hanasand" ]; then set --; fi
     mkdir -p "$dir"
     tmp=$(mktemp "$dir/.hanasand.XXXXXXXX")
     trap 'rm -f "$tmp"' EXIT
@@ -53,7 +55,6 @@ install_hanasand() {
     elif [ ! "$dir/chat" -ef "$dir/hanasand" ]; then
         echo "Existing $dir/chat preserved. Use hanasand to start." >&2
     fi
-    echo "Installed Hanasand CLI @VERSION@ in $dir"
     case ":$PATH:" in
         *":$dir:"*) ;;
         *)
@@ -79,12 +80,12 @@ install_hanasand() {
     if [ "$os" = darwin ]; then
         { device=$(tty <&3 2>/dev/null) || device=; } 3>&1
         case "$device" in
-            /dev/tty?*) exec "$dir/hanasand" setup <"$device" ;;
+            /dev/tty?*) exec "$dir/hanasand" "$@" <"$device" ;;
         esac
     elif ( : </dev/tty ) 2>/dev/null; then
-        exec "$dir/hanasand" setup </dev/tty
+        exec "$dir/hanasand" "$@" </dev/tty
     fi
-    echo "Run \"$dir/hanasand\" setup in a terminal to sign in."
+    echo "Installed Hanasand CLI @VERSION@. Run $dir/hanasand $* in a terminal."
 }
 
 install_hanasand

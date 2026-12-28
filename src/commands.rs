@@ -23,6 +23,7 @@ pub fn route(text: &str) -> String {
         "menu" | "meny" | "show menu" | "vis meny" => "/menu",
         "help" | "--help" | "-h" | "hjelp" | "commands" | "kommandoer" | "show commands"
         | "vis kommandoer" => "/help",
+        "versions" | "--versions" | "versjoner" | "show versions" | "vis versjoner" => "/versions",
         "version" | "--version" | "-v" | "versjon" | "show version" | "vis versjon" => "/version",
         "update"
         | "oppdater"
@@ -238,6 +239,9 @@ mod tests {
             ("/clear", "/clear"),
             ("new", "/new"),
             ("meny", "/menu"),
+            ("versions", "/versions"),
+            ("/versions", "/versions"),
+            ("versjoner", "/versions"),
             ("versjon", "/version"),
         ] {
             assert_eq!(route(text), want, "{text}")

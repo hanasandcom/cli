@@ -11,6 +11,7 @@
     $dir = Join-Path $env:LOCALAPPDATA 'Hanasand\bin'
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     $binary = Join-Path $dir 'hanasand.exe'
+    $firstInstall = !(Test-Path -LiteralPath $binary)
     $tmp = Join-Path $dir ([IO.Path]::GetRandomFileName())
     try {
         $url = "https://hanasand.com/cli-releases/@VERSION@/hanasand-windows-$arch.exe"
@@ -31,6 +32,5 @@
         [Environment]::SetEnvironmentVariable('Path', "$dir;$userPath", 'User')
     }
     $env:Path = "$dir;$env:Path"
-    Write-Host "Installed Hanasand CLI @VERSION@ in $dir"
-    & $binary setup
+    if ($firstInstall) { & $binary setup } else { & $binary }
 }

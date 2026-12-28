@@ -38,6 +38,46 @@ fn version(s: &str) -> Result<[u32; 3]> {
     Ok([parts[0], parts[1], parts[2]])
 }
 
+fn release_client() -> Result<Client> {
+    let client = Client::builder()
+        .https_only(true)
+        .redirect(Policy::none())
+        .timeout(Duration::from_secs(120))
+        .build()?;
+    Ok(client)
+}
+
+fn latest(client: &Client) -> Result<Manifest> {
+    let manifest: Manifest = serde_json::from_reader(
+        client
+            .get(format!("{BASE}/latest.json"))
+            .timeout(Duration::from_secs(15))
+            .send()?
+            .error_for_status()?
+            .take(65536),
+    )?;
+    version(&manifest.version)?;
+    Ok(manifest)
+}
+
+pub fn versions() {
+    println!("Hanasand CLI  {}", crate::VERSION);
+    match release_client().and_then(|client| latest(&client)) {
+        Ok(m) => {
+            let status = match version(&m.version)
+                .unwrap()
+                .cmp(&version(crate::VERSION).unwrap())
+            {
+                std::cmp::Ordering::Greater => "Run hanasand update",
+                std::cmp::Ordering::Equal => "Up to date",
+                std::cmp::Ordering::Less => "Local build is newer",
+            };
+            println!("Latest release  {}  ·  {status}", m.version);
+        }
+        Err(_) => println!("Latest release unavailable. Try again later."),
+    }
+}
+
 fn installation() -> Result<PathBuf> {
     let path = if cfg!(windows) {
         dirs::data_local_dir()
@@ -135,19 +175,8 @@ fn check(path: &Path, started: Option<&same_file::Handle>) -> Result<Option<Stri
         );
     }
     let original = fs::read(path)?;
-    let client = Client::builder()
-        .https_only(true)
-        .redirect(Policy::none())
-        .timeout(Duration::from_secs(120))
-        .build()?;
-    let manifest: Manifest = serde_json::from_reader(
-        client
-            .get(format!("{BASE}/latest.json"))
-            .timeout(Duration::from_secs(15))
-            .send()?
-            .error_for_status()?
-            .take(65536),
-    )?;
+    let client = release_client()?;
+    let manifest = latest(&client)?;
     if version(&manifest.version)? <= version(crate::VERSION)? {
         return Ok(None);
     }
