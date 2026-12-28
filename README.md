@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.68 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.69 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -367,3 +367,5 @@ In `workers`, Enter opens a live conversation. Scroll with arrows and press Esc 
 Use `mcp add NAME {"command":"/absolute/path","args":[]}` for a trusted stdio server. `mcp NAME` lists tools. `mcp NAME.@resources` and `mcp NAME.@prompts` list resources and prompts. Call `NAME.@read` with a URI object or `NAME.@prompt` with name and arguments. `mcp remove NAME` removes a server.
 
 In a GitHub checkout with authenticated `gh`, use `github issues`, `github issue N`, `github prs`, `github pr N`, `github reviews N`, `github diff N`, `github runs` or `github logs RUN_ID`. The built-in GitHub tool reads repository data. Use `output` for expanded results.
+
+`lsp graph FILE` lists direct dependencies and candidate importers for common Rust, Python, JS and TS syntax. This is a bounded source scan, so aliases, dynamic imports and duplicate module names may need verification. Use `lsp definition`, `lsp refs` and `lsp diagnostics` with a language server for precise results.

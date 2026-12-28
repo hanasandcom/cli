@@ -253,6 +253,9 @@ pub fn run(args: &str) -> Result<String> {
     let (op, arg) = args
         .split_once(' ')
         .context("lsp diagnostics|refs|definition|rename FILE[:LINE:COLUMN]")?;
+    if op == "graph" {
+        return crate::graph::run(arg);
+    }
     let op = match op {
         "refs" | "references" => "references",
         "definition" => "definition",

@@ -1,0 +1,111 @@
+use anyhow::{ensure, Context, Result};
+use std::collections::BTreeSet;
+fn imports(source: &str) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    for line in source.lines().map(str::trim) {
+        let line = line.strip_prefix("pub ").unwrap_or(line);
+        if line.starts_with("//") || line.starts_with('#') {
+            continue;
+        }
+        let dep = if let Some(v) = line
+            .strip_prefix("use ")
+            .or_else(|| line.strip_prefix("mod "))
+        {
+            v.split([';', '{', ' ']).next()
+        } else if let Some((_, s)) = line
+            .split_once("require(")
+            .or_else(|| line.split_once("import("))
+        {
+            s.trim().split(['\'', '"']).nth(1)
+        } else if line.starts_with("import ")
+            || line.starts_with("export ")
+            || line.starts_with("from ")
+        {
+            line.split(['\'', '"']).nth(1).or_else(|| {
+                if line.starts_with("export ") {
+                    None
+                } else {
+                    line.split_whitespace().nth(1)
+                }
+            })
+        } else {
+            None
+        };
+        if let Some(name) = dep {
+            let name = name.trim_end_matches([':', ',', ';']);
+            if !name.is_empty() && name.len() < 256 {
+                found.insert(name.to_owned());
+            }
+        }
+        if found.len() >= 128 {
+            break;
+        }
+    }
+    found
+}
+fn refers(dep: &str, stem: &str) -> bool {
+    let dep = dep.rsplit('/').next().unwrap_or(dep);
+    dep.split("::")
+        .flat_map(|s| s.split('.'))
+        .any(|s| s == stem)
+}
+pub fn run(arg: &str) -> Result<String> {
+    let root = std::env::current_dir()?.canonicalize()?;
+    let path = root.join(arg.trim_matches('"')).canonicalize()?;
+    ensure!(
+        path.starts_with(&root) && path.is_file(),
+        "Select a project file"
+    );
+    let session = crate::auth::session_path()?;
+    let chats = crate::history::root()?;
+    crate::actions::check_target(&path, &session, &chats)?;
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .context("Invalid filename")?;
+    let mut out = vec![format!("{}", path.strip_prefix(&root)?.display())];
+    for dep in imports(&crate::actions::read_text(&path)?) {
+        out.push(format!("  → {dep}"))
+    }
+    let mut remaining = 16 * 1024 * 1024;
+    for file in crate::project::scan(&root) {
+        let p = root.join(&file);
+        if p == path
+            || !matches!(
+                p.extension().and_then(|v| v.to_str()),
+                Some("js" | "jsx" | "ts" | "tsx" | "rs" | "py" | "mjs")
+            )
+        {
+            continue;
+        }
+        let Ok(meta) = p.symlink_metadata() else {
+            continue;
+        };
+        if !meta.is_file()
+            || meta.len() > 1048576
+            || crate::actions::check_target(&p, &session, &chats).is_err()
+        {
+            continue;
+        }
+        if meta.len() > remaining {
+            out.push("Partial scan".into());
+            break;
+        }
+        remaining -= meta.len();
+        if let Ok(s) = crate::actions::read_text(&p) {
+            if s.contains(stem) && imports(&s).iter().any(|d| refers(d, stem)) {
+                out.push(format!("  ← {file}"))
+            }
+        }
+    }
+    Ok(out.join("\n"))
+}
+#[test]
+fn dependencies() {
+    let list=imports("import {bar} from './lib.ts';\nfrom app.model import user\npub mod store;\nuse crate::graph::run;\n// mod ignored;");
+    assert_eq!(list.len(), 4);
+    for key in ["lib", "model", "store", "graph"] {
+        assert!(list.iter().any(|d| refers(d, key)))
+    }
+    assert!(!refers("library.ts", "lib"));
+}

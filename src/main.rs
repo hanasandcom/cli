@@ -19,6 +19,7 @@ mod extensions;
 mod files;
 mod git_tools;
 mod github;
+mod graph;
 mod guest;
 mod history;
 mod live;
@@ -956,6 +957,7 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /resume [number]  Pick a chat or open its number
 /prev  /next      Switch between saved chats
 /history          Read the current transcript
+/lsp graph FILE   Imports and incoming dependencies
 /lsp diagnostics FILE  File diagnostics
 /lsp refs FILE:L:C  References
 /lsp definition FILE:L:C  Definition
