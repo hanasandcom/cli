@@ -103,14 +103,18 @@ assert 'recurring' in s and 'net_amount' in s and '14' in s and len(Path('billin
 
 def run(name):
     prompt,check,files=cases[name]
-    cid=sp.check_output(['docker','run','--platform','linux/amd64','--rm','-d','--cap-drop=ALL','--security-opt=no-new-privileges','--pids-limit=96','--memory=512m','--cpus=1','--user=65534:65534','-e','HOME=/tmp/home','-e','HANASAND_AUTO_UPDATE=0','-v',str(binary)+':/cli:ro','python:3.12-slim','sleep','750'],text=True).strip()
+    cid=sp.check_output(['docker','run','--platform','linux/amd64','--rm','-d','--cap-drop=ALL','--security-opt=no-new-privileges','--pids-limit=96','--memory=512m','--cpus=1','--user=65534:65534','-e','HOME=/tmp/home','-e','HANASAND_AUTO_UPDATE=0','-v',str(binary)+':/cli:ro','python:3.12-slim','sleep','1250'],text=True).strip()
     def cmd(args,stdin='',timeout=20,env=None):
         return sp.run(['docker','exec','-i',*(env or []),cid,*args],input=stdin,text=True,stdout=sp.PIPE,stderr=sp.STDOUT,timeout=timeout)
     try:
         cmd(['python','-'],"from pathlib import Path\nPath('/tmp/test').mkdir()\nfor n,v in "+repr(files)+".items():\n p=Path('/tmp/test')/n;p.parent.mkdir(exist_ok=True);p.write_text(v)\n").check_returncode()
         start=time.time()
         work=['-w','/tmp/test']
-        res=cmd(['/cli','guest','-p',prompt],timeout=650,env=work+['-e','HANASAND_PRINT_CHILD=1'])
+        raw=Path(name+'.raw')
+        with raw.open('wb') as out:
+            res=sp.run(['docker','exec','-i',*work,'-e','HANASAND_PRINT_CHILD=1',cid,'/cli','guest','-p',prompt],stdin=sp.DEVNULL,stdout=out,stderr=sp.STDOUT,timeout=1200)
+        res.stdout=raw.read_text(errors='replace')
+        raw.unlink()
         result=cmd(['python','-'],'from pathlib import Path\n'+check,env=work)
         log=re.sub(r'\x1b\[[0-9;]*[A-Za-z]','',res.stdout)
         Path(name+'.log').write_text(log+'\n'+result.stdout)
