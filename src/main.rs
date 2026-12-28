@@ -10,7 +10,9 @@ mod display;
 mod guest;
 mod history;
 mod live;
+mod model_export;
 mod nav;
+mod picture;
 mod preview;
 mod project;
 mod tasks;
@@ -306,6 +308,12 @@ fn run() -> Result<()> {
         {
             inventory::clear();
         }
+        if let Some(result) = viewer::command(&prompt, &history) {
+            if let Err(e) = result {
+                eprintln!("{}", printable(&e.to_string()));
+            }
+            continue;
+        }
         match library.command(&prompt, &mut history) {
             Ok(true) => continue,
             Err(e) => {
@@ -494,6 +502,8 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /screenshot URL   Save a PNG
 /autotest on|off  Run project tests after file edits (default on)
 /resume-task      Continue interrupted work in this directory
+/image PATH       View PNG or JPEG
+/export [N] FILE  Save scene as .obj, .stl or .gltf
 /3d               Reopen the latest 3D scene in this chat
 /3d SUBJECT       Ask the model for an interactive 3D scene
 /preview          Reopen the latest visualization or inventory

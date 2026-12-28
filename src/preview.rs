@@ -12,20 +12,37 @@ fn vec3(v: &Value) -> Option<V> {
 }
 #[derive(Clone, Copy)]
 pub struct Camera {
+    pub mode: Mode,
     pub yaw: f64,
     pub pitch: f64,
     pub zoom: f64,
 }
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Mode {
+    Shaded,
+    Solid,
+    Wireframe,
+}
+impl Mode {
+    pub fn next(self) -> Self {
+        match self {
+            Self::Shaded => Self::Solid,
+            Self::Solid => Self::Wireframe,
+            Self::Wireframe => Self::Shaded,
+        }
+    }
+}
 impl Default for Camera {
     fn default() -> Self {
         Self {
+            mode: Mode::Shaded,
             yaw: 4f64.atan2(7.),
             pitch: 3f64.atan2(65f64.sqrt()),
             zoom: 1.,
         }
     }
 }
-pub struct Model(Vec<Triangle>);
+pub struct Model(pub(crate) Vec<Triangle>);
 impl Model {
     pub fn new(objects: &[Value]) -> Option<Self> {
         let mut tris = vec![];
@@ -75,6 +92,7 @@ fn geometry(o: &Value, out: &mut Vec<Triangle>) -> Option<()> {
     let sample = |i: usize, j: usize| {
         let phi = std::f64::consts::PI * (j as f64 / levels as f64 - 0.5);
         let (y, r) = match kind {
+            "sphere" if j == 0 || j == levels => (phi.sin() / 2., 0.),
             "sphere" => (phi.sin() / 2., phi.cos() / 2.),
             _ => (
                 if j <= 1 { -0.5 } else { 0.5 },
@@ -87,7 +105,8 @@ fn geometry(o: &Value, out: &mut Vec<Triangle>) -> Option<()> {
                 },
             ),
         };
-        let theta = std::f64::consts::TAU * (i as f64 + if kind == "box" { 0.5 } else { 0. })
+        let theta = std::f64::consts::TAU
+            * ((i % steps) as f64 + if kind == "box" { 0.5 } else { 0. })
             / steps as f64;
         point([r * theta.cos(), y, r * theta.sin()])
     };
@@ -99,8 +118,8 @@ fn geometry(o: &Value, out: &mut Vec<Triangle>) -> Option<()> {
                 sample(i + 1, j + 1),
                 sample(i, j + 1),
             );
-            add([a, b, c]);
-            add([a, c, d]);
+            add([a, c, b]);
+            add([a, d, c]);
         }
     }
     Some(())
@@ -157,6 +176,8 @@ pub fn frame(model: &Model, cam: Camera, w: usize, h: usize, color: bool, full: 
         let light =
             0.4 + 0.65 * ((0.55 - 0.42 * nx - 0.72 * ny) / (1. + nx * nx + ny * ny).sqrt()).max(0.);
         let shade = rgb.map(|v| ((v as f64 + 14.) * light) as u8);
+        let distance = |p: V, q: V| area.abs() / (p[0] - q[0]).hypot(p[1] - q[1]).max(1e-9);
+        let altitudes = [distance(b, c), distance(c, a), distance(a, b)];
         let span =
             |i: usize| a[i].min(b[i]).min(c[i]) as usize..a[i].max(b[i]).max(c[i]).ceil() as usize;
         for y in span(1).start..span(1).end.min(h) {
@@ -169,11 +190,23 @@ pub fn frame(model: &Model, cam: Camera, w: usize, h: usize, color: bool, full: 
                 let z = u * a[2] + v * b[2] + t * c[2];
                 let pixel = &mut pixels[y * w + x];
                 if z > pixel.0 {
-                    *pixel = (z, Some(shade));
+                    let ink = match cam.mode {
+                        Mode::Solid => Some(rgb),
+                        Mode::Shaded => Some(shade),
+                        Mode::Wireframe => [u, v, t]
+                            .into_iter()
+                            .zip(altitudes)
+                            .any(|(w, d)| w * d <= 0.65)
+                            .then_some(rgb.map(|n| n.max(96))),
+                    };
+                    *pixel = (z, ink);
                 }
             }
         }
     }
+    cells(&pixels, w, color, full)
+}
+pub(crate) fn cells(pixels: &[(f64, Option<Color>)], w: usize, color: bool, full: bool) -> String {
     let mut out = String::new();
     for line in pixels.chunks_exact(2 * w) {
         if !full && line.iter().all(|p| p.1.is_none()) {
@@ -280,6 +313,11 @@ mod tests {
         let render = |cam| frame(&model, cam, 64, 32, false, true);
         let mut cam = Camera::default();
         let start = render(cam);
+        cam.mode = Mode::Wireframe;
+        assert_ne!(start, render(cam));
+        cam.mode = Mode::Solid;
+        assert_ne!(start, render(cam));
+        cam.mode = Mode::Shaded;
         cam.yaw += 1.;
         assert_ne!(start, render(cam));
         cam = Camera::default();

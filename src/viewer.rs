@@ -26,7 +26,7 @@ fn sections(m: &Message) -> impl Iterator<Item = &Value> {
 pub fn has_scene(m: &Message) -> bool {
     sections(m).next().is_some()
 }
-struct Screen(bool);
+pub(crate) struct Screen(pub(crate) bool);
 impl Drop for Screen {
     fn drop(&mut self) {
         let _ = execute!(
@@ -68,6 +68,53 @@ fn models_for(m: &Message) -> Vec<Model> {
         .take(6)
         .filter_map(|s| Model::new(s["objects"].as_array()?))
         .collect()
+}
+pub fn command(prompt: &str, history: &[Message]) -> Option<Result<()>> {
+    let raw = prompt.strip_prefix('/').unwrap_or(prompt);
+    let (cmd, arg) = raw.split_once(' ').unwrap_or((raw, ""));
+    let (number, arg) = match cmd {
+        "image" => (1, arg),
+        "export" => {
+            let numbered = arg
+                .split_once(' ')
+                .and_then(|(s, path)| s.parse::<usize>().ok().map(|n| (n, path)));
+            let pair = numbered.unwrap_or((1, arg));
+            if !prompt.starts_with('/')
+                && !matches!(
+                    pair.1.trim_end_matches('"').rsplit('.').next(),
+                    Some("obj" | "gltf" | "stl")
+                )
+            {
+                return None;
+            }
+            pair
+        }
+        _ => return None,
+    };
+    Some((|| {
+        let arg = arg.trim().trim_matches('"');
+        anyhow::ensure!(!arg.is_empty(), "Missing path");
+        let path = std::path::absolute(arg)?;
+        crate::actions::check_target(
+            &path,
+            &crate::auth::session_path()?,
+            &crate::history::root()?,
+        )?;
+        if cmd == "image" {
+            return crate::picture::show(&path);
+        }
+        let scene = history
+            .iter()
+            .rev()
+            .find(|m| has_scene(m))
+            .ok_or_else(|| anyhow::anyhow!("No scene"))?;
+        let models = models_for(scene);
+        let model = number
+            .checked_sub(1)
+            .and_then(|n| models.get(n))
+            .ok_or_else(|| anyhow::anyhow!("Unknown scene"))?;
+        crate::model_export::save(model, &path)
+    })())
 }
 fn count(m: &Message) -> usize {
     sections(m)
@@ -125,6 +172,7 @@ fn show(
                     if models.len() > 1 { "Tab next" } else { "" }
                 )
             };
+            let label = format!("{:?}  {label}", cam.mode);
             write!(out, "{}", label.chars().take(w - 1).collect::<String>())?;
             let img = frame(
                 &models[index],
@@ -143,9 +191,9 @@ fn show(
             }
             queue!(out, MoveTo(0, (h - 1) as u16))?;
             let keys = if updates.is_some() {
-                "Drag/arrows rotate   +/- zoom   R reset   Esc hide   Ctrl+C cancel"
+                "M mode   Drag orbit   +/- zoom   Esc hide   Ctrl+C cancel"
             } else {
-                "Drag / arrows rotate   Wheel / +/- zoom   R reset   Esc back"
+                "M mode   Drag orbit   Wheel zoom   R reset   Esc back"
             };
             write!(out, "{}", keys.chars().take(w - 1).collect::<String>())?;
         }
@@ -197,6 +245,7 @@ fn show(
                     }
                     match k.code {
                         KeyCode::Char('q' | 'Q') | KeyCode::Enter => return Ok(Resume::Hidden),
+                        KeyCode::Char('m' | 'M') => cam.mode = cam.mode.next(),
                         KeyCode::Left => cam.yaw -= 0.15,
                         KeyCode::Right => cam.yaw += 0.15,
                         KeyCode::Up => cam.pitch += 0.12,

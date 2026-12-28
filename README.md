@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.18 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.19 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -117,3 +117,9 @@ Use `restart` to relaunch the CLI. Guest sessions start fresh. Type to filter ch
 ## Background work
 
 Signed in, use `background TASK`, `tasks`, `task ID` and `cancel ID` to start, list, watch and stop agents. Esc closes the progress view. Jobs run with your OS permissions, including file actions and automatic checks. Job transcripts are local, unencrypted and scoped to the account and project directory in chats/.tasks.
+
+## Images and 3D files
+
+`image screenshot.png` opens a local PNG or JPEG. Drag or use arrows to pan, wheel or +/- to zoom, R to fit and Esc to close. The reader accepts files up to 64 MiB, dimensions up to 16,384 per axis and a 128 MiB decoder budget. Terminal colors and character resolution limit detail.
+
+In the 3D viewer, press M to cycle shaded, solid and wireframe modes. Drag to orbit and scroll to zoom. Back in chat, `export model.gltf` saves the first rendered scene of the latest model. Use `export 2 model.obj` for its second scene. Exports use the viewer's original triangle geometry and scene units, independent of camera and display mode. Embedded glTF preserves vertex colors. OBJ and binary STL contain geometry only. STL files may need mesh repair for printing. Choose a new filename. The direct-file checkpoint limit applies.

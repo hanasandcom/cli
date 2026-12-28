@@ -1,10 +1,12 @@
 [package]
 name = "hanasand"
-version = "0.1.18"
+version = "0.1.19"
 edition = "2021"
 publish = false
 
 [dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+base64 = "0.22"
 tungstenite = { version = "0.28", features = ["rustls-tls-webpki-roots"] }
 anyhow = "1"
 crossterm = "0.29"
