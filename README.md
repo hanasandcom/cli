@@ -82,7 +82,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.103 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.104 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -449,3 +449,5 @@ Paste a screenshot with Ctrl+V when the terminal forwards that key, or use `/pas
 `web network` lists the last 100 responses and failures in the isolated tab. `web diagnose` combines failed requests, console errors, overflow and broken images. Failed workflows include diagnostics. Network rows omit headers, queries and bodies.
 
 `fleet local :: run tests | staging /srv/app :: inspect health` launches 2–4 signed-in agents concurrently, one assignment per workspace. SSH targets use existing host keys and Python 3 on the remote. Esc detaches the display. `dashboard` keeps status, logs and controls.
+
+Use `timings` to rank tool time from the last prompt. `bench COMMAND` executes a repeatable local workload five times and shows median, range and elapsed-time change from its previous run in this session. Use read-only commands.

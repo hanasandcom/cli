@@ -310,6 +310,7 @@ pub fn respond(
     mut execute: impl FnMut(&str) -> Option<Result<String>>,
 ) -> Result<()> {
     let _turn = crate::plan::begin();
+    crate::bench::begin();
     let mut checkpoint = None;
     let mut needs_check = false;
     let mut repairs = 0;
@@ -336,6 +337,7 @@ pub fn respond(
         ensure!(!crate::interrupt::cancelled(), "Cancelled");
         let (message, resume) = crate::live::finish(reply);
         // A visualization caption is display data, even when it resembles JSON.
+        let action_start = std::time::Instant::now();
         let action = if message.preview.is_some() {
             None
         } else {
@@ -423,6 +425,7 @@ pub fn respond(
                     .iter()
                     .find_map(|k| obj[*k].as_str())
                     .unwrap_or_default();
+                crate::bench::record(name, action_start.elapsed());
                 crate::ui::event(&format!("{name}  {target}"));
             }
         }

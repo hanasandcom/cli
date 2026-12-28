@@ -3,6 +3,7 @@ mod activity;
 mod agents;
 mod audit;
 mod auth;
+mod bench;
 mod bridge;
 mod chat;
 mod checkpoints;
@@ -635,6 +636,14 @@ fn run() -> Result<()> {
             }
             _ => {}
         }
+        match bench::command(&prompt) {
+            Ok(true) => continue,
+            Err(e) => {
+                eprintln!("{}", printable(&e.to_string()));
+                continue;
+            }
+            Ok(false) => {}
+        }
         match audit::command(&prompt) {
             Ok(true) => continue,
             Err(e) => {
@@ -907,7 +916,7 @@ Tab completes commands, paths, models and agent names. Up/Down recall prompts. A
 /handoff [NOTE]   Sync workspace progress and show link
 /takeover URL     Open synced chat · continue URL resumes work
 /doctor           Check local tools
-/benchmark        Measure local performance
+/benchmark        CLI timings · bench COMMAND compares five runs\n/timings          Slowest tools this turn
 /usage            Session tokens and costs
 /models [NAME]    List models or select one · auto resets
 /rates IN OUT     USD per million tokens
