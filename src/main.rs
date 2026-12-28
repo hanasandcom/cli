@@ -742,6 +742,7 @@ fn run() -> Result<()> {
         if matches!(prompt.as_str(), "queue run" | "/queue run") {
             prompt = plan::next().ok_or_else(|| anyhow::anyhow!("Queue empty"))?;
         }
+        timeline::capture();
         history.push(Message::new("user", prompt));
         library.task_save(&history)?;
         let mut split = if attachment.is_none() && !guest {

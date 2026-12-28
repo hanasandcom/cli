@@ -355,6 +355,7 @@ pub fn respond(
             crate::viewer::completed(history.last().unwrap(), resume)?;
             if !failed && !crate::interrupt::cancelled() {
                 if let Some(next) = crate::plan::next() {
+                    crate::timeline::capture();
                     println!("› {}", crate::printable(&next));
                     history.push(Message::new("user", next));
                     save(history)?;
