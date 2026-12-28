@@ -253,7 +253,7 @@ pub fn run(args: &str) -> Result<String> {
     let (op, arg) = args
         .split_once(' ')
         .context("lsp diagnostics|refs|definition|rename FILE[:LINE:COLUMN]")?;
-    if op == "graph" {
+    if matches!(op, "impact" | "graph") {
         return crate::graph::run(arg);
     }
     let op = match op {

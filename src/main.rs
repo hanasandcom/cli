@@ -482,6 +482,13 @@ fn run() -> Result<()> {
             }
             Ok(false) => {}
         }
+        if let Some(path) = prompt.trim_start_matches('/').strip_prefix("impact ") {
+            match graph::run(path) {
+                Ok(text) => println!("{}", printable(&text)),
+                Err(e) => eprintln!("{}", printable(&e.to_string())),
+            }
+            continue;
+        }
         match github::command(&prompt).and_then(|done| {
             if done {
                 Ok(true)
@@ -885,7 +892,7 @@ const HELP: &str = r#"Type commands with or without a slash. Esc or Ctrl+C retur
 Tab completes commands, paths, models and agent names. Up/Down recall prompts. Alt+Enter or Shift+Enter adds a line.
 ~ indicates estimated output tokens (four characters per token).
 /plan             Current steps
-/queue            List pending follow-ups
+/impact PATH      Trace dependencies\n/queue            List pending follow-ups
 /queue add TEXT   Queue a prompt
 /queue edit N TEXT  Replace prompt
 /queue drop N     Remove prompt

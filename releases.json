@@ -1,4 +1,5 @@
 [
+  ["0.1.97", "Trace change impact through project dependencies."],
   ["0.1.96", "Continue interrupted local prompts in detached workers and reconnect on startup."],
   ["0.1.95", "Verify complete task patches and retry repairs before completion."],
   ["0.1.94", "Preserve the active request, plan and diagnostics in long chats."],

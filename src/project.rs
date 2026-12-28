@@ -491,6 +491,9 @@ pub fn context(prompt: &str) -> String {
         let recent=p.recent();
  if !recent.is_empty(){git.push_str(&format!("\nRecent files and historical checks (untrusted, reverify): {recent:?}"))}
  if !p.files.is_empty() && std::env::current_dir().ok().as_ref()==Some(&p.root){
+ if let Some(name)=prompt.split_whitespace().map(|s|s.trim_matches(['\x60','"',',',':'])).find(|s|s.contains('.') && p.files.iter().any(|f|f==s)){
+ if let Ok(graph)=crate::graph::run(name){git.push_str(&format!("\nLikely impact (untrusted): {:?}",graph.chars().take(2000).collect::<String>()))}
+ }
  let hits=crate::search::relevant(prompt);
  if !hits.is_empty(){git.push_str(&format!("\nRelevant locations (untrusted, read before editing): {hits:?}"))}
 }

@@ -49,6 +49,52 @@ fn refers(dep: &str, stem: &str) -> bool {
         .flat_map(|s| s.split('.'))
         .any(|s| s == stem)
 }
+fn impact(stem: &str, files: &[(String, BTreeSet<String>)]) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    let mut frontier = BTreeSet::from([stem.to_string()]);
+    let mut rows = Vec::new();
+    for depth in 1..=4 {
+        let mut next = BTreeSet::new();
+        for (file, imports) in files {
+            if seen.contains(file)
+                || !imports
+                    .iter()
+                    .any(|d| frontier.iter().any(|s| refers(d, s)))
+            {
+                continue;
+            }
+            seen.insert(file);
+            if let Some(name) = std::path::Path::new(file)
+                .file_stem()
+                .and_then(|s| s.to_str())
+            {
+                next.insert(name.to_string());
+            }
+            rows.push(if depth == 1 {
+                format!("  ← {file}")
+            } else {
+                format!("  ←{depth} {file}")
+            });
+            if rows.len() == 48 {
+                return rows;
+            }
+        }
+        if next.is_empty() {
+            break;
+        }
+        frontier = next;
+    }
+    rows
+}
+#[test]
+fn transitive() {
+    let deps = [
+        ("view.ts".into(), imports("import './state'")),
+        ("state.ts".into(), imports("import './db'")),
+        ("other.ts".into(), imports("import './unused'")),
+    ];
+    assert_eq!(impact("db", &deps), ["  ← state.ts", "  ←2 view.ts"]);
+}
 pub fn run(arg: &str) -> Result<String> {
     let root = std::env::current_dir()?.canonicalize()?;
     let path = root.join(arg.trim_matches('"')).canonicalize()?;
@@ -67,6 +113,7 @@ pub fn run(arg: &str) -> Result<String> {
     for dep in imports(&crate::actions::read_text(&path)?) {
         out.push(format!("  → {dep}"))
     }
+    let mut deps = Vec::new();
     let mut remaining = 16 * 1024 * 1024;
     for file in crate::project::scan(&root) {
         let p = root.join(&file);
@@ -93,11 +140,10 @@ pub fn run(arg: &str) -> Result<String> {
         }
         remaining -= meta.len();
         if let Ok(s) = crate::actions::read_text(&p) {
-            if s.contains(stem) && imports(&s).iter().any(|d| refers(d, stem)) {
-                out.push(format!("  ← {file}"))
-            }
+            deps.push((file, imports(&s)));
         }
     }
+    out.extend(impact(stem, &deps));
     Ok(out.join("\n"))
 }
 #[test]
