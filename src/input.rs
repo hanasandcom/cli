@@ -173,7 +173,20 @@ impl Line {
     }
 }
 
+pub fn clear_screen() -> io::Result<()> {
+    execute!(
+        io::stdout(),
+        Clear(ClearType::All),
+        crossterm::cursor::MoveTo(0, 0)
+    )
+}
 pub fn read_line(prompt: &str) -> Result<String> {
+    read_prompt(prompt, false)
+}
+pub fn read_menu() -> Result<String> {
+    read_prompt("Choose a number or type a command (Esc quits) › ", true)
+}
+fn read_prompt(prompt: &str, menu: bool) -> Result<String> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         print!("{prompt}");
         io::stdout().flush()?;
@@ -193,6 +206,10 @@ pub fn read_line(prompt: &str) -> Result<String> {
     loop {
         match event::read()? {
             Event::Key(key) if key.kind == KeyEventKind::Release => {}
+            Event::Key(key) if menu && key.code == KeyCode::Esc => {
+                io::stdout().write_all(b"\r\n")?;
+                return Ok("/exit".into());
+            }
             Event::Key(key) if cancel_key(key) => {
                 crate::interrupt::cancel();
                 line = Line::default();
@@ -208,6 +225,13 @@ pub fn read_line(prompt: &str) -> Result<String> {
                     bail!("Input closed");
                 }
                 line.edit(KeyEvent::from(KeyCode::Delete));
+            }
+            Event::Key(key)
+                if key.modifiers.contains(KeyModifiers::CONTROL)
+                    && matches!(key.code, KeyCode::Char('l' | 'L')) =>
+            {
+                clear_screen()?;
+                row = 0;
             }
             Event::Key(key) => line.edit(key),
             Event::Paste(text) => line.insert(&text),

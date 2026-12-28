@@ -375,7 +375,7 @@ impl Library {
                     display(history, usize::MAX);
                     true
                 }
-                "/new" | "/clear" | "/delete" => {
+                "/new" | "/delete" => {
                     history.truncate(1);
                     println!("Started a fresh guest chat.");
                     true
@@ -401,7 +401,7 @@ impl Library {
                 }
                 display(history, usize::MAX)
             }
-            "/clear" | "/new" => {
+            "/new" => {
                 self.active = None;
                 history.truncate(1);
                 println!("New chat. Use /chats to return to a saved conversation.");
@@ -476,6 +476,10 @@ impl Library {
                         } else {
                             arg.to_owned()
                         };
+                        if pick && crate::commands::route(&choice) == "/clear" {
+                            crate::input::clear_screen()?;
+                            return Ok(true);
+                        }
                         if choice.is_empty() {
                             return Ok(true);
                         }

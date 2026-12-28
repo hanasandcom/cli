@@ -61,7 +61,12 @@ pub fn targets(rows: &Value) -> String {
     }
     out
 }
-pub fn request(id: String, messages: Value, stream: &Sender<String>) -> Result<Option<Message>> {
+pub fn request(
+    id: String,
+    messages: Value,
+    scene: bool,
+    stream: &Sender<String>,
+) -> Result<Option<Message>> {
     let anonymous = guest::active();
     let url = if anonymous {
         "wss://api.hanasand.com/api/client/ws/gpt?guest=1&cli=1"
@@ -126,7 +131,7 @@ pub fn request(id: String, messages: Value, stream: &Sender<String>) -> Result<O
                 || (!anonymous && kind == "auth_ok")
             {
                 stream.send(String::new())?;
-                ws.send(Frame::text(json!({"type":"prompt_request","messages":messages,"conversationId":id,"assistantMessageId":turn,"priority":"normal","temperature":0.25}).to_string()))?;
+                ws.send(Frame::text(json!({"type":"prompt_request","scene3d":scene,"messages":messages,"conversationId":id,"assistantMessageId":turn,"priority":"normal","temperature":0.25}).to_string()))?;
                 sent = true;
                 last = Instant::now();
             }
@@ -208,7 +213,17 @@ pub fn request(id: String, messages: Value, stream: &Sender<String>) -> Result<O
             "prompt_complete" => {
                 output.preview = e["artifacts"]
                     .as_array()
-                    .and_then(|items| items.iter().find(|a| a["kind"] == "visualization"))
+                    .and_then(|items| {
+                        items
+                            .iter()
+                            .find(|a| {
+                                a["kind"] == "visualization"
+                                    && a["data"]["sections"].as_array().is_some_and(|parts| {
+                                        parts.iter().any(|p| p["type"] == "scene3d")
+                                    })
+                            })
+                            .or_else(|| items.iter().find(|a| a["kind"] == "visualization"))
+                    })
                     .map(|a| a["data"].clone());
                 if let Some(text) = e["content"].as_str().filter(|s| !s.is_empty()) {
                     if visible == Some(true) && output.content != text {

@@ -8,8 +8,7 @@ mod guest;
 mod history;
 mod live;
 mod preview;
-mod scene;
-mod vehicle;
+mod viewer;
 fn show_preview(msg: &chat::Message) {
     if let Some(rows) = &msg.targets {
         print!("{}", live::targets(rows));
@@ -32,15 +31,15 @@ use std::{
 
 use input::read_line;
 
-fn menu() -> Result<String> {
+fn menu(label: &str) -> Result<String> {
     loop {
         let account_action = if guest::active() {
             "Sign in"
         } else {
             "Log out"
         };
-        println!("\nHanasand AI  ·  Main menu\n\n  1  Return to chat     2  New chat\n  3  Switch chats       4  View history\n  5  Subagents          6  Settings and help\n  7  {account_action}            8  Quit\n");
-        let answer = read_line("Choose a number or type a command › ")?;
+        println!("\nHanasand AI  ·  Main menu  ·  {label}\n\n  1  Return to chat     2  New chat\n  3  Switch chats       4  View history\n  5  Subagents          6  Settings and help\n  7  {account_action}            8  Quit\n");
+        let answer = input::read_menu()?;
         if interrupt::take() {
             continue;
         }
@@ -139,12 +138,15 @@ fn run() -> Result<()> {
     update::background();
     let cwd = env::current_dir()?;
     println!("Hanasand AI  {VERSION}  •  {:?}", cwd);
-    let (client, first, account) = if matches!(args.as_str(), "guest" | "--guest") {
+    let (client, first, account, label) = if matches!(args.as_str(), "guest" | "--guest") {
         auth::guest()?
     } else {
         auth::start(args != "login")?
     };
     let guest = account.is_empty();
+    if !guest {
+        println!("Signed in as {label}");
+    }
     let _guest_lock = if guest { Some(guest::acquire()?) } else { None };
     let client = std::rc::Rc::new(std::cell::RefCell::new(client));
     let mut library = history::Library::open(&account, sync::Cloud(client.clone()))?;
@@ -170,7 +172,7 @@ fn run() -> Result<()> {
     )];
     loop {
         let mut prompt = if interrupt::take() {
-            menu()?
+            menu(&label)?
         } else {
             match initial.take() {
                 Some(s) => s,
@@ -178,16 +180,20 @@ fn run() -> Result<()> {
             }
         };
         if interrupt::take() {
-            prompt = menu()?
+            prompt = menu(&label)?
         }
         let mut prompt = commands::route(&prompt);
         if prompt == "/menu" {
-            prompt = menu()?;
+            prompt = menu(&label)?;
         }
         if prompt.is_empty() {
             continue;
         }
 
+        if prompt == "/clear" {
+            input::clear_screen()?;
+            continue;
+        }
         match library.command(&prompt, &mut history) {
             Ok(true) => continue,
             Err(e) => {
@@ -198,13 +204,22 @@ fn run() -> Result<()> {
         }
         match prompt.as_str() {
             "" => continue,
+            "/3d" => {
+                if let Some(m) = history.iter().rev().find(|m| viewer::has_scene(m)) {
+                    viewer::open(m)?;
+                } else {
+                    println!("Describe a model with 3d SUBJECT.");
+                }
+                continue;
+            }
             "/preview" => {
                 if let Some(m) = history
                     .iter()
                     .rev()
                     .find(|m| m.preview.is_some() || m.targets.is_some())
                 {
-                    show_preview(m)
+                    show_preview(m);
+                    viewer::open(m)?;
                 } else {
                     println!("No model or tool preview in this chat yet.")
                 }
@@ -340,10 +355,11 @@ fn main() {
     }
 }
 
-const HELP: &str = r#"Type commands with or without a slash. Esc or Ctrl+C returns to the menu.
+const HELP: &str = r#"Type commands with or without a slash. Esc or Ctrl+C returns to the menu. Esc in the menu quits.
 /menu             Open the main menu
-/3d SUBJECT       Generate a compact 3D scene
-/preview          Show the last visualization or inventory again
+/3d               Reopen the latest 3D scene in this chat
+/3d SUBJECT       Ask the model for an interactive 3D scene
+/preview          Reopen the latest visualization or inventory
 /version          Show installed version
 /update           Check for updates
 /chats [text]     List account chats or filter by title
@@ -352,6 +368,7 @@ const HELP: &str = r#"Type commands with or without a slash. Esc or Ctrl+C retur
 /resume [number]  Pick a chat or open its number
 /prev  /next      Switch between saved chats
 /history          Read the current transcript
+/clear            Clear screen without leaving chat (Ctrl+L)
 /new              Start a new chat
 /rename TITLE     Change this chat's title
 /delete           Delete this chat on all devices after confirmation

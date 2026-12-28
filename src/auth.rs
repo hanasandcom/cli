@@ -27,6 +27,8 @@ const AUTH_TIMEOUT: Duration = Duration::from_secs(20);
 struct Session {
     id: String,
     token: String,
+    #[serde(default)]
+    username: Option<String>,
 }
 
 impl Session {
@@ -156,14 +158,15 @@ fn refresh(session: &Session) -> Result<Option<Session>> {
 }
 
 pub fn login() -> Result<(Client, bool, String)> {
-    start(false)
+    let (client, fresh, id, _) = start(false)?;
+    Ok((client, fresh, id))
 }
 
-pub fn guest() -> Result<(Client, bool, String)> {
-    Ok((client(None)?, true, String::new()))
+pub fn guest() -> Result<(Client, bool, String, String)> {
+    Ok((client(None)?, true, String::new(), "Guest".into()))
 }
 
-pub fn start(allow_guest: bool) -> Result<(Client, bool, String)> {
+pub fn start(allow_guest: bool) -> Result<(Client, bool, String, String)> {
     let path = session_path()?;
     let saved = load(&path)?;
     let valid = saved.as_ref().map(refresh).transpose()?.flatten();
@@ -181,7 +184,20 @@ pub fn start(allow_guest: bool) -> Result<(Client, bool, String)> {
     }
     *CURRENT.lock().unwrap() =
         Some(serde_json::json!({"type":"auth","id":session.id,"token":session.token}));
-    Ok((authenticated, fresh, session.id))
+    let name = session
+        .username
+        .as_deref()
+        .filter(|x| !x.trim().is_empty())
+        .unwrap_or(&session.id)
+        .trim()
+        .trim_start_matches('@');
+    let label = format!(
+        "@{}",
+        crate::printable(name)
+            .split_whitespace()
+            .collect::<String>()
+    );
+    Ok((authenticated, fresh, session.id, label))
 }
 
 pub fn logout() -> Result<()> {
@@ -211,6 +227,7 @@ mod tests {
         let mut s = Session {
             id: "//example.com/?#".into(),
             token: "sample".into(),
+            username: None,
         };
         let headers = s.headers()?;
         assert_eq!(headers["id"], s.id);
@@ -235,6 +252,7 @@ mod tests {
         let mut s = Session {
             id: "user".into(),
             token: "sample".into(),
+            username: None,
         };
         save(&path, &s)?;
         s.token = "refreshed".into();

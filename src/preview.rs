@@ -10,12 +10,30 @@ fn vec3(v: &Value) -> Option<V> {
     let a = [v[0].as_f64()?, v[1].as_f64()?, v[2].as_f64()?];
     a.iter().all(|n| n.abs() <= 1000.).then_some(a)
 }
-fn project([x, y, z]: V) -> V {
-    [
-        (7. * x - 4. * z) / 65f64.sqrt(),
-        (12. * x - 65. * y + 21. * z) / 4810f64.sqrt(),
-        (4. * x + 3. * y + 7. * z) / 74f64.sqrt(),
-    ]
+#[derive(Clone, Copy)]
+pub struct Camera {
+    pub yaw: f64,
+    pub pitch: f64,
+    pub zoom: f64,
+}
+impl Default for Camera {
+    fn default() -> Self {
+        Self {
+            yaw: 4f64.atan2(7.),
+            pitch: 3f64.atan2(65f64.sqrt()),
+            zoom: 1.,
+        }
+    }
+}
+pub struct Model(Vec<Triangle>);
+impl Model {
+    pub fn new(objects: &[Value]) -> Option<Self> {
+        let mut tris = vec![];
+        for obj in objects.iter().take(96) {
+            geometry(obj, &mut tris)?;
+        }
+        (!tris.is_empty()).then_some(Self(tris))
+    }
 }
 fn geometry(o: &Value, out: &mut Vec<Triangle>) -> Option<()> {
     let hex = o["color"].as_str()?.strip_prefix('#')?;
@@ -23,7 +41,7 @@ fn geometry(o: &Value, out: &mut Vec<Triangle>) -> Option<()> {
         return None;
     }
     let [_, r, g, b] = u32::from_str_radix(hex, 16).ok()?.to_be_bytes();
-    let mut add = |points: [V; 3]| out.push((points.map(project), [r, g, b]));
+    let mut add = |points: [V; 3]| out.push((points, [r, g, b]));
     let kind = o["type"].as_str()?;
     if kind == "mesh" {
         let verts = o["vertices"].as_array()?;
@@ -89,13 +107,22 @@ fn geometry(o: &Value, out: &mut Vec<Triangle>) -> Option<()> {
 }
 
 fn scene(objects: &[Value], w: usize, h: usize, color: bool) -> String {
-    let mut tris = Vec::new();
-    for obj in objects.iter().take(96) {
-        geometry(obj, &mut tris);
-    }
-    if tris.is_empty() {
-        return String::new();
-    }
+    Model::new(objects)
+        .map(|model| frame(&model, Camera::default(), w, h, color, false))
+        .unwrap_or_default()
+}
+pub fn frame(model: &Model, cam: Camera, w: usize, h: usize, color: bool, full: bool) -> String {
+    let (sy, cy) = cam.yaw.sin_cos();
+    let (sp, cp) = cam.pitch.sin_cos();
+    let project = |[x, y, z]: V| {
+        let depth = sy * x + cy * z;
+        [cy * x - sy * z, sp * depth - cp * y, cp * depth + sp * y]
+    };
+    let tris: Vec<_> = model
+        .0
+        .iter()
+        .map(|(tri, c)| (tri.map(project), *c))
+        .collect();
     let mut lo = [f64::INFINITY; 2];
     let mut hi = [f64::NEG_INFINITY; 2];
     for (face, _) in &tris {
@@ -106,8 +133,9 @@ fn scene(objects: &[Value], w: usize, h: usize, color: bool) -> String {
             }
         }
     }
-    let scale = ((w - 2) as f64 / (hi[0] - lo[0]).max(1e-8))
-        .min((h - 2) as f64 / (hi[1] - lo[1]).max(1e-8));
+    let scale = cam.zoom
+        * ((w - 2) as f64 / (hi[0] - lo[0]).max(1e-8))
+            .min((h - 2) as f64 / (hi[1] - lo[1]).max(1e-8));
     let mut pixels = vec![(f64::NEG_INFINITY, None); w * h];
     for (face, rgb) in tris {
         let [a, b, c] = face.map(|[x, y, z]| {
@@ -131,8 +159,8 @@ fn scene(objects: &[Value], w: usize, h: usize, color: bool) -> String {
         let shade = rgb.map(|v| ((v as f64 + 14.) * light) as u8);
         let span =
             |i: usize| a[i].min(b[i]).min(c[i]) as usize..a[i].max(b[i]).max(c[i]).ceil() as usize;
-        for y in span(1) {
-            for x in span(0) {
+        for y in span(1).start..span(1).end.min(h) {
+            for x in span(0).start..span(0).end.min(w) {
                 let weight = |p, q| edge(p, q, x as f64 + 0.5, y as f64 + 0.5) / area;
                 let (u, v, t) = (weight(b, c), weight(c, a), weight(a, b));
                 if u.min(v).min(t) < -1e-8 {
@@ -148,7 +176,7 @@ fn scene(objects: &[Value], w: usize, h: usize, color: bool) -> String {
     }
     let mut out = String::new();
     for line in pixels.chunks_exact(2 * w) {
-        if line.iter().all(|p| p.1.is_none()) {
+        if !full && line.iter().all(|p| p.1.is_none()) {
             continue;
         }
         let mut last = (None, None);
@@ -245,6 +273,25 @@ pub fn render(value: &Value) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn orbit_zoom_and_clip() {
+        let obj = json!({"type":"box","size":[4,2,1],"position":[7,-4,3],"color":"#2399CC"});
+        let model = Model::new(&[obj]).unwrap();
+        let render = |cam| frame(&model, cam, 64, 32, false, true);
+        let mut cam = Camera::default();
+        let start = render(cam);
+        cam.yaw += 1.;
+        assert_ne!(start, render(cam));
+        cam = Camera::default();
+        cam.pitch -= 0.7;
+        assert_ne!(start, render(cam));
+        cam.zoom = 8.;
+        let zoom = render(cam);
+        assert_eq!(zoom.lines().count(), 16);
+        assert!(zoom.lines().all(|line| line.chars().count() == 64));
+        cam.zoom = 0.25;
+        assert_ne!(zoom, render(cam));
+    }
     #[test]
     fn projects_web_solids() {
         for kind in ["box", "sphere", "cone", "cylinder"] {

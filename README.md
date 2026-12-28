@@ -38,11 +38,13 @@ The CLI stores a bearer session in the user configuration directory under `hanas
 
 ## Chats and subagents
 
-The CLI streams web model replies and shows tool events as they arrive. Ask “How many VMs do I have?” or “List my hosts” when signed in. Ask for a 3D visualization to see a shaded static terminal view. Try `3d blue sports car` for an immediate procedural vehicle, or `3d SUBJECT` to ask the model for other geometry. If the web model rejects a car scene, the CLI can show its local vehicle instead. Use `preview` to repeat the most recent inventory or visualization, including a saved web preview. The terminal buffers local JSON actions until they are complete. If the WebSocket upgrade is unavailable, standard HTTP chat has fewer tools.
+The CLI streams web model replies and shows tool events as they arrive. Ask “How many VMs do I have?” or “List my hosts” when signed in. Type `3d SUBJECT` or ask the model for a 3D visualization. The viewer opens when a new scene arrives. Drag or use the arrow keys to rotate, scroll or use + and - to zoom, and press R to reset. Tab cycles through scenes. Press Esc or Q to return to chat. Use `3d` alone to reopen the last scene or `preview` to reopen a preview, including scenes from synced web chats. The viewer uses the model's geometry and runs locally without a GPU. The terminal buffers local JSON actions until they are complete. If the WebSocket upgrade is unavailable, standard HTTP chat has fewer tools.
+
+Use `clear`, `/clear` or Ctrl+L to clear the screen while keeping your chat. Use `new` for a fresh conversation.
 
 At the prompt, every command also works without the slash. Try `chats`, `show me my chats` or `vis meg chattene mine`, then `resume 2` and `history`. Type `help` for the command list.
 
-Press Esc or Ctrl+C to open the main menu, or type `menu`. Cmd+C works if the terminal forwards the shortcut. Many macOS terminals reserve it for Copy. Interrupting a request cannot undo changes already made.
+Press Esc or Ctrl+C to open the main menu, or type `menu`. Press Esc in the menu to quit. Cmd+C works if the terminal forwards the shortcut. Many macOS terminals reserve it for Copy. Interrupting a request cannot undo changes already made.
 
 Run `chat chats` to choose a saved chat or `chat -c` to resume the latest. In a session, use `/chats` to list conversations, `/chats text` to filter by title, `/resume 2` to switch, and `/prev` or `/next` to cycle. Use `/history` to read the transcript, `/rename TITLE` to set a title and `/new` to start fresh. Resuming keeps your current working directory. Logout retains history. Use `/delete` to remove an owned chat across devices after confirming.
 
@@ -78,4 +80,4 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.6 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.7 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.

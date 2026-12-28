@@ -112,9 +112,9 @@ pub fn request(client: &Client, history: &[Message]) -> Result<Option<String>> {
     let latest = clean.last().context("No prompt")?.content.clone();
     let answer = crate::guest::wait(move |stream| {
         if let Some(subject) = latest.strip_prefix("/3d ") {
-            return scene_request(client, subject, stream);
+            return scene_request(id, subject, &stream);
         }
-        match crate::live::request(id, messages, &stream) {
+        match crate::live::request(id.clone(), messages, false, &stream) {
             Ok(answer) => Ok(answer),
             Err(error)
                 if error.downcast_ref::<tungstenite::Error>().is_some_and(|e| {
@@ -128,10 +128,11 @@ pub fn request(client: &Client, history: &[Message]) -> Result<Option<String>> {
             Err(error)
                 if (error.to_string().contains("valid visualization")
                     || error.to_string().contains("unverified geometry"))
+                    && latest.to_lowercase().contains("3d")
                     && !latest.starts_with("Local result") =>
             {
-                stream.send("\0Retrying with simpler 3D shapes…\n".into())?;
-                scene_request(client, &latest, stream)
+                stream.send("\0Retrying with the 3D visualization model…\n".into())?;
+                scene_request(id, &latest, &stream)
             }
             Err(error)
                 if error
@@ -150,18 +151,18 @@ pub fn request(client: &Client, history: &[Message]) -> Result<Option<String>> {
 }
 
 fn scene_request(
-    client: Client,
+    id: String,
     subject: &str,
-    stream: std::sync::mpsc::Sender<String>,
+    stream: &std::sync::mpsc::Sender<String>,
 ) -> Result<Option<Message>> {
-    if let Some(model) = crate::vehicle::build(subject) {
-        return Ok(Some(model));
-    }
-    stream.send("\0◇ Building 3D geometry…\n".into())?;
-    request_body(client, crate::scene::prompt(subject), stream)?
-        .as_deref()
-        .map(crate::scene::parse)
-        .transpose()
+    stream.send("\0◇ Generating 3D scene…\n".into())?;
+    let messages = json!([{"role":"user","content":subject}]);
+    let scene = crate::live::request(id, messages, true, stream)?;
+    ensure!(
+        scene.as_ref().is_none_or(crate::viewer::has_scene),
+        "The model did not return a 3D scene. Try describing the main shapes."
+    );
+    Ok(scene)
 }
 
 fn request_body(
@@ -262,7 +263,8 @@ pub fn respond(
         crate::show_preview(&message);
         history.push(message);
         let Some(result) = action else {
-            return save(history);
+            save(history)?;
+            return crate::viewer::open(history.last().unwrap());
         };
         let result = result.unwrap_or_else(|e| format!("Failed: {e}"));
         if !result.starts_with("Local subagent report") {

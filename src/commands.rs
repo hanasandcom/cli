@@ -18,6 +18,7 @@ pub fn route(text: &str) -> String {
         .find_map(|p| phrase.strip_prefix(p))
         .unwrap_or(phrase);
     let command = match phrase {
+        "3d" => "/3d",
         "preview" | "show preview" | "forhåndsvisning" => "/preview",
         "menu" | "meny" | "show menu" | "vis meny" => "/menu",
         "help" | "--help" | "-h" | "hjelp" | "commands" | "kommandoer" | "show commands"
@@ -37,8 +38,8 @@ pub fn route(text: &str) -> String {
         | "show history"
         | "vis historikk"
         | "show this conversation" => "/history",
+        "clear" | "clear screen" | "cls" | "tøm skjermen" => "/clear",
         "new"
-        | "clear"
         | "new chat"
         | "start a new chat"
         | "create new chat"
@@ -231,7 +232,11 @@ mod tests {
             ("slett denne samtalen", "/delete"),
             ("--continue", "/continue"),
             ("quit", "/exit"),
-            ("clear", "/new"),
+            ("3d", "/3d"),
+            ("3d An Object", "/3d An Object"),
+            ("clear", "/clear"),
+            ("/clear", "/clear"),
+            ("new", "/new"),
             ("meny", "/menu"),
             ("versjon", "/version"),
         ] {
