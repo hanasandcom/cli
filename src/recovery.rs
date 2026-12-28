@@ -23,6 +23,10 @@ fn epoch(job: &Path) -> Option<String> {
     if !key.is_empty() {
         return Some(key);
     }
+    let key = read(job, "restart");
+    if !key.is_empty() {
+        return Some(key);
+    }
     job.parent().and_then(enabled).map(|cfg| cfg.epoch)
 }
 pub fn goals(account: &str) -> Result<()> {
@@ -33,6 +37,10 @@ pub fn goals(account: &str) -> Result<()> {
     resume_where(&base, &env::current_dir()?, true)?;
     Ok(())
 }
+pub(super) fn safe(dir: &Path) -> bool {
+    ready(dir).is_ok()
+}
+
 fn ready(job: &Path) -> Result<Snapshot> {
     let expected = epoch(job).context("Recovery disabled")?;
     ensure!(
@@ -102,7 +110,7 @@ fn resume(base: &Path, working: &Path) -> Result<usize> {
 fn resume_where(base: &Path, working: &Path, goals_only: bool) -> Result<usize> {
     let mut count = 0;
     for d in entries(base)? {
-        if goals_only && !d.join("goal").is_file() {
+        if goals_only && !d.join("goal").is_file() && !d.join("restart").is_file() {
             continue;
         }
         if state(&d) != "interrupted" || !d.join("lock").is_file() || ready(&d).is_err() {

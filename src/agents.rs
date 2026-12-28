@@ -285,6 +285,10 @@ fn coordinate(
                             .trim(),
                     )
                     .unwrap_or_default();
+                    if crate::tasks::repeating(&worker.history, &reply) {
+                        worker.log("Stopped", "Repeated action");
+                        continue;
+                    }
                     let action = if crate::plan::pending() {
                         Some(Err(anyhow::anyhow!("Redirected by user")))
                     } else if msg["action"] == "share" {

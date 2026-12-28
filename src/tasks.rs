@@ -92,6 +92,15 @@ fn create_job(
         "Use background TASK"
     );
     fs::create_dir_all(base)?;
+    let guard = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(base.join(".submit"))?;
+    guard.lock()?;
+    if let Some(id) = matching(base, task, context, destination, goal)? {
+        return Ok(id);
+    }
     let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
     let dir = base.join(&id);
     fs::create_dir(&dir)?;
@@ -102,6 +111,9 @@ fn create_job(
     }
     if goal {
         write(&dir, "goal", &uuid::Uuid::new_v4().to_string())?
+    }
+    if !goal {
+        write(&dir, "restart", &uuid::Uuid::new_v4().to_string())?;
     }
     write(&dir, "task", task)?;
     write(&dir, "context", context)?;
@@ -217,6 +229,7 @@ let (message,_)=crate::live::finish(answer);
             log.push_str(&message.content);log.push('\n');
             write(&workdir,"log",&log)?;
             write(&workdir,"progress",&format!("Turn {turn} · action"))?;
+            ensure!(!repeating(&history,&message.content),"Repeated action");
             let action=if message.preview.is_none(){crate::actions::execute(&message.content)}else{None};
             let Some(action)=action else{
  if pending && !retry{
@@ -246,7 +259,11 @@ let (message,_)=crate::live::finish(answer);
         "cancelled"
     } else if let Err(e) = result {
         write(&dir, "error", &e.to_string())?;
-        "failed"
+        if recovery::safe(&dir) {
+            "interrupted"
+        } else {
+            "failed"
+        }
     } else {
         "done"
     };
@@ -559,4 +576,55 @@ mod tests {
         assert_eq!(state(&job), "done");
         Ok(())
     }
+}
+
+fn matching(
+    base: &Path,
+    task: &str,
+    context: &str,
+    destination: &str,
+    goal: bool,
+) -> Result<Option<String>> {
+    for d in entries(base)? {
+        if state(&d) == ACTIVE
+            && !d.join("cancel").exists()
+            && d.join("goal").is_file() == goal
+            && read(&d, "task").trim() == task.trim()
+            && read(&d, "context") == context
+            && read(&d, "destination") == destination
+        {
+            return Ok(Some(d.file_name().unwrap().to_string_lossy().into_owned()));
+        }
+    }
+    Ok(None)
+}
+pub(crate) fn repeating(history: &[Message], reply: &str) -> bool {
+    let s = reply.trim();
+    (s.starts_with('{') || s.starts_with("\x60\x60\x60"))
+        && history
+            .iter()
+            .rev()
+            .filter(|m| m.role == "assistant")
+            .take_while(|m| m.content.trim() == s)
+            .take(3)
+            .count()
+            == 3
+}
+#[test]
+fn duplicate_work() -> Result<()> {
+    let base = tempfile::tempdir()?;
+    let d = base.path().join("123456789abc");
+    fs::create_dir(&d)?;
+    write(&d, "task", "fix")?;
+    write(&d, "state", ACTIVE)?;
+    assert!(matching(base.path(), "fix ", "", "", false)?.is_some());
+    assert!(matching(base.path(), "fix", "", "host", false)?.is_none());
+    assert!(matching(base.path(), "fix", "", "", true)?.is_none());
+    write(&d, "state", "done")?;
+    assert!(matching(base.path(), "fix", "", "", false)?.is_none());
+    let mut h = vec![Message::new("assistant", "{}".into()); 3];
+    assert!(repeating(&h, "{}"));
+    h.push(Message::new("assistant", "edit".into()));
+    assert!(!repeating(&h, "{}"));
+    Ok(())
 }
