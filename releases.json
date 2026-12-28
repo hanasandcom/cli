@@ -1,4 +1,5 @@
 [
+  ["0.1.107", "Require evidence before reporting completed changes."],
   ["0.1.106", "Keep the task across tool calls, execute action sequences, read line ranges and verify signed updates."],
   ["0.1.105", "Deliver projects through verified builds, health monitoring and rollback."],
   ["0.1.104", "Measure slow tools and compare repeated workloads."],
