@@ -100,7 +100,7 @@ pub fn wait<T: Send + 'static>(
         if foreground && !PRINTED.get() && tick < elapsed {
             tick = elapsed;
             print!(
-                "\r\x1b[2K{} Waiting for response · {}s   Esc to cancel",
+                "\r\x1b[2K{} {}s",
                 ["⠋", "⠹", "⠼", "⠦", "⠇", "⠏"][tick as usize % 6],
                 tick
             );

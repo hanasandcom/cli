@@ -59,7 +59,7 @@ impl Drop for Watch {
 
 // Only the foreground coordinator reads the terminal. Dropping a receiver
 // discards late replies, so a cancelled request cannot run a local action.
-pub fn receive<T>(rx: &Receiver<T>) -> Result<Option<T>> {
+pub fn receive<T>(rx: &Receiver<T>, mut progress: impl FnMut()) -> Result<Option<T>> {
     let watch = Watch::start();
     loop {
         ensure!(!watch.stopped(), "Cancelled");
@@ -68,7 +68,7 @@ pub fn receive<T>(rx: &Receiver<T>) -> Result<Option<T>> {
                 ensure!(!watch.stopped(), "Cancelled");
                 return Ok(Some(value));
             }
-            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Timeout) => progress(),
             Err(RecvTimeoutError::Disconnected) => return Ok(None),
         }
     }

@@ -143,7 +143,7 @@ impl Renderer {
         let count = self.chars.div_ceil(4);
         let rate = count as f64 / self.first.unwrap().elapsed().as_secs_f64().max(0.25);
         let status = format!(
-            "~{count} output tokens · ~{rate:.1} tok/s · {:.1}s",
+            "~{count} tok · ~{rate:.1} tok/s · {:.1}s",
             start.elapsed().as_secs_f64()
         );
         print!(

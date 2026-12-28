@@ -134,6 +134,70 @@ impl Library {
             .as_ref()
             .map_or("", |active| active.entry.sync.id.as_str())
     }
+    pub fn task_save(&mut self, history: &[Message]) -> Result<()> {
+        self.save(history)?;
+        if let Some(active) = &self.active {
+            let marker = active.path.with_extension("task");
+            if history.last().is_some_and(|m| m.role == "user") {
+                let mut tmp = tempfile::NamedTempFile::new_in(&self.root)?;
+                std::io::Write::write_all(&mut tmp, &Self::task_key(history)?)?;
+                tmp.persist(marker)?;
+            } else if marker.try_exists()? {
+                fs::remove_file(marker)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn task_key(history: &[Message]) -> Result<Vec<u8>> {
+        let mut hash = Sha256::new();
+        hash.update(std::env::current_dir()?.as_os_str().as_encoded_bytes());
+        hash.update([0]);
+        for m in history.iter().skip(1) {
+            hash.update(m.role.as_bytes());
+            hash.update(m.content.len().to_le_bytes());
+            hash.update(m.content.as_bytes());
+        }
+        Ok(hash.finalize().to_vec())
+    }
+
+    pub fn resume_task(&mut self, history: &mut Vec<Message>) -> Result<()> {
+        if self.root.as_os_str().is_empty() {
+            ensure!(
+                history.last().is_some_and(|m| m.role == "user"),
+                "No interrupted guest task."
+            );
+            return Ok(());
+        }
+        let mut rows = self.entries()?;
+        rows.sort_by_key(|(e, path)| {
+            (
+                std::cmp::Reverse(e.updated),
+                std::cmp::Reverse(path.clone()),
+            )
+        });
+        for (_, path) in rows {
+            let Ok(key) = fs::read(path.with_extension("task")) else {
+                continue;
+            };
+            let (_, mut messages) = load(&path)?;
+            messages.insert(0, history[0].clone());
+            if Self::task_key(&messages)? != key {
+                continue;
+            }
+            let saved = std::mem::replace(&mut self.listed, vec![path]);
+            let result = self.resume(0, history);
+            self.listed = saved;
+            result?;
+            ensure!(
+                Self::task_key(history)? == key,
+                "Chat updated on another device. Review history before continuing."
+            );
+            return Ok(());
+        }
+        anyhow::bail!("No interrupted task found in this directory.")
+    }
+
     pub fn save(&mut self, history: &[Message]) -> Result<()> {
         if self.root.as_os_str().is_empty() {
             return Ok(());
@@ -597,6 +661,24 @@ mod tests {
         assert!(!entry.sync.id.is_empty());
         assert_eq!(entry.sync.id, reopened.sync.id);
         assert_eq!(history.len(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn interrupted_task() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let mut h = vec![
+            Message::new("system", "current".into()),
+            Message::new("user", "make file".into()),
+        ];
+        Library::at(tmp.path().into())?.task_save(&h)?;
+        h.truncate(1);
+        let mut l = Library::at(tmp.path().into())?;
+        l.resume_task(&mut h)?;
+        assert_eq!(h[1].content, "make file");
+        h.push(Message::new("assistant", "finished".into()));
+        l.task_save(&h)?;
+        assert!(l.resume_task(&mut h).is_err());
         Ok(())
     }
 

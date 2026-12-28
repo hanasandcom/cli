@@ -86,7 +86,11 @@ fn coordinate(
     );
     let system = format!(
         "{}\nPlatform {}/{}. Working directory {:?}.",
-        actions::INSTRUCTIONS,
+        format_args!(
+            "{}{}",
+            actions::INSTRUCTIONS,
+            crate::project::context(&tasks.join(" "))
+        ),
         env::consts::OS,
         env::consts::ARCH,
         env::current_dir()?
@@ -116,7 +120,34 @@ fn coordinate(
             });
         }
         drop(tx);
-        while let Some((index, mut worker, answer, resume)) = crate::interrupt::receive(&rx)? {
+        let start = std::time::Instant::now();
+        let mut turns = vec![0; replies.len()];
+        let mut tick = 0;
+        while let Some((index, mut worker, answer, resume)) =
+            crate::interrupt::receive(&rx, || {
+                use std::io::Write;
+                let elapsed = start.elapsed().as_secs();
+                if tick == elapsed {
+                    return;
+                }
+                tick = elapsed;
+                let workers = turns
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, n)| **n < MAX_ACTIONS)
+                    .map(|(i, n)| format!("{} {}", names[i], n + 1))
+                    .collect::<Vec<_>>();
+                print!(
+                    "\r\x1b[2K{} {}s  {}",
+                    ["⠋", "⠹", "⠼", "⠦", "⠇", "⠏"][elapsed as usize % 6],
+                    elapsed,
+                    workers.join("  ")
+                );
+                let _ = std::io::stdout().flush();
+            })?
+        {
+            print!("\r\x1b[2K");
+            turns[index] = MAX_ACTIONS;
             replies[index] = format!("{} · Stopped", worker.name);
             match answer {
                 Err(error) => worker.log("Failed", &error.to_string()),
@@ -136,6 +167,7 @@ fn coordinate(
                             if worker.turns >= MAX_ACTIONS {
                                 worker.log("Stopped", "Reached the action limit.");
                             } else {
+                                turns[index] = worker.turns;
                                 worker.record(reply, &outcome);
                                 println!("{} · Thinking…", worker.name);
                                 resume

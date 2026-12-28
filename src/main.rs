@@ -9,6 +9,7 @@ mod guest;
 mod history;
 mod live;
 mod preview;
+mod project;
 mod viewer;
 fn show_preview(msg: &chat::Message) {
     if let Some(rows) = &msg.targets {
@@ -155,6 +156,7 @@ fn run() -> Result<()> {
     } else {
         println!("Hanasand AI  ·  {label}");
     }
+    project::open(&cwd, &account)?;
     let mut history = vec![Message::new(
         "system",
         format!(
@@ -165,6 +167,7 @@ fn run() -> Result<()> {
             cwd
         ),
     )];
+    let base_system = history[0].content.clone();
     loop {
         let mut prompt = if interrupt::take() {
             menu(&label)?
@@ -188,6 +191,26 @@ fn run() -> Result<()> {
         if prompt == "/clear" {
             input::clear_screen()?;
             continue;
+        }
+        match project::command(&prompt) {
+            Ok(true) => continue,
+            Err(e) => {
+                eprintln!("{}", printable(&e.to_string()));
+                continue;
+            }
+            Ok(false) => {}
+        }
+        if matches!(
+            prompt.as_str(),
+            "resume task" | "/resume task" | "resume-task" | "/resume-task" | "gjenoppta oppgave"
+        ) {
+            match library.resume_task(&mut history) {
+                Ok(())=>prompt="Resume my interrupted local task. Check current files and prior results before continuing. Do not repeat completed actions.".into(),
+                Err(e)=>{ eprintln!("{}",printable(&e.to_string()));continue; }
+            }
+        }
+        if guest && matches!(prompt.as_str(), "/new" | "/delete") {
+            project::open(&cwd, &account)?;
         }
         match library.command(&prompt, &mut history) {
             Ok(true) => continue,
@@ -274,6 +297,7 @@ fn run() -> Result<()> {
         if interrupt::cancelled() {
             continue;
         }
+        history[0].content = format!("{}{}", base_system, project::context(&prompt));
         let (cmd, tasks) = prompt.split_once(' ').unwrap_or((&prompt, ""));
         if matches!(cmd, "/agent" | "/agents" | "/team") {
             let tasks = if cmd == "/agent" {
@@ -282,7 +306,7 @@ fn run() -> Result<()> {
                 tasks.split('|').map(|s| s.trim().to_owned()).collect()
             };
             history.push(Message::new("user", prompt));
-            library.save(&history)?;
+            library.task_save(&history)?;
             match agents::run(&client.borrow(), tasks) {
                 Ok(report) => {
                     history.push(Message::new(
@@ -296,7 +320,7 @@ fn run() -> Result<()> {
                 }
                 Err(e) => eprintln!("{}", printable(&e.to_string())),
             }
-            library.save(&history)?;
+            library.task_save(&history)?;
             continue;
         }
         if prompt.starts_with('/') && !prompt.contains(' ') && !prompt[1..].contains('/') {
@@ -304,7 +328,7 @@ fn run() -> Result<()> {
             continue;
         }
         history.push(Message::new("user", prompt));
-        library.save(&history)?;
+        library.task_save(&history)?;
         live::conversation(library.chat_id());
         if let Err(e) = chat::respond(
             &mut history,
@@ -325,7 +349,7 @@ fn run() -> Result<()> {
                 chat::request(&client.borrow(), turns)?
                     .ok_or_else(|| anyhow::anyhow!("Sign-in required"))
             },
-            |turns| library.save(turns),
+            |turns| library.task_save(turns),
             |reply| {
                 if let Some(tasks) = delegation(reply) {
                     for task in &tasks {
@@ -357,6 +381,12 @@ Up/Down recall prompts. Alt+Enter or Shift+Enter adds a line.
 ~ indicates estimated output tokens (four characters per token).
 /output           Browse recent tool output. Esc collapses it.
 /menu             Open the main menu
+/remember NOTE    Save a local project note included in model context
+/memory           Show project notes (guests use temporary notes)
+/forget           Clear notes for this project
+/index [text]     Refresh and filter project source paths
+/autotest on|off  Run project tests after file edits (default on)
+/resume-task      Continue interrupted work in this directory
 /3d               Reopen the latest 3D scene in this chat
 /3d SUBJECT       Ask the model for an interactive 3D scene
 /preview          Reopen the latest visualization or inventory
