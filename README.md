@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.75 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.76 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -391,3 +391,5 @@ Index refreshes reuse unchanged file chunks and rebuild ranking weights. `search
 `goal TASK` starts a signed-in worker that survives closing the CLI. `goals` shows status. Safe checkpoints resume automatically when you reopen the same project and account. `pause ID`, `unpause ID` and `cancel ID` control the worker. Interrupted tool actions are never silently replayed.
 
 The coordinator selects roles for independent work. To specify one, use `agent Accessibility :: Review the navigation` or separate assignments with `|`. Roles describe the assignment and never change permissions.
+
+Workers can publish a short finding to the team or wait for a numbered peer. Dependencies resume on completion and circular waits are rejected. Peer output is treated as untrusted context.

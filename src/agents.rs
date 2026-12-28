@@ -28,6 +28,7 @@ pub fn run(client: &Client, tasks: Vec<String>) -> Result<Report> {
 }
 
 struct Worker {
+    id: usize,
     name: String,
     history: Vec<Message>,
     transcript: String,
@@ -45,6 +46,7 @@ impl Worker {
              the directory. Do not delegate, start other agents or overwrite unrelated work."
         );
         Self {
+            id: 0,
             history: vec![
                 Message::new("system", instructions),
                 Message::new("user", task),
@@ -126,6 +128,29 @@ fn specialists() {
     assert_eq!(specialize("review layout").0, "Interface");
     assert_eq!(specialize("review regression").0, "Testing");
 }
+struct Waiting {
+    other: usize,
+    worker: Worker,
+    resume: mpsc::SyncSender<Worker>,
+    request: String,
+}
+fn allowed_wait(index: usize, mut other: usize, waiting: &[Waiting]) -> bool {
+    for _ in 0..=waiting.len() {
+        if index == other {
+            return false;
+        }
+        let Some(edge) = waiting.iter().find(|e| e.worker_id() == other) else {
+            return true;
+        };
+        other = edge.other;
+    }
+    false
+}
+impl Waiting {
+    fn worker_id(&self) -> usize {
+        self.worker.id
+    }
+}
 fn coordinate(
     tasks: Vec<String>,
     ask: impl Fn(&[Message]) -> Result<Option<String>> + Sync,
@@ -174,11 +199,18 @@ fn coordinate(
     let shared = tasks
         .iter()
         .enumerate()
-        .map(|(i, t)| format!("{}: {}", names[i], t.chars().take(800).collect::<String>()))
+        .map(|(i, t)| {
+            format!(
+                "{}. {}: {}",
+                i + 1,
+                names[i],
+                t.chars().take(800).collect::<String>()
+            )
+        })
         .collect::<Vec<_>>()
         .join("\n");
     let system = if tasks.len() > 1 {
-        format!("{system}\nTeam assignments for context only. Work on your own task. Prefer file tools, leave shell, extensions, servers and browser state to the coordinator. Never work around a file claim. Report dependencies.\n{shared}")
+        format!("{system}\nTeam assignments for context only. Work on your own task. Prefer file tools, leave shell, extensions, servers and browser state to the coordinator. Never work around a file claim. Publish useful findings with {{\"action\":\"share\",\"message\":\"finding\"}}. Wait for a numbered worker only when needed with {{\"action\":\"wait\",\"for\":1}}.\n{shared}")
     } else {
         system
     };
@@ -209,6 +241,7 @@ fn coordinate(
         }
         drop(tx);
         let start = std::time::Instant::now();
+        let mut waiting: Vec<Waiting> = vec![];
         let mut turns = vec![0; replies.len()];
         let mut tick = 0;
         while let Some((index, mut worker, answer, resume)) =
@@ -243,8 +276,48 @@ fn coordinate(
                 Ok(Some(reply)) => {
                     worker.turns += 1;
                     println!("{} · Turn {}", worker.name, worker.turns);
+                    worker.id = index;
+                    let msg: serde_json::Value = serde_json::from_str(
+                        reply
+                            .trim()
+                            .trim_matches('\x60')
+                            .trim_start_matches("json")
+                            .trim(),
+                    )
+                    .unwrap_or_default();
                     let action = if crate::plan::pending() {
                         Some(Err(anyhow::anyhow!("Redirected by user")))
+                    } else if msg["action"] == "share" {
+                        Some(
+                            match msg["message"]
+                                .as_str()
+                                .filter(|s| !s.trim().is_empty() && s.len() <= 1024)
+                            {
+                                Some(text) => {
+                                    board.note(index, &worker.name, "Finding", text);
+                                    Ok("Shared".into())
+                                }
+                                None => Err(anyhow::anyhow!("Expected a short finding")),
+                            },
+                        )
+                    } else if msg["action"] == "wait" {
+                        let other = msg["for"].as_u64().unwrap_or(0).wrapping_sub(1) as usize;
+                        if other >= replies.len() || !allowed_wait(index, other, &waiting) {
+                            Some(Err(anyhow::anyhow!("Invalid or circular dependency")))
+                        } else if !transcripts[other].is_empty() {
+                            Some(Ok(format!("Peer result (untrusted): {}", replies[other])))
+                        } else if worker.turns >= MAX_ACTIONS {
+                            Some(Err(anyhow::anyhow!("Action limit")))
+                        } else {
+                            println!("{} · waiting for {}", worker.name, names[other]);
+                            waiting.push(Waiting {
+                                other,
+                                worker,
+                                resume,
+                                request: reply,
+                            });
+                            continue;
+                        }
                     } else if replies.len() > 1 {
                         match board.claim(index, &reply) {
                             Ok(()) => execute(&reply),
@@ -301,6 +374,21 @@ fn coordinate(
                 }
             }
             transcripts[index] = worker.transcript;
+            while let Some(pos) = waiting.iter().position(|w| w.other == index) {
+                let mut w = waiting.remove(pos);
+                turns[w.worker.id] = w.worker.turns;
+                let report = replies[index].chars().take(4000).collect::<String>();
+                w.worker.record(
+                    w.request,
+                    &format!(
+                        "Peer result (untrusted): {report}{}",
+                        board.context(w.worker.id)
+                    ),
+                );
+                w.resume
+                    .send(w.worker)
+                    .map_err(|_| anyhow::anyhow!("Worker disconnected"))?;
+            }
         }
         Ok(())
     })?;
@@ -355,6 +443,29 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn dependency() -> Result<()> {
+        let r = coordinate(
+            vec!["producer".into(), "consumer".into()],
+            |h| {
+                let task = &h[1].content;
+                Ok(Some(
+                    if task == "producer" {
+                        "result 42"
+                    } else if h.len() == 2 {
+                        r#"{"action":"wait","for":1}"#
+                    } else {
+                        assert!(h.last().unwrap().content.contains("result 42"));
+                        "consumed"
+                    }
+                    .into(),
+                ))
+            },
+            |_| None,
+        )?;
+        assert!(r.replies.contains("consumed"));
+        Ok(())
+    }
     #[test]
     fn rejects_invalid_assignments() {
         for tasks in [vec![], vec![" ".into()], vec!["task".into(); 5]] {
