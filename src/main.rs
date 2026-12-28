@@ -3,6 +3,7 @@ mod agents;
 mod auth;
 mod chat;
 mod checkpoints;
+mod coding;
 mod commands;
 mod desktop;
 mod display;
@@ -12,6 +13,7 @@ mod live;
 mod nav;
 mod preview;
 mod project;
+mod tasks;
 mod viewer;
 fn show_preview(msg: &chat::Message) {
     if let Some(rows) = &msg.targets {
@@ -40,6 +42,7 @@ use std::{
 use input::read_line;
 
 fn menu(label: &str) -> Result<String> {
+    print!("\r\x1b[2K");
     loop {
         let account_action = if guest::active() {
             "Sign in"
@@ -123,6 +126,9 @@ fn show_direct_mode() {
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 fn run() -> Result<()> {
+    if tasks::worker()? {
+        return Ok(());
+    }
     let raw = env::args().skip(1).collect::<Vec<_>>().join(" ");
     let args = commands::route(&raw);
     let mut initial = None;
@@ -234,6 +240,22 @@ fn run() -> Result<()> {
         if prompt == "/clear" {
             input::clear_screen()?;
             continue;
+        }
+        match tasks::command(&prompt, &account) {
+            Ok(true) => continue,
+            Err(e) => {
+                eprintln!("{}", printable(&e.to_string()));
+                continue;
+            }
+            Ok(false) => {}
+        }
+        match coding::command(&prompt) {
+            Ok(true) => continue,
+            Ok(false) => {}
+            Err(e) => {
+                eprintln!("{}", printable(&e.to_string()));
+                continue;
+            }
         }
         match project::command(&prompt) {
             Ok(true) => continue,
@@ -390,6 +412,7 @@ fn run() -> Result<()> {
                     ));
                     history.push(Message::new("assistant", report.replies));
                 }
+                Err(_) if interrupt::cancelled() => {}
                 Err(e) => eprintln!("{}", printable(&e.to_string())),
             }
             library.task_save(&history)?;
@@ -457,10 +480,18 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /more  /all       Next inventory page or full list
 /infra            VM, host, deployment and console commands
 /restart          Restart CLI\n/menu             Open the main menu
+/background TASK  Start a local agent
+/tasks            List jobs in this directory
+/task ID          Watch progress or read a result
+/cancel ID        Stop a job
 /remember NOTE    Save a local project note included in model context
 /memory           Show project notes (guests use temporary notes)
 /forget           Clear notes for this project
 /index [text]     Refresh and filter project source paths
+/git status       Branch and local changes
+/git diff         Working diff or --cached for staged changes
+/browser URL      Inspect page text or append expected text to check
+/screenshot URL   Save a PNG
 /autotest on|off  Run project tests after file edits (default on)
 /resume-task      Continue interrupted work in this directory
 /3d               Reopen the latest 3D scene in this chat

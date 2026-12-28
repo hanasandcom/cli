@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.17 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.18 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -107,3 +107,13 @@ Use dashboard or dashboard VM for the latest VM samples. Tab switches between co
 VM and host lists show active resources first. Use `/more` for the next page and `/all` for complete values.
 
 Use `restart` to relaunch the CLI. Guest sessions start fresh. Type to filter chats, VMs and hosts, use arrows to move, Enter to open and Esc to go back. Tab completes commands and paths.
+
+## Git and browser tools
+
+`git status`, `git diff` and `git diff --cached` show local changes. Model context includes the branch and counts of staged, modified and untracked entries. Explicit agent tool calls can send diffs or page text to the model. Automatic tests retry common failed builds after direct edits. JavaScript projects without a test script fall back to the build script. Use `autotest off` for untrusted repositories.
+
+`browser URL` reads DOM text. Append expected text to check for a case-sensitive match. `screenshot URL` saves a 1440×960 PNG in the current directory. Both require an installed Chrome, Chromium or Edge and use an isolated headless profile. Set HANASAND_BROWSER to an absolute browser executable path to override detection. DOM checks can include hidden elements.
+
+## Background work
+
+Signed in, use `background TASK`, `tasks`, `task ID` and `cancel ID` to start, list, watch and stop agents. Esc closes the progress view. Jobs run with your OS permissions, including file actions and automatic checks. Job transcripts are local, unencrypted and scoped to the account and project directory in chats/.tasks.

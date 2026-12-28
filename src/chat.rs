@@ -271,7 +271,7 @@ pub fn respond(
             return crate::viewer::completed(history.last().unwrap(), resume);
         };
         let result = result.unwrap_or_else(|e| format!("Failed: {e}"));
-        if !result.starts_with("Local subagent report") {
+        if !crate::interrupt::cancelled() && !result.starts_with("Local subagent report") {
             crate::display::result(&result);
         }
         history.push(Message::new(

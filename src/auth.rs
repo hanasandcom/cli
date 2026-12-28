@@ -200,6 +200,14 @@ pub fn start(allow_guest: bool) -> Result<(Client, bool, String, String)> {
     Ok((authenticated, fresh, session.id, label))
 }
 
+pub fn background_client() -> Result<(Client, String)> {
+    let session = load(&session_path()?)?.context("Sign in first")?;
+    let authenticated = client(Some(&session))?;
+    *CURRENT.lock().unwrap() =
+        Some(serde_json::json!({"type":"auth","id":session.id,"token":session.token}));
+    Ok((authenticated, session.id))
+}
+
 pub fn logout() -> Result<()> {
     let path = session_path()?;
     let result = match load(&path) {

@@ -133,7 +133,7 @@ pub fn pick(title: &str, items: &[String], menu: bool) -> Result<Pick> {
                         return Ok(Pick::Index(n - 1));
                     }
                 }
-                if menu && !q.is_empty() {
+                if menu && !q.is_empty() && found.is_empty() {
                     return Ok(Pick::Command(q));
                 }
                 if let Some(i) = found.get(pos) {
