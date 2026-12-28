@@ -110,8 +110,13 @@ fn decode(input: impl Read, mut emit: impl FnMut(String) -> Result<()>) -> Resul
     let mut reply = String::new();
     let mut visible = None;
     let mut done = false;
-    for line in BufReader::new(input.take(16 * 1048576)).lines() {
-        let line = line?;
+    let mut reader = BufReader::new(input.take(16 * 1048576));
+    let mut line = String::with_capacity(512);
+    loop {
+        line.clear();
+        if reader.read_line(&mut line)? == 0 {
+            break;
+        }
         let Some(data) = line.strip_prefix("data:").map(str::trim) else {
             continue;
         };

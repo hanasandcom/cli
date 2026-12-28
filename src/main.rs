@@ -148,11 +148,20 @@ fn offer_desktop() {
 }
 
 fn show_direct_mode() {
-    println!("Direct mode • Local file operations and shell commands run immediately, including subagent actions.");
+    println!("Approvals off");
 }
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 fn run() -> Result<()> {
+    if env::args_os().len() == 2
+        && matches!(
+            env::args_os().nth(1).as_deref().and_then(|v| v.to_str()),
+            Some("--version" | "-v")
+        )
+    {
+        println!("{VERSION}");
+        return Ok(());
+    }
     if shells::worker()? {
         return Ok(());
     }

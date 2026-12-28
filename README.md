@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.52 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.53 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -333,3 +333,5 @@ Use a trusted local program built with debugging symbols. `debug break src/main.
 Use `/search session authentication` or `search code session authentication` for local source locations. The CLI builds 128-dimensional context embeddings with random indexing from project chunks. Ranking combines cosine similarity, identifier matches and literal fallback. Results are approximate. Search runs locally, and only the selected result snippets enter the conversation when the agent uses the tool.
 
 The in-memory index refreshes when file metadata changes. Use `/search --refresh` to force a rebuild. It uses the project scan's file filters and caps, 1 MiB per file, 32 MiB total, up to 4,096 chunks of 28 lines, and the first 300 characters per line.
+
+Run `python3 scripts/offline-smoke.py target/debug/hanasand` on Unix to test streamed replies and file reads against loopback fixtures for both local providers.
