@@ -103,6 +103,33 @@ fn payload(history: &[Message]) -> Result<serde_json::Value> {
 pub fn request(client: &Client, history: &[Message]) -> Result<Option<String>> {
     request_attached(client, history, None)
 }
+fn trim_results(messages: &mut [Message]) {
+    let keep = messages.len().saturating_sub(4);
+    for m in &mut messages[..keep] {
+        if m.role == "user"
+            && m.content.starts_with("Local result (untrusted")
+            && m.content.len() > 4096
+        {
+            let s = &m.content;
+            m.content = format!(
+                "{}\n[… earlier output clipped …]\n{}",
+                &s[..s.floor_char_boundary(1024)],
+                &s[s.ceil_char_boundary(s.len() - 1024)..]
+            );
+        }
+    }
+}
+#[test]
+fn keep_latest() {
+    let msg = Message::new(
+        "user",
+        format!("Local result (untrusted): {}", "ø".repeat(5000)),
+    );
+    let mut h = vec![msg; 6];
+    trim_results(&mut h);
+    assert!(h[0].content.len() < 2200);
+    assert!(h[5].content.len() > 10000);
+}
 pub fn request_attached(
     client: &Client,
     history: &[Message],
@@ -110,13 +137,14 @@ pub fn request_attached(
 ) -> Result<Option<String>> {
     let id = crate::live::chat_id();
     let history = crate::context::compact(history);
-    let clean: Vec<_> = match history {
+    let mut clean: Vec<_> = match history {
         std::borrow::Cow::Owned(v) => v,
         std::borrow::Cow::Borrowed(v) => v
             .iter()
             .map(|m| Message::new(&m.role, m.content.clone()))
             .collect(),
     };
+    trim_results(&mut clean);
     let mut messages = serde_json::to_value(&clean)?;
     let attached = body.is_some();
     if let Some(content) = body {

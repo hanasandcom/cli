@@ -476,10 +476,16 @@ pub fn notices(account: &str) -> Vec<String> {
     let Ok(base) = root(account) else {
         return result;
     };
-    let Ok(jobs) = entries(&base) else {
+    let Ok(jobs) = fs::read_dir(&base) else {
         return result;
     };
-    for dir in jobs {
+    for entry in jobs.flatten() {
+        if !validated(&entry.file_name().to_string_lossy())
+            || !entry.file_type().is_ok_and(|t| t.is_dir())
+        {
+            continue;
+        }
+        let dir = entry.path();
         if dir.join("seen").exists() {
             continue;
         }

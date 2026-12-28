@@ -109,8 +109,18 @@ fn context(n: usize) -> [(usize, f32); 8] {
 impl Index {
     fn push(&mut self, file: &str, line: usize, text: String) {
         let terms = words(&text);
+        self.insert(Chunk {
+            file: file.into(),
+            line,
+            text,
+            terms,
+            vector: [0.; DIM],
+        })
+    }
+    fn insert(&mut self, mut chunk: Chunk) {
+        chunk.vector = [0.; DIM];
         let basis = context(self.chunks.len());
-        for t in &terms {
+        for t in &chunk.terms {
             if self.terms.len() >= 32000 && !self.terms.contains_key(t) {
                 continue;
             }
@@ -120,13 +130,7 @@ impl Index {
                 v[i] += sign
             }
         }
-        self.chunks.push(Chunk {
-            file: file.into(),
-            line,
-            text,
-            terms,
-            vector: [0.; DIM],
-        })
+        self.chunks.push(chunk)
     }
     fn finish(&mut self) {
         let total = self.chunks.len() as f32;
@@ -251,6 +255,27 @@ fn lookup(q: &str, locations: bool) -> Result<String> {
                 .as_ref()
                 .is_none_or(|i| i.root != root || i.stamp != stamp)
         {
+            let mut reuse: HashMap<String, Vec<Chunk>> = HashMap::new();
+            if let Some(old) = store
+                .take()
+                .filter(|i| q != "--refresh" && i.root == root && !i.limited)
+            {
+                let before = old
+                    .stamp
+                    .into_iter()
+                    .map(|(path, size, time)| (path, (size, time)))
+                    .collect::<HashMap<_, _>>();
+                let unchanged = stamp
+                    .iter()
+                    .filter(|(f, n, t)| t.is_some() && before.get(f) == Some(&(*n, *t)))
+                    .map(|(f, _, _)| f.as_str())
+                    .collect::<BTreeSet<_>>();
+                for c in old.chunks {
+                    if unchanged.contains(c.file.as_str()) {
+                        reuse.entry(c.file.clone()).or_default().push(c)
+                    }
+                }
+            }
             let mut idx = Index {
                 root,
                 ..Index::default()
@@ -261,6 +286,16 @@ fn lookup(q: &str, locations: bool) -> Result<String> {
                 if total > 32 * 1024 * 1024 {
                     idx.limited = true;
                     break;
+                }
+                if let Some(chunks) = reuse.remove(file) {
+                    for c in chunks {
+                        if idx.chunks.len() >= 4096 {
+                            idx.limited = true;
+                            break 'files;
+                        }
+                        idx.insert(c);
+                    }
+                    continue;
                 }
                 let Ok(text) = crate::actions::read_text(&idx.root.join(file)) else {
                     continue;
@@ -339,6 +374,16 @@ pub fn command(prompt: &str) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reused_vectors() {
+        let mut original = Index::default();
+        original.push("lib.rs", 1, "fn check_session() {}".into());
+        original.finish();
+        let mut fresh = Index::default();
+        fresh.insert(original.chunks.pop().unwrap());
+        fresh.finish();
+        assert!(fresh.rank("check_session").starts_with("lib.rs:1"));
+    }
     #[test]
     fn rank() {
         let mut i = Index::default();
