@@ -36,6 +36,12 @@ class H(http.server.BaseHTTPRequestHandler):
 def run(engine, port):
     with tempfile.TemporaryDirectory() as d:
         Path(d, 'ADD.md').write_text('Offline chat')
+        import subprocess
+        env = dict(os.environ, HANASAND_LOCAL_PORT=str(port), HOME=d, XDG_DATA_HOME=d, XDG_CONFIG_HOME=d, HANASAND_AUTO_UPDATE='0')
+        for flags in ([], ['-p']):
+            result = subprocess.run([exe, 'offline', engine, 'sample', *flags, 'read our sample'],
+                                    cwd=d, env=env, capture_output=True, timeout=20, check=True)
+            assert result.stdout == b'fixture passed\n', result.stdout
         pid, fd = pty.fork()
         if pid == 0:
             os.chdir(d)

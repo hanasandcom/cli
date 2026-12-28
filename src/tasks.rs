@@ -99,6 +99,7 @@ fn create_job(
         .open(base.join(".submit"))?;
     guard.lock()?;
     if let Some(id) = matching(base, task, context, destination, goal)? {
+        println!("{id}  ·  running");
         return Ok(id);
     }
     let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
@@ -267,7 +268,11 @@ let (message,_)=crate::live::finish(answer);
     } else {
         "done"
     };
-    write(&dir, "state", status)?;
+    // The worker lock makes ACTIVE resolve to interrupted on exit.
+    // Restore requires that marker before accepting a checkpoint.
+    if status != "interrupted" {
+        write(&dir, "state", status)?;
+    }
     crate::notify::finished(&dir.file_name().unwrap().to_string_lossy(), status);
     Ok(true)
 }
