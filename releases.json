@@ -1,4 +1,5 @@
 [
+  ["0.1.59", "Snapshot Git workspaces before turns and support reversible rewind."],
   ["0.1.58", "Diagnose failed checks and retry repairs within the turn."],
   ["0.1.57", "Show live tool progress and expandable activity."],
   ["0.1.56", "Run parallel agents in Git worktrees and merge clean patches."],

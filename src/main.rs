@@ -36,6 +36,7 @@ mod remote;
 mod search;
 mod shells;
 mod tasks;
+mod timeline;
 mod ui;
 mod usage;
 mod viewer;
@@ -425,7 +426,13 @@ fn run() -> Result<()> {
                 continue;
             }
         }
-        match tasks::command(&prompt, &account) {
+        match timeline::command(&prompt).and_then(|done| {
+            if done {
+                Ok(true)
+            } else {
+                tasks::command(&prompt, &account)
+            }
+        }) {
             Ok(true) => continue,
             Err(e) => {
                 eprintln!("{}", printable(&e.to_string()));
@@ -697,6 +704,7 @@ fn run() -> Result<()> {
             } else {
                 tasks.split('|').map(|s| s.trim().to_owned()).collect()
             };
+            timeline::capture();
             history.push(Message::new("user", prompt));
             library.task_save(&history)?;
             match agents::run(&client.borrow(), tasks) {
@@ -846,6 +854,7 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /settings         Preferences and shortcuts
 /restart          Restart CLI
 /menu             Open the main menu
+/timeline         on · off · rewind N
 /activity [N]     Tools and results
 /parallel A | B   Isolated Git workers
 /workers          Live dashboard · append TASK | TASK to start
