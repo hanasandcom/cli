@@ -82,7 +82,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.98 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.99 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -439,3 +439,5 @@ Signed-in local prompts can continue in a detached worker if the terminal closes
 `impact PATH` traces imports and up to four levels of likely dependents. Prompts that name an indexed source file include this context automatically. Results are import-based estimates, bounded to 16 MiB per scan.
 
 With automatic verification enabled, foreground Git changes touching two source files or 20 changed source lines receive an independent review in a fresh conversation using the current provider. Review replies are parsed as findings only. Patches over 320 KB stop with an explicit limit.
+
+Known failed checks can fetch Cargo.lock dependencies, restore absent node_modules from package-lock.json without lifecycle scripts, or retry pytest through an existing .venv. Recovery retries the matching check once. `autotest off` disables it.

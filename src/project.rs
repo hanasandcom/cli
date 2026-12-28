@@ -608,6 +608,7 @@ pub fn after_change(path: &Path, result: String) -> String {
     println!("Testing · {cmd}");
     let report = crate::actions::run(cmd, Duration::from_secs(90))
         .unwrap_or_else(|e| format!("Test runner failed: {e}"));
+    let report = crate::coding::recover(cmd, report);
     if unavailable(&report) {
         eprintln!("Tests skipped · {cmd} unavailable");
         return result;

@@ -179,7 +179,10 @@ impl Task {
             .collect::<std::collections::BTreeSet<_>>();
         for cmd in checks {
             ensure!(!crate::interrupt::cancelled(), "Cancelled");
-            let output = crate::actions::run(cmd, std::time::Duration::from_secs(120))?;
+            let output = crate::coding::recover(
+                cmd,
+                crate::actions::run(cmd, std::time::Duration::from_secs(120))?,
+            );
             ensure!(
                 output.starts_with("Success\n"),
                 "{cmd}\n{}",

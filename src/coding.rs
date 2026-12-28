@@ -11,7 +11,104 @@ use wait_timeout::ChildExt;
 
 thread_local! {static RETRY: Cell<Option<&'static str>>=const{Cell::new(None)};}
 
+fn repair(root: &Path, cmd: &str, out: &str) -> Option<(&'static str, &'static str)> {
+    let has = |s: &str| root.join(s).symlink_metadata().is_ok_and(|v| v.is_file());
+    if out.starts_with("Success") || !crate::chat::check_failed(out) {
+        return None;
+    }
+    if matches!(cmd, "npm test" | "npm run build" | "npm run test")
+        && has("package-lock.json")
+        && has("package.json")
+        && root
+            .join("node_modules")
+            .symlink_metadata()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        && [
+            "not found",
+            "Cannot find module",
+            "not recognized",
+            "ERR_MODULE_NOT_FOUND",
+        ]
+        .iter()
+        .any(|s| out.contains(s))
+    {
+        return Some(("npm ci --ignore-scripts --no-audit --no-fund", ""));
+    }
+    if matches!(
+        cmd,
+        "cargo build"
+            | "cargo check"
+            | "cargo test"
+            | "cargo build --release"
+            | "cargo test --offline --quiet"
+    ) && has("Cargo.lock")
+        && (out.contains("offline was specified")
+            || out.contains("offline mode")
+            || out.contains("failed to download"))
+    {
+        return Some(("cargo fetch --locked", ""));
+    }
+    if matches!(
+        cmd,
+        "python3 -m pytest -q tests" | "python -m pytest -q tests"
+    ) && (out.contains("No module named pytest")
+        || out.contains("not found")
+        || out.contains("not recognized"))
+    {
+        if cfg!(windows) && has(".venv/Scripts/python.exe") {
+            return Some(("", r".\.venv\Scripts\python.exe -m pytest -q tests"));
+        }
+        if !cfg!(windows) && has(".venv/bin/python") {
+            return Some(("", ".venv/bin/python -m pytest -q tests"));
+        }
+    }
+    None
+}
+pub fn recover(cmd: &str, out: String) -> String {
+    if !crate::project::automatic() || crate::interrupt::cancelled() || crate::remote::active() {
+        return out;
+    }
+    let Some((setup, alternative)) = std::env::current_dir()
+        .ok()
+        .and_then(|p| repair(&p, cmd.trim(), &out))
+    else {
+        return out;
+    };
+    let run = |s: &str| {
+        crate::actions::run(s, Duration::from_secs(120)).unwrap_or_else(|e| format!("Failed: {e}"))
+    };
+    if !setup.is_empty() {
+        println!("Repair · {setup}");
+        let result = run(setup);
+        if !result.starts_with("Success\n") {
+            return format!("{out}\nRecovery: {result}");
+        }
+    }
+    if crate::interrupt::cancelled() {
+        return out;
+    }
+    run(if alternative.is_empty() {
+        cmd
+    } else {
+        alternative
+    })
+}
+#[test]
+fn locked_repairs() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let err = "exit status: 1\nCannot find module";
+    assert!(repair(d.path(), "npm test", err).is_none());
+    for f in ["package.json", "package-lock.json"] {
+        fs::write(d.path().join(f), "{}")?
+    }
+    assert!(repair(d.path(), "npm test", err).is_some());
+    assert!(repair(d.path(), "npm test && echo more", err).is_none());
+    fs::create_dir(d.path().join("node_modules"))?;
+    assert!(repair(d.path(), "npm test", err).is_none());
+    Ok(())
+}
 pub fn report(cmd: &str, output: String) -> String {
+    let output = recover(cmd, output);
     let retry = [
         "cargo build",
         "cargo build --release",
