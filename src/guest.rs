@@ -100,6 +100,8 @@ pub fn wait<T: Send + 'static>(
     let mut tick = 0;
     let mut label = String::from("Hanasand AI");
     let mut renderer = crate::display::Renderer::default();
+    let mut pending = String::new();
+    let mut last_draw = std::time::Instant::now();
     loop {
         let frame = start.elapsed().as_millis() / 110;
         if foreground && !PRINTED.get() && tick < frame {
@@ -108,7 +110,18 @@ pub fn wait<T: Send + 'static>(
             std::io::stdout().flush()?;
         }
         ensure!(!watch.stopped(), "Cancelled");
-        match rx.recv_timeout(Duration::from_millis(50)) {
+        let timeout = if pending.is_empty() {
+            Duration::from_millis(50)
+        } else {
+            Duration::from_millis(16).saturating_sub(last_draw.elapsed())
+        };
+        if !pending.is_empty() && (timeout.is_zero() || pending.len() >= 8192) {
+            renderer.push(&pending, start);
+            pending.clear();
+            std::io::stdout().flush()?;
+            last_draw = std::time::Instant::now();
+        }
+        match rx.recv_timeout(timeout) {
             Ok(Update::Meta(model, summary)) if foreground => crate::ui::info(&model, &summary),
             Ok(Update::Draft(m, attempt))
                 if foreground && matches!(resume, crate::viewer::Resume::Fresh) =>
@@ -128,14 +141,20 @@ pub fn wait<T: Send + 'static>(
                     continue;
                 }
                 if !PRINTED.replace(true) {
-                    print!("\r\x1b[2K")
+                    print!("\r\x1b[2K");
+                    renderer.push(&s, start);
+                    std::io::stdout().flush()?;
+                    last_draw = std::time::Instant::now();
+                } else {
+                    pending.push_str(&s)
                 }
-                renderer.push(&s, start);
-                std::io::stdout().flush()?;
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
             _ => {}
         }
+    }
+    if !pending.is_empty() {
+        renderer.push(&pending, start);
     }
     drop(alive);
     if PRINTED.get() {

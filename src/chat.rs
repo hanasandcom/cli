@@ -110,10 +110,13 @@ pub fn request_attached(
 ) -> Result<Option<String>> {
     let id = crate::live::chat_id();
     let history = crate::context::compact(history);
-    let clean: Vec<_> = history
-        .iter()
-        .map(|m| Message::new(&m.role, m.content.clone()))
-        .collect();
+    let clean: Vec<_> = match history {
+        std::borrow::Cow::Owned(v) => v,
+        std::borrow::Cow::Borrowed(v) => v
+            .iter()
+            .map(|m| Message::new(&m.role, m.content.clone()))
+            .collect(),
+    };
     let mut messages = serde_json::to_value(&clean)?;
     let attached = body.is_some();
     if let Some(content) = body {

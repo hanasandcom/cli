@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.32 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.33 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -220,3 +220,7 @@ Run `extensions` to see configured entries or the path to the optional per-user 
 - `skill review src` sends the saved instructions and task as a chat message.
 
 Calls time out after 60 seconds. Tool output and MCP frames are limited to 1 MiB each. Chat results are clipped at 16 KiB.
+
+## Performance
+
+The source index loads on first use. Repeated prompts reuse the previous filename ranking. Direct file changes invalidate the index. Use `index` after external changes. The first text chunk prints immediately. Subsequent bursts share a redraw within 16 ms.
