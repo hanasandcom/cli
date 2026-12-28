@@ -222,6 +222,48 @@ pub fn command(prompt: &str) -> Result<bool> {
                     }
                 );
             }
+            "memory"
+                if arg.starts_with("set ")
+                    || arg.starts_with("get ")
+                    || arg.starts_with("drop ") =>
+            {
+                let mut parts = arg.splitn(3, ' ');
+                let op = parts.next().unwrap();
+                let key = parts.next().unwrap_or_default();
+                let value = parts.next().unwrap_or_default().trim();
+                ensure!(
+                    matches!(key, "architecture" | "conventions" | "preferences"),
+                    "Use architecture, conventions or preferences"
+                );
+                let prefix = format!("[{key}] ");
+                if op == "get" {
+                    println!(
+                        "{}",
+                        printable(
+                            p.notes
+                                .lines()
+                                .find_map(|l| l.strip_prefix(&prefix))
+                                .unwrap_or("Empty")
+                        )
+                    );
+                } else {
+                    ensure!(
+                        (op == "set") != value.is_empty() && !value.chars().any(char::is_control),
+                        "memory set KEY TEXT · memory drop KEY"
+                    );
+                    let mut notes = p
+                        .notes
+                        .lines()
+                        .filter(|l| !l.starts_with(&prefix))
+                        .map(|l| format!("{l}\\n"))
+                        .collect::<String>();
+                    if op == "set" {
+                        notes.push_str(&format!("{prefix}{value}\\n"))
+                    }
+                    p.save(notes)?;
+                    println!("{}", if op == "set" { "Saved" } else { "Removed" });
+                }
+            }
             "memory" if arg.is_empty() => println!(
                 "{}",
                 if p.notes.is_empty() {
@@ -430,6 +472,12 @@ mod tests {
         assert!(context("main").contains("test guest"));
         open(root, "")?;
         assert!(!context("main").contains("test guest"));
+        assert!(command("memory set architecture services")?);
+        assert!(command("memory set architecture monolith")?);
+        assert!(context("test").contains("monolith"));
+        assert!(!context("test").contains("services"));
+        assert!(command("memory drop architecture")?);
+        assert!(!context("test").contains("monolith"));
         assert!(command("/autotest off")?);
         assert_eq!(
             after_change(&root.join("main.rs"), "Edited".into()),

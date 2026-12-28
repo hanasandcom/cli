@@ -846,7 +846,7 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /retry ID         Continue an interrupted job
 /cancel ID        Stop a job
 /remember NOTE    Save a local project note included in model context
-/memory           Show project notes (guests use temporary notes)
+/memory           Project notes · set KEY TEXT, get KEY, drop KEY
 /forget           Clear notes for this project
 /index [text]     Refresh and filter project source paths
 /git status       Branch and local changes
