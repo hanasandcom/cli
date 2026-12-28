@@ -117,7 +117,7 @@ pub fn wait<T: Send + 'static>(
         let timeout = if pending.is_empty() {
             Duration::from_millis(50)
         } else {
-            Duration::from_millis(16).saturating_sub(last_draw.elapsed())
+            Duration::from_millis(12).saturating_sub(last_draw.elapsed())
         };
         if !pending.is_empty() && (timeout.is_zero() || pending.len() >= 8192) {
             renderer.push(&pending, start);

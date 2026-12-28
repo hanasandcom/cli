@@ -526,6 +526,8 @@ fn run() -> Result<()> {
             prompt.as_str(),
             "retry"
                 | "/retry"
+                | "recover"
+                | "/recover"
                 | "resume task"
                 | "/resume task"
                 | "resume-task"
@@ -857,6 +859,7 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /settings         Preferences and shortcuts
 /restart          Restart CLI
 /menu             Open the main menu
+/recover          Resume interrupted turn
 /move-task ID     Continue stopped work on selected target
 /timeline         on · off · rewind N
 /activity [N]     Tools and results

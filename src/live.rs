@@ -46,6 +46,27 @@ pub fn request(
     scene: bool,
     stream: &guest::Stream,
 ) -> Result<Option<Message>> {
+    exchange(id, messages, scene, stream, true)
+}
+fn continuation(messages: &mut Value, prefix: &str, visible: Option<bool>, effects: bool) -> bool {
+    if visible != Some(true) || effects || prefix.trim().is_empty() || prefix.len() > 64000 {
+        return false;
+    }
+    let Some(items) = messages.as_array_mut() else {
+        return false;
+    };
+    items.push(json!({"role":"assistant","content":prefix}));
+    items.push(json!({"role":"user","content":"Continue the interrupted answer exactly where it stopped. Only send remaining text. Do not repeat prior text, call tools or take any action."}));
+    true
+}
+fn exchange(
+    id: String,
+    mut messages: Value,
+    scene: bool,
+    stream: &guest::Stream,
+    reconnect: bool,
+) -> Result<Option<Message>> {
+    let mut effects = scene;
     let anonymous = guest::active();
     let url = if anonymous {
         "wss://api.hanasand.com/api/client/ws/gpt?guest=1&cli=1"
@@ -61,6 +82,7 @@ pub fn request(
                 .into_iter()
                 .find_map(|a| TcpStream::connect_timeout(&a, Duration::from_secs(3)).ok())
                 .ok_or_else(|| anyhow::anyhow!("Could not reach the AI service"))?;
+            tcp.set_nodelay(true)?;
             tcp.set_read_timeout(Some(Duration::from_secs(10)))?;
             tcp.set_write_timeout(Some(Duration::from_secs(10)))?;
             let (ws, _) = client_tls(url, tcp).map_err(|e| match e {
@@ -96,7 +118,10 @@ pub fn request(
         );
         let data = match ws.read() {
             Ok(Frame::Text(data)) => data,
-            Ok(Frame::Close(_)) => bail!("Model disconnected"),
+            Ok(Frame::Close(_))
+            | Err(tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed) => {
+                break
+            }
             Ok(_) => continue,
             Err(tungstenite::Error::Io(e))
                 if matches!(
@@ -106,6 +131,20 @@ pub fn request(
             {
                 continue
             }
+            Err(tungstenite::Error::Io(e))
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::UnexpectedEof
+                        | std::io::ErrorKind::ConnectionReset
+                        | std::io::ErrorKind::ConnectionAborted
+                        | std::io::ErrorKind::BrokenPipe
+                ) =>
+            {
+                break
+            }
+            Err(tungstenite::Error::Protocol(
+                tungstenite::error::ProtocolError::ResetWithoutClosingHandshake,
+            )) => break,
             Err(e) => return Err(e.into()),
         };
         let e: Value = serde_json::from_str(&data)?;
@@ -135,6 +174,7 @@ pub fn request(
             continue;
         }
         last = Instant::now();
+        effects |= matches!(kind, "prompt_tool" | "prompt_scene");
         match kind {
             "prompt_error" => bail!(
                 "{}",
@@ -265,6 +305,33 @@ pub fn request(
             _ => {}
         }
     }
+    ensure!(
+        reconnect
+            && !crate::interrupt::cancelled()
+            && continuation(&mut messages, &output.content, visible, effects),
+        "Disconnected · recover"
+    );
+    stream.send("\\0Reconnecting".into())?;
+    let Some(next) = exchange(id, messages, false, stream, false)? else {
+        bail!("Disconnected · recover")
+    };
+    ensure!(
+        next.preview.is_none()
+            && next.targets.is_none()
+            && output.content.len() + next.content.len() <= 1048576,
+        "Interrupted · recover"
+    );
+    output.content.push_str(&next.content);
+    Ok(Some(output))
+}
+#[test]
+fn only_resume_visible_text() {
+    let mut m = json!([]);
+    assert!(!continuation(&mut m, "partial", Some(true), true));
+    assert!(!continuation(&mut m, "{", Some(false), false));
+    assert!(continuation(&mut m, "partial", Some(true), false));
+    assert_eq!(m[0]["content"], "partial");
+    assert_eq!(m.as_array().unwrap().len(), 2)
 }
 
 fn connect_retry<T>(
