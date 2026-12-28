@@ -443,7 +443,7 @@ fn run() -> Result<()> {
                 continue;
             }
             "/agents" | "/agent" | "/team" => {
-                println!("{}\n/agent TASK runs one worker. /agents TASK | TASK runs up to four.\nEach worker starts in this directory with its own context. Describe paths explicitly.",agents::ROSTER);
+                println!("{}\n/workers TASK | TASK opens live controls.\n/agent TASK runs one worker. /agents TASK | TASK runs up to four.\nEach worker starts in this directory with its own context. Describe paths explicitly.",agents::ROSTER);
                 continue;
             }
             "/logout" if guest => return Ok(()),
@@ -596,6 +596,9 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /settings         Preferences and shortcuts
 /restart          Restart CLI
 /menu             Open the main menu
+/workers          Live dashboard · append TASK | TASK to start
+/pause ID         Pause between actions
+/unpause ID       Resume worker
 /background TASK  Start a local agent
 /tasks            List jobs in this directory
 /task ID          Watch progress or read a result

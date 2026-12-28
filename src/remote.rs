@@ -318,10 +318,12 @@ pub fn command(prompt: &str, guest: bool) -> Result<bool> {
                 .into(),
             })?
         }
-        "background" | "retry" | "undo" | "restore" | "checkpoints" | "index" | "remember"
-        | "memory" | "forget" | "autotest" | "resume-task" | "screenshot" | "browser" | "image"
-        | "export" | "import" | "model" | "project" | "projects" | "in" | "server" | "servers"
-        | "visual" => bail!("Switch to local first"),
+        "workers" | "pause" | "unpause" | "background" | "retry" | "undo" | "restore"
+        | "checkpoints" | "index" | "remember" | "memory" | "forget" | "autotest"
+        | "resume-task" | "screenshot" | "browser" | "image" | "export" | "import" | "model"
+        | "project" | "projects" | "in" | "server" | "servers" | "visual" => {
+            bail!("Switch to local first")
+        }
         _ => return Ok(false),
     };
     crate::display::result(&result);

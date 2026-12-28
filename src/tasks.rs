@@ -1,4 +1,6 @@
 //! Local jobs. Only the parent launches jobs. Workers consume private, one-shot requests.
+#[path = "dashboard.rs"]
+mod dashboard;
 use crate::{chat::Message, printable};
 use anyhow::{ensure, Context, Result};
 use sha2::{Digest, Sha256};
@@ -150,11 +152,13 @@ pub fn worker() -> Result<bool> {
         }
         let mut log=String::new();
         for turn in 1..=20 {
+ dashboard::gate(&workdir)?;
             ensure!(!crate::interrupt::cancelled(),"Cancelled");
             write(&workdir,"progress",&format!("Turn {turn}"))?;
             let answer=crate::chat::request(&client,&history)?.context("Session expired")?;
             ensure!(!crate::interrupt::cancelled(),"Cancelled");
-            let (message,_)=crate::live::finish(answer);
+            dashboard::gate(&workdir)?;
+let (message,_)=crate::live::finish(answer);
             log.push_str(&message.content);log.push('\n');
             write(&workdir,"log",&log)?;
             write(&workdir,"progress",&format!("Turn {turn} · action"))?;
@@ -168,7 +172,7 @@ pub fn worker() -> Result<bool> {
         }
         anyhow::bail!("Action limit reached")
     }).join().unwrap_or_else(|_|Err(anyhow::anyhow!("Worker stopped")));
-    let status = if crate::interrupt::cancelled() {
+    let status = if dir.join("cancel").exists() || crate::interrupt::cancelled() {
         "cancelled"
     } else if let Err(e) = result {
         write(&dir, "error", &e.to_string())?;
@@ -212,7 +216,11 @@ fn status(dir: &Path) -> String {
         .and_then(|t| t.elapsed().ok())
         .map_or(0, |d| d.as_secs());
     let progress = read(dir, "progress");
-    let label = if progress.is_empty() {
+    let label = if dir.join("cancel").exists() {
+        "Stopping"
+    } else if dir.join("pause").exists() && progress != "Paused" {
+        "Pausing"
+    } else if progress.is_empty() {
         "Starting"
     } else {
         &progress
@@ -252,6 +260,12 @@ pub fn in_dir(prompt: &str, account: &str, working: &Path) -> Result<bool> {
     let raw = prompt.strip_prefix('/').unwrap_or(prompt);
     let (cmd, arg) = raw.split_once(' ').unwrap_or((raw, ""));
     match cmd {
+        "workers" if arg.is_empty() || prompt.starts_with('/') || arg.contains('|') => {
+            dashboard::run(&root_in(account, working)?, working, arg)?
+        }
+        "pause" | "unpause" if validated(arg) => {
+            dashboard::control(&root_in(account, working)?.join(arg), cmd)?
+        }
         "background" if !arg.is_empty() => submit(&root_in(account, working)?, arg, "", working)?,
         "tasks" if arg.is_empty() => {
             let dirs = entries(&root_in(account, working)?)?;

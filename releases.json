@@ -1,4 +1,5 @@
 [
+  ["0.1.28", "Run parallel workers with live logs, pause, resume and cancellation."],
   ["0.1.27", "Highlight changed lines, edit multiple files, find symbols and undo individual changes."],
   ["0.1.26", "Retry connections, resume interrupted tasks and verify file changes and command results."],
   ["0.1.25", "Dictate, paste images, attach files and save shortcuts and color preferences."],
