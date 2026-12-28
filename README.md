@@ -10,6 +10,16 @@ curl -fsSL https://hanasand.com/install.sh | sh
 
 You can also use `wget -qO- https://hanasand.com/install.sh | sh`. The command installs into `~/.local/bin`. Add that directory to your PATH if your shell cannot find `hanasand`.
 
+### Minimal NixOS
+
+The Linux release is one static musl binary with TLS and certificate roots built in. It works on x86-64 and ARM64 without nix-ld, a compiler or a language runtime. The installer needs a POSIX shell, coreutils and one downloader. If you only have Nix, use its downloader for both the script and binary.
+
+```sh
+sh "$(nix-prefetch-url --print-path https://hanasand.com/install.sh | tail -n 1)"
+```
+
+Start later sessions with `~/.local/bin/hanasand`. File operations run directly in the CLI. Shell actions use `sh` and any commands you choose to run. Decline the optional Desktop prompt on NixOS. The current Linux Desktop package requires Debian or Ubuntu.
+
 ## Windows PowerShell
 
 ```powershell
@@ -24,6 +34,16 @@ The CLI stores a bearer session in the user configuration directory under `hanas
 
 ## Development
 
-Use Go 1.23.1 or newer. Run `go test ./...`, `go vet ./...` and `go run .`. To test a synthetic prompt against the public AI endpoint, run `HANASAND_SMOKE=1 go test -run TestLivePrompt -v`. This test never executes the proposal.
+Use stable Rust 1.95 or newer. Run `cargo test --locked`, `cargo clippy --all-targets -- -D warnings` and `cargo run`. To send a synthetic prompt to the public AI endpoint, run `cargo test live_prompt -- --ignored --nocapture`. This test never executes the proposal.
 
-Run `./scripts/package.sh 0.1.0 ../hanasand/frontend/public` with a fresh version for each release. Publish the generated installers and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+## Release
+
+On a Mac with Apple command line tools and Homebrew LLVM, put LLVM-MinGW's bin directory on PATH. Install the cross-compilation targets once.
+
+```sh
+rustup target add aarch64-apple-darwin x86_64-apple-darwin \
+  aarch64-unknown-linux-musl x86_64-unknown-linux-musl \
+  aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
+```
+
+Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.1 ../hanasand/frontend/public` with that version. Publish the generated installers and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.

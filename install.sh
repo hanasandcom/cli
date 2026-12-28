@@ -26,8 +26,15 @@ install_hanasand() {
     trap 'rm -f "$tmp"' EXIT
     if command -v curl >/dev/null; then
         curl -fsSL --proto '=https' -o "$tmp" "$url"
-    else
+    elif command -v wget >/dev/null; then
         wget --https-only -O "$tmp" "$url"
+    elif command -v nix-prefetch-url >/dev/null; then
+        # Nix can fetch the pinned binary without installing curl or wget.
+        result=$(nix-prefetch-url --print-path "$url" "$expected")
+        cp "$(printf '%s\n' "$result" | tail -n 1)" "$tmp"
+    else
+        echo 'Download requires curl, wget or nix-prefetch-url.' >&2
+        exit 1
     fi
     if command -v sha256sum >/dev/null; then
         digest=$(sha256sum < "$tmp")
