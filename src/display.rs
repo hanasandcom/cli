@@ -6,7 +6,7 @@ use std::{
 };
 use unicode_width::UnicodeWidthStr;
 
-fn paint(code: &str, text: &str) -> String {
+pub(crate) fn paint(code: &str, text: &str) -> String {
     if std::env::var_os("NO_COLOR").is_some() || !io::stdout().is_terminal() {
         text.into()
     } else {

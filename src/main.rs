@@ -14,7 +14,9 @@ mod project;
 mod viewer;
 fn show_preview(msg: &chat::Message) {
     if let Some(rows) = &msg.targets {
-        print!("{}", live::targets(rows));
+        if let Some(items) = rows.as_array() {
+            inventory::show(items)
+        }
     }
     if let Some(card) = &msg.preview {
         print!("{}", preview::render(card));
@@ -23,6 +25,7 @@ fn show_preview(msg: &chat::Message) {
 mod infra;
 mod input;
 mod interrupt;
+mod inventory;
 mod sync;
 mod update;
 
@@ -231,6 +234,19 @@ fn run() -> Result<()> {
             }
             Ok(false) => {}
         }
+        if matches!(prompt.as_str(), "/more" | "/all" | "more" | "show all")
+            && inventory::available()
+        {
+            inventory::page(matches!(prompt.as_str(), "/all" | "show all"));
+            continue;
+        }
+        if matches!(
+            prompt.as_str(),
+            "/new" | "/delete" | "/prev" | "/next" | "/continue"
+        ) || prompt.starts_with("/resume")
+        {
+            inventory::clear();
+        }
         match library.command(&prompt, &mut history) {
             Ok(true) => continue,
             Err(e) => {
@@ -399,6 +415,7 @@ const HELP: &str = r#"Type commands with or without a slash. Esc or Ctrl+C retur
 Up/Down recall prompts. Alt+Enter or Shift+Enter adds a line.
 ~ indicates estimated output tokens (four characters per token).
 /output           Browse recent tool output. Esc collapses it.
+/more  /all       Next inventory page or full list
 /infra            VM, host, deployment and console commands
 /menu             Open the main menu
 /remember NOTE    Save a local project note included in model context

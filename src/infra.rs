@@ -108,17 +108,13 @@ pub fn command(prompt: &str, c: &Client, chat: &str, guest: bool) -> Result<bool
             access()?;
             let auth = crate::auth::socket_auth()?;
             let id = target(auth["id"].as_str().context("Missing user ID")?)?;
-            list(
-                &request(c.get(format!("{BASE}/vms/{id}")))?,
-                &["name", "status", "config_image_os"],
-            )?;
+            let v = request(c.get(format!("{BASE}/vms/{id}")))?;
+            crate::inventory::show(v.as_array().context("Invalid VM list")?);
         }
         ["hosts"] | ["list" | "show", "hosts"] | ["list" | "show", "my", "hosts"] => {
             access()?;
-            list(
-                &request(c.get(format!("{BASE}/host-overview")))?["hosts"],
-                &["id", "status", "hostname", "operatingSystem"],
-            )?;
+            let v = request(c.get(format!("{BASE}/host-overview")))?;
+            crate::inventory::show(v["hosts"].as_array().context("Invalid host list")?);
         }
         ["deployments"]
         | ["show" | "list", "deployments"]

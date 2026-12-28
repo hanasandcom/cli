@@ -40,31 +40,6 @@ pub fn finish(text: String) -> (Message, crate::viewer::Resume) {
 pub fn chat_id() -> String {
     CHAT.with(|c| c.borrow().clone())
 }
-pub fn targets(rows: &Value) -> String {
-    let Some(rows) = rows.as_array() else {
-        return String::new();
-    };
-    let mut out = String::new();
-    for row in rows.iter().take(40) {
-        let fields = ["type", "name", "state", "os", "cpu", "memory"]
-            .iter()
-            .filter_map(|k| row[*k].as_str())
-            .map(|v| {
-                printable(v)
-                    .split_whitespace()
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            })
-            .collect::<Vec<_>>();
-        if !fields.is_empty() {
-            out += &format!("  • {}\n", fields.join("  ·  "));
-        }
-    }
-    if rows.len() > 40 {
-        out += &format!("  … {} more\n", rows.len() - 40);
-    }
-    out
-}
 pub fn request(
     id: String,
     messages: Value,
@@ -165,6 +140,7 @@ pub fn request(
                     .or(e["toolId"].as_str())
                     .unwrap_or("Tool");
                 let state = e["toolState"].as_str().unwrap_or("running");
+                let inventory = label.starts_with("inventory-");
                 let label = match label {
                     "inventory-vms" => "List virtual machines",
                     "inventory-hosts" => "List hosts",
@@ -176,8 +152,12 @@ pub fn request(
                 };
                 let name = e["toolTargetName"].as_str().unwrap_or("");
                 let line = format!("◇ {label} {name} · {state}");
-                if progress != line {
-                    stream.send(format!("\0{line}\n"))?;
+                if progress != line && !(inventory && state == "completed") {
+                    if inventory {
+                        stream.send(format!("\0{label}…"))?;
+                    } else {
+                        stream.send(format!("\0{line}\n"))?;
+                    }
                     progress = line;
                 }
                 if let Some(rows) = e["toolTargets"].as_array() {
