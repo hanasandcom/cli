@@ -82,7 +82,20 @@ fn coordinate(
     ask: impl Fn(&[Message]) -> Result<Option<String>> + Sync,
     mut execute: impl FnMut(&str) -> Option<Result<String>>,
 ) -> Result<Report> {
-    let names: Vec<_> = ROSTER.split("   ").collect();
+    let mut names: Vec<_> = ROSTER.split("   ").collect();
+    let mut tasks = tasks;
+    if tasks.len() == 1 {
+        if let Some((who, body)) = tasks[0].strip_prefix('@').and_then(|s| s.split_once(' ')) {
+            if let Some(pos) = names.iter().position(|s| {
+                s.split_whitespace()
+                    .last()
+                    .is_some_and(|name| name.eq_ignore_ascii_case(who))
+            }) {
+                names.swap(0, pos);
+                tasks[0] = body.to_string()
+            }
+        }
+    }
     ensure!(
         (1..=names.len()).contains(&tasks.len()) && tasks.iter().all(|t| !t.trim().is_empty()),
         "Provide one to four nonempty tasks."

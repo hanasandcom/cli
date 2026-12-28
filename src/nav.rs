@@ -182,7 +182,23 @@ pub fn complete(text: &str) -> Result<Option<String>> {
             }
         }
     }
-    if !token.is_empty() || start != 0 {
+    let cmd = text[..start].trim().trim_start_matches('/');
+    if cmd == "models" || cmd == "agent" {
+        let choices = if cmd == "models" {
+            crate::usage::choices()
+        } else {
+            crate::agents::ROSTER
+                .split("   ")
+                .filter_map(|s| s.split_whitespace().last())
+                .map(|n| format!("@{n} "))
+                .collect()
+        };
+        opts.extend(
+            choices
+                .into_iter()
+                .filter(|s| s.to_lowercase().starts_with(&token.to_lowercase())),
+        );
+    } else if !token.is_empty() || start != 0 {
         let (dir, prefix) =
             token.split_at(token.rfind(std::path::is_separator).map_or(0, |i| i + 1));
         let path = if dir.is_empty() {
@@ -230,6 +246,11 @@ mod tests {
     fn search() {
         assert_eq!(matching(&["A".into(), "Build runner".into()], "RUN"), [1]);
         assert_eq!(clip("多文字", 3), "多…");
+    }
+    #[test]
+    fn names() {
+        assert_eq!(complete("agent @La").unwrap().unwrap(), "agent @Lars ");
+        assert_eq!(complete("/models au").unwrap().unwrap(), "/models auto");
     }
     #[test]
     fn tab() {

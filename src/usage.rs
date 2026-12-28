@@ -39,6 +39,11 @@ pub fn discover(event: &Value) {
         }
     }
 }
+pub fn choices() -> Vec<String> {
+    let mut items = vec!["auto".to_string()];
+    items.extend(SESSION.lock().unwrap().models.iter().cloned());
+    items
+}
 pub fn selected() -> String {
     SESSION.lock().unwrap().selected.clone()
 }
