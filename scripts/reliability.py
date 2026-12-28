@@ -47,4 +47,3 @@ report = dict(version=version, sha256=inference.digest, suite=key, total=len(inf
 print(json.dumps(report))
 if failed:
     raise SystemExit("Live acceptance incomplete")
-

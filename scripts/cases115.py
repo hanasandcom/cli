@@ -46,4 +46,3 @@ def register(test):
             arg,value=extra[name]
             check+=f"assert fn({arg}) == {value!r}\n"
         test(name,prompt,check)
-

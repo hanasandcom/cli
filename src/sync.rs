@@ -112,23 +112,92 @@ fn endpoint(id: &str) -> Result<Url> {
     url.path_segments_mut().unwrap().push(id);
     Ok(url)
 }
+#[cfg(test)]
 fn send(request: RequestBuilder) -> Result<reqwest::blocking::Response> {
     Ok(request
         .timeout(Duration::from_secs(25))
         .send()?
         .error_for_status()?)
 }
+fn authenticated(
+    client: &RefCell<Client>,
+    make: impl Fn(&Client) -> RequestBuilder,
+    renew: impl FnOnce() -> Result<Client>,
+) -> Result<reqwest::blocking::Response> {
+    let request = || {
+        make(&client.borrow())
+            .timeout(Duration::from_secs(25))
+            .send()
+    };
+    let mut response = request()?;
+    if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+        drop(response);
+        client.replace(renew()?);
+        response = request()?;
+        ensure!(
+            response.status() != reqwest::StatusCode::UNAUTHORIZED,
+            "Conversation access denied after session refresh. Sign in again."
+        );
+    }
+    Ok(response.error_for_status()?)
+}
+
+#[test]
+fn expired_sync_retries_once() -> Result<()> {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+    let url = format!("http://{}", listener.local_addr()?);
+    let server = std::thread::spawn(move || {
+        for code in [
+            "401 Unauthorized",
+            "200 OK",
+            "401 Unauthorized",
+            "401 Unauthorized",
+        ] {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut buf = [0; 4096];
+            let n = socket.read(&mut buf).unwrap();
+            assert!(String::from_utf8_lossy(&buf[..n]).starts_with("GET /conversation"));
+            write!(
+                socket,
+                "HTTP/1.1 {code}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            )
+            .unwrap();
+        }
+    });
+    let client = RefCell::new(Client::new());
+    let call = || {
+        authenticated(
+            &client,
+            |c| c.get(format!("{url}/conversation")),
+            || Ok(Client::new()),
+        )
+    };
+    assert!(call()?.status().is_success());
+    assert!(call().unwrap_err().to_string().contains("access denied"));
+    server.join().unwrap();
+    Ok(())
+}
+
 impl Cloud {
+    fn send(
+        &self,
+        make: impl Fn(&Client) -> RequestBuilder,
+    ) -> Result<reqwest::blocking::Response> {
+        authenticated(&self.0, make, || crate::auth::renew(false))
+    }
     pub fn list(&self) -> Result<Vec<Summary>> {
-        Ok(send(self.0.borrow().get(BASE))?.json()?)
+        Ok(self.send(|c| c.get(BASE))?.json()?)
     }
     pub fn read(&self, id: &str) -> Result<Conversation> {
-        let chat: Conversation = send(self.0.borrow().get(endpoint(id)?))?.json()?;
+        let url = endpoint(id)?;
+        let chat: Conversation = self.send(|c| c.get(url.clone()))?.json()?;
         ensure!(chat.id == id, "Wrong chat returned");
         Ok(chat)
     }
     pub fn delete(&self, id: &str) -> Result<()> {
-        send(self.0.borrow().delete(endpoint(id)?))?;
+        let url = endpoint(id)?;
+        self.send(|c| c.delete(url.clone()))?;
         Ok(())
     }
 }
@@ -245,21 +314,22 @@ impl State {
             return Ok(());
         }
         ensure!(self.role != "reviewer", "Read-only conversation");
-        let client = cloud.0.borrow();
+
         if !self.created {
-            let response: serde_json::Value = send(
-                client
-                    .post(BASE)
-                    .json(&json!({"id":self.id,"title":title,"modelStrategy":"auto"})),
-            )?
-            .json()?;
+            let response: serde_json::Value = cloud
+                .send(|client| {
+                    client
+                        .post(BASE)
+                        .json(&json!({"id":self.id,"title":title,"modelStrategy":"auto"}))
+                })?
+                .json()?;
             ensure!(response["id"] == self.id, "Unexpected conversation ID");
             self.created = true;
             self.rename = false;
         }
         let mut url = endpoint(&self.id)?;
         if self.rename {
-            send(client.put(url.clone()).json(&json!({"title":title})))?;
+            cloud.send(|client| client.put(url.clone()).json(&json!({"title":title})))?;
             self.rename = false;
         }
         url.path_segments_mut().unwrap().push("messages");
@@ -267,7 +337,7 @@ impl State {
             if let Some(id) = &self.keys[index] {
                 let content = visible(turn);
                 if !content.is_empty() || turn.preview.is_some() || turn.targets.is_some() {
-                    send(client.put(url.clone()).json(&json!({"id":id,"role":turn.role,"content":content,"metadata":preview_metadata(turn),"pending":false,"error":false})))?;
+                    cloud.send(|client|client.put(url.clone()).json(&json!({"id":id,"role":turn.role,"content":content,"metadata":preview_metadata(turn),"pending":false,"error":false})))?;
                 }
             }
             self.sent = index + 1;

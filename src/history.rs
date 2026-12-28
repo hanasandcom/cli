@@ -687,7 +687,11 @@ fn refresh(
     writing: bool,
 ) -> Result<()> {
     if entry.sync.pending(turns.len()) {
-        persist(path, entry, turns, Some(cloud))?;
+        entry.sync.prepare(turns);
+        write(path, entry, turns)?;
+        let result = entry.sync.push(cloud, &entry.title, turns);
+        write(path, entry, turns)?;
+        result?;
         ensure!(
             !entry.sync.pending(turns.len()),
             "Sync pending. Use /sync to retry."

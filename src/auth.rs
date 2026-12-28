@@ -171,6 +171,39 @@ fn refresh(session: &Session) -> Result<Option<Session>> {
     Ok(Some(refreshed))
 }
 
+// Keep the original account boundary even if another terminal has logged in.
+pub fn renew(interactive: bool) -> Result<Client> {
+    let current = socket_auth()?;
+    let expected = current["id"].as_str().context("Missing account")?;
+    let path = session_path()?;
+    let saved = load(&path)?.context("Session expired. Run hanasand login.")?;
+    ensure!(saved.id == expected, "Account changed. Restart Hanasand.");
+    let session = match refresh(&saved)? {
+        Some(valid) => valid,
+        None if interactive => {
+            println!("Session expired. Sign in to continue.");
+            prompt_login(false)?.context("Sign in required")?
+        }
+        None => bail!("Session expired. Run hanasand login."),
+    };
+    ensure!(
+        session.id == expected,
+        "Sign in with the original account to continue."
+    );
+    let renewed = client(Some(&session))?;
+    if session != saved {
+        ensure!(
+            load(&path)?.as_ref() == Some(&saved),
+            "Session changed. Retry."
+        );
+        save(&path, &session)?;
+    }
+    *CURRENT.lock().unwrap() =
+        Some(serde_json::json!({"type":"auth","id":session.id,"token":session.token}));
+    Ok(renewed)
+}
+
+#[cfg(test)]
 pub fn login() -> Result<(Client, bool, String)> {
     let (client, fresh, id, _) = start(false)?;
     Ok((client, fresh, id))

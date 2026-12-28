@@ -792,8 +792,24 @@ fn run() -> Result<()> {
             _ => {}
         }
         if let Err(e) = library.refresh(&mut history, true) {
-            eprintln!("{}", printable(&e.to_string()));
-            continue;
+            if !guest && e.to_string().starts_with("Session expired.") {
+                match auth::renew(true) {
+                    Ok(new_client) => {
+                        client.replace(new_client);
+                    }
+                    Err(err) => {
+                        eprintln!("{}", printable(&err.to_string()));
+                        continue;
+                    }
+                }
+                if let Err(err) = library.refresh(&mut history, true) {
+                    eprintln!("{}", printable(&err.to_string()));
+                    continue;
+                }
+            } else {
+                eprintln!("{}", printable(&e.to_string()));
+                continue;
+            }
         }
         if interrupt::cancelled() {
             continue;
@@ -904,13 +920,7 @@ fn run() -> Result<()> {
                     return Ok(reply);
                 }
                 ensure!(!guest, "Guest access unavailable. Try again later.");
-                auth::logout()?;
-                println!("Session expired. Sign in again.");
-                let (renewed, _, id) = auth::login()?;
-                if id != account {
-                    eprintln!("Account changed. Restart to open that account's chats.");
-                    std::process::exit(1)
-                }
+                let renewed = auth::renew(true)?;
                 client.replace(renewed);
                 chat::request_attached(&client.borrow(), turns, body)?
                     .ok_or_else(|| anyhow::anyhow!("Sign-in required"))
