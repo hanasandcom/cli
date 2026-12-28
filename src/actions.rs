@@ -291,12 +291,18 @@ pub(crate) fn run(command: &str, timeout: Duration) -> Result<String> {
                 .collect();
         }
         if tick.elapsed() >= Duration::from_millis(150) {
+            let elapsed = timeout
+                .saturating_sub(deadline.saturating_duration_since(std::time::Instant::now()));
             print!(
-                "\r\x1b[2KRunning · {:.1}s  {}",
-                timeout
-                    .saturating_sub(deadline.saturating_duration_since(std::time::Instant::now()))
-                    .as_secs_f64(),
-                preview
+                "\r\x1b[2K{}",
+                crate::ui::pulse(
+                    elapsed,
+                    if preview.is_empty() {
+                        "Running"
+                    } else {
+                        &preview
+                    }
+                )
             );
             let _ = io::stdout().flush();
             tick = std::time::Instant::now();

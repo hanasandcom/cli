@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.20 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.21 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -125,3 +125,7 @@ Signed in, use `background TASK`, `tasks`, `task ID` and `cancel ID` to start, l
 In the 3D viewer, press M to cycle shaded, solid and wireframe modes. Drag to orbit and scroll to zoom. Back in chat, `export model.gltf` saves the first rendered scene of the latest model. Use `export 2 model.obj` for its second scene. Exports use the viewer's original triangle geometry and scene units, independent of camera and display mode. Embedded glTF preserves vertex colors. OBJ and binary STL contain geometry only. STL files may need mesh repair for printing. Choose a new filename. The direct-file checkpoint limit applies.
 
 Background jobs survive terminal exit. Use `retry ID` for an interrupted, cancelled or failed job. The new agent receives the task and up to 12 KB of recent progress. Signing out or changing sessions stops workers.
+
+## Terminal
+
+Type `/` for the command palette. Arrow keys select, Tab completes and Esc closes it. `summary` expands recent steps and any public explanation returned by the provider. `output` opens tool results. `context` shows usage of the CLI’s 48,000-byte recent-message budget. When the service omits a model name, the label defaults to Hanasand AI.

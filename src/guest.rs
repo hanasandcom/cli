@@ -34,6 +34,7 @@ pub fn acquire() -> Result<File> {
 }
 pub enum Update {
     Text(String),
+    Meta(String, String),
     Draft(crate::chat::Message, u64),
 }
 pub struct Stream(Sender<Update>);
@@ -42,6 +43,9 @@ impl Stream {
         self.0
             .send(Update::Text(text))
             .map_err(|_| anyhow::anyhow!("Cancelled"))
+    }
+    pub fn meta(&self, model: &str, summary: &str) {
+        let _ = self.0.send(Update::Meta(model.into(), summary.into()));
     }
     pub fn draft(&self, card: serde_json::Value, attempt: u64) -> Result<()> {
         let mut m = crate::chat::Message::new("assistant", String::new());
@@ -94,20 +98,18 @@ pub fn wait<T: Send + 'static>(
     });
     let start = std::time::Instant::now();
     let mut tick = 0;
+    let mut label = String::from("Hanasand AI");
     let mut renderer = crate::display::Renderer::default();
     loop {
-        let elapsed = start.elapsed().as_secs();
-        if foreground && !PRINTED.get() && tick < elapsed {
-            tick = elapsed;
-            print!(
-                "\r\x1b[2K{} {}s",
-                ["⠋", "⠹", "⠼", "⠦", "⠇", "⠏"][tick as usize % 6],
-                tick
-            );
+        let frame = start.elapsed().as_millis() / 110;
+        if foreground && !PRINTED.get() && tick < frame {
+            tick = frame;
+            print!("\r\x1b[2K{}", crate::ui::pulse(start.elapsed(), &label));
             std::io::stdout().flush()?;
         }
         ensure!(!watch.stopped(), "Cancelled");
         match rx.recv_timeout(Duration::from_millis(50)) {
+            Ok(Update::Meta(model, summary)) if foreground => crate::ui::info(&model, &summary),
             Ok(Update::Draft(m, attempt))
                 if foreground && matches!(resume, crate::viewer::Resume::Fresh) =>
             {
@@ -118,11 +120,11 @@ pub fn wait<T: Send + 'static>(
             }
             Ok(Update::Text(s)) if foreground && !s.is_empty() => {
                 if let Some(progress) = s.strip_prefix('\0') {
-                    print!(
-                        "\r\x1b[2K{}",
-                        crate::printable(progress).replace('\n', "\r\n")
-                    );
-                    std::io::stdout().flush()?;
+                    label = crate::printable(progress)
+                        .replace(['\n', '\t'], " ")
+                        .trim()
+                        .to_string();
+                    crate::ui::event(&label);
                     continue;
                 }
                 if !PRINTED.replace(true) {

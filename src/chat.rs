@@ -237,12 +237,12 @@ pub fn respond(
         let mut start = 1;
         for i in (1..history.len()).rev() {
             size += history[i].content.len();
-            if size > 48000 && i + 1 < history.len() {
+            if size > crate::ui::LIMIT && i + 1 < history.len() {
                 start = i + 1;
                 break;
             }
         }
-        print!("Connecting…\r");
+        print!("{}\r", crate::display::paint("90", "Connecting…"));
         io::stdout().flush()?;
         let reply = if start == 1 {
             send(history)
@@ -264,10 +264,35 @@ pub fn respond(
         if action.is_none() && !crate::guest::printed() {
             crate::display::markdown(&message.content)
         }
+        if action.is_some() {
+            let raw = message
+                .content
+                .trim()
+                .trim_start_matches("```json")
+                .trim_end_matches("```")
+                .trim();
+            if let Ok(obj) = serde_json::from_str::<serde_json::Value>(raw) {
+                let name = obj["action"].as_str().unwrap_or("Tool");
+                let target = ["path", "command", "mode"]
+                    .iter()
+                    .find_map(|k| obj[*k].as_str())
+                    .unwrap_or_default();
+                crate::ui::event(&format!("{name}  {target}"));
+            }
+        }
         crate::show_preview(&message);
         history.push(message);
         let Some(result) = action else {
             save(history)?;
+            if history
+                .last()
+                .is_some_and(|m| m.preview.is_none() && m.targets.is_none())
+            {
+                println!(
+                    "{}",
+                    crate::display::paint("90", &crate::ui::usage(history))
+                );
+            }
             return crate::viewer::completed(history.last().unwrap(), resume);
         };
         let result = result.unwrap_or_else(|e| format!("Failed: {e}"));

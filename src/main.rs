@@ -16,6 +16,7 @@ mod picture;
 mod preview;
 mod project;
 mod tasks;
+mod ui;
 mod viewer;
 fn show_preview(msg: &chat::Message) {
     if let Some(rows) = &msg.targets {
@@ -186,7 +187,11 @@ fn run() -> Result<()> {
     if guest {
         println!("Hanasand AI  ·  Guest  ·  Temporary chat, 15 tokens/s  ·  login to save");
     } else {
-        println!("Hanasand AI  ·  {label}");
+        println!(
+            "{}  {}",
+            display::paint("1;36", "Hanasand AI"),
+            display::paint("90", &label)
+        );
     }
     project::open(&cwd, &account)?;
     let mut history = vec![Message::new(
@@ -327,6 +332,14 @@ fn run() -> Result<()> {
         }
         match prompt.as_str() {
             "" => continue,
+            "/summary" | "summary" => {
+                ui::summary()?;
+                continue;
+            }
+            "/context" | "context" => {
+                println!("{}", ui::usage(&history));
+                continue;
+            }
             "output" | "/output" => {
                 display::output()?;
                 continue;
@@ -435,6 +448,7 @@ fn run() -> Result<()> {
         }
         history.push(Message::new("user", prompt));
         library.task_save(&history)?;
+        ui::begin();
         live::conversation(library.chat_id());
         if let Err(e) = chat::respond(
             &mut history,
@@ -487,10 +501,18 @@ fn main() {
 const HELP: &str = r#"Type commands with or without a slash. Esc or Ctrl+C returns to the menu. Esc in the menu quits.
 Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Enter adds a line.
 ~ indicates estimated output tokens (four characters per token).
+/summary          Last turn · steps and explanations
+/context          Model and local chat budget
+/vms              Virtual machines
+/hosts            Hosts
+/dashboard        VM metrics
+/deployments      Recent deployments
+/terminal NAME    Remote console
 /output           Browse recent tool output. Esc collapses it.
 /more  /all       Next inventory page or full list
 /infra            VM, host, deployment and console commands
-/restart          Restart CLI\n/menu             Open the main menu
+/restart          Restart CLI
+/menu             Open the main menu
 /background TASK  Start a local agent
 /tasks            List jobs in this directory
 /task ID          Watch progress or read a result

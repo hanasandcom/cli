@@ -1,4 +1,10 @@
+
 use crate::printable;
+use crossterm::{
+    event::{self, Event, KeyCode, KeyEventKind},
+    execute,
+    terminal::{self, EnterAlternateScreen, LeaveAlternateScreen},
+};
 use std::{
     cell::RefCell,
     io::{self, IsTerminal, Write},
@@ -193,11 +199,17 @@ pub fn diff(old: Option<&str>, new: Option<&str>) {
     }
 }
 fn compact(text: String) {
-    for row in text.lines().take(6) {
+    for row in text.lines().take(4) {
         println!("{row}")
     }
-    if text.lines().count() > 6 {
-        println!("…  /output to expand")
+    if text.lines().count() > 4 {
+        println!(
+            "{}",
+            paint(
+                "90",
+                &format!("+{} lines  /output", text.lines().count() - 4)
+            )
+        )
     }
     record(text)
 }
@@ -205,12 +217,10 @@ pub fn result(text: &str) {
     compact(printable(text))
 }
 pub fn output() -> anyhow::Result<()> {
-    use crossterm::{
-        event::{self, Event, KeyCode, KeyEventKind},
-        execute,
-        terminal::{self, EnterAlternateScreen, LeaveAlternateScreen},
-    };
     let text = LOG.with_borrow(|log| log.iter().cloned().collect::<Vec<_>>().join("\n────────\n"));
+    panel(&text)
+}
+pub fn panel(text: &str) -> anyhow::Result<()> {
     if text.is_empty() {
         println!("No tool output yet.");
         return Ok(());

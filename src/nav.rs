@@ -21,7 +21,7 @@ impl Drop for Panel {
         }
     }
 }
-fn clip(s: &str, width: usize) -> String {
+pub fn clip(s: &str, width: usize) -> String {
     let s = printable(s).replace(['\t', '\n'], " ");
     if s.width() <= width {
         return s;

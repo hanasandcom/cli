@@ -1,4 +1,5 @@
 [
+  ["0.1.21", "Interactive slash palette, compact progress indicators, context usage and expandable activity."],
   ["0.1.20", "Continue background jobs after terminal exit, show completion notices and retry interrupted tasks."],
   ["0.1.19", "Pan and zoom PNG or JPEG images, switch 3D render modes and export OBJ, STL or glTF."],
   ["0.1.18", "Inspect Git changes, retry failed builds, check web pages, take screenshots and watch background tasks."],

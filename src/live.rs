@@ -204,6 +204,13 @@ pub fn request(
                 }
             }
             "prompt_complete" => {
+                stream.meta(
+                    e["modelName"]
+                        .as_str()
+                        .or(e["model"].as_str())
+                        .unwrap_or(""),
+                    e["reasoningSummary"].as_str().unwrap_or(""),
+                );
                 output.preview = e["artifacts"]
                     .as_array()
                     .and_then(|items| {
