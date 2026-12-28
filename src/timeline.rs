@@ -59,6 +59,9 @@ impl Tree<'_> {
     }
     fn restore(&self, target: &str) -> Result<()> {
         let before = self.save()?;
+        self.apply(&before, target)
+    }
+    fn apply(&self, before: &str, target: &str) -> Result<()> {
         let patch = tempfile::NamedTempFile::new()?;
         let diff = Command::new("git")
             .current_dir(self.0)
@@ -67,7 +70,7 @@ impl Tree<'_> {
                 "--binary",
                 "--no-ext-diff",
                 "--no-textconv",
-                &before,
+                before,
                 target,
             ])
             .stdout(patch.reopen()?)
@@ -84,31 +87,84 @@ impl Tree<'_> {
         Ok(())
     }
 }
-pub fn capture() {
-    if crate::remote::active() {
-        return;
+#[derive(Default)]
+struct Stack {
+    undo: Vec<(String, String)>,
+    redo: Vec<(String, String)>,
+}
+impl Stack {
+    fn step(&mut self, t: &Tree<'_>, redo: bool) -> Result<()> {
+        let (src, dst) = if redo {
+            (&mut self.redo, &mut self.undo)
+        } else {
+            (&mut self.undo, &mut self.redo)
+        };
+        let (before, after) = src.last().context("No task checkpoint")?;
+        if redo {
+            t.apply(before, after)?
+        } else {
+            t.apply(after, before)?
+        }
+        dst.push(src.pop().unwrap());
+        Ok(())
     }
-    if let Ok(root) = std::env::current_dir() {
-        if !root.join(".git").exists() {
+}
+thread_local! {
+ static TASKS:std::cell::RefCell<std::collections::HashMap<std::path::PathBuf,Stack>>=std::cell::RefCell::default();
+}
+pub struct Task(std::path::PathBuf, String);
+impl Drop for Task {
+    fn drop(&mut self) {
+        let Ok(after) = Tree(&self.0).save() else {
+            return;
+        };
+        if after == self.1 {
             return;
         }
-        let tree = Tree(&root);
-        if tree
-            .git(&["config", "--local", "--bool", "hanasand.timeline"])
-            .as_deref()
-            .is_ok_and(|v| v == "true")
-        {
-            if let Err(e) = tree.save() {
-                eprintln!("{e}")
-            }
-        }
+        TASKS.with_borrow_mut(|all| {
+            let stack = all.entry(self.0.clone()).or_default();
+            stack.undo.push((self.1.clone(), after));
+            stack.redo.clear();
+        })
     }
+}
+pub fn capture() -> Option<Task> {
+    if crate::remote::active() {
+        return None;
+    }
+    let root = std::env::current_dir().ok()?;
+    if !root.join(".git").exists() {
+        return None;
+    }
+    let t = Tree(&root);
+    if t.git(&["config", "--local", "--bool", "hanasand.timeline"])
+        .is_ok_and(|s| s == "false")
+    {
+        return None;
+    }
+    let before = t.save().ok()?;
+    Some(Task(root, before))
 }
 pub fn command(input: &str) -> Result<bool> {
     let (op, arg) = input
         .trim_start_matches('/')
         .split_once(' ')
         .unwrap_or((input.trim_start_matches('/'), ""));
+    if matches!(op, "undo" | "redo") && arg.is_empty() && !crate::remote::active() {
+        let path = std::env::current_dir()?;
+        return TASKS.with_borrow_mut(|all| {
+            let Some(stack) = all.get_mut(&path) else {
+                if op == "redo" {
+                    println!("Nothing to redo");
+                    return Ok(true);
+                }
+                return Ok(false);
+            };
+            stack.step(&Tree(&path), op == "redo")?;
+            println!("{}", if op == "undo" { "Undone" } else { "Redone" });
+            Ok(true)
+        });
+    }
     if !matches!(op, "timeline" | "rewind") {
         return Ok(false);
     }
@@ -180,5 +236,14 @@ fn reversible() -> Result<()> {
     t.restore(&t.list()?[1])?;
     assert_eq!(std::fs::read_to_string(file)?, "b");
     assert!(t.git(&["ls-files"])?.is_empty());
+    let mut stack = Stack::default();
+    stack.undo.push((first, t.save()?));
+    let extra = tmp.path().join("other");
+    std::fs::write(&extra, "keep")?;
+    stack.step(&t, false)?;
+    assert_eq!(std::fs::read_to_string(tmp.path().join("a"))?, "a");
+    stack.step(&t, true)?;
+    assert_eq!(std::fs::read_to_string(tmp.path().join("a"))?, "b");
+    assert_eq!(std::fs::read_to_string(extra)?, "keep");
     Ok(())
 }

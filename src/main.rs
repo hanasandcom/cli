@@ -756,7 +756,7 @@ fn run() -> Result<()> {
             } else {
                 tasks.split('|').map(|s| s.trim().to_owned()).collect()
             };
-            timeline::capture();
+            let _task = timeline::capture();
             history.push(Message::new("user", prompt));
             library.task_save(&history)?;
             match agents::dispatch(&account, &client.borrow(), tasks) {
@@ -794,7 +794,6 @@ fn run() -> Result<()> {
         if matches!(prompt.as_str(), "queue run" | "/queue run") {
             prompt = plan::next().ok_or_else(|| anyhow::anyhow!("Queue empty"))?;
         }
-        timeline::capture();
         history.push(Message::new("user", prompt));
         library.task_save(&history)?;
         let mut split = if attachment.is_none() && !guest {
@@ -1024,7 +1023,7 @@ Tab completes commands, paths, models and agent names. Up/Down recall prompts. A
 /search QUERY     Local semantic code search
 /search --refresh Rebuild local index
 /symbols NAME     Find declarations
-/undo [NUMBER]    Undo latest or selected change
+/undo · redo      Reverse or reapply a task · undo N for one change
 /checkpoints      List file snapshots in this directory
 /restore NUMBER   Restore one file to before a checkpoint
 /clear            Clear screen without leaving chat (Ctrl+L)

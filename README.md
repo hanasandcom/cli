@@ -82,7 +82,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.91 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.92 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -425,3 +425,5 @@ Failed local commands trigger a repair pass with stack frames, process IDs, exit
 Signed-in parallel assignments at a clean local Git root automatically use detached worktrees. Compatible edits merge through a disposable index. Unresolved conflicts stay in the worker checkout for review.
 
 `dashboard` shows background jobs, their status, action counts and recent file edits. Parallel runs display a single updating progress line. File counts cover direct file actions.
+
+`undo` and `redo` apply task patches in this session at a local Git root. Snapshots include nonignored workspace files, leave the staging area alone and can be disabled with `timeline off`. `undo N` remains available per file. External effects, commits and ignored files are outside task undo.

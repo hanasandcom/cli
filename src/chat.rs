@@ -310,6 +310,7 @@ pub fn respond(
     mut execute: impl FnMut(&str) -> Option<Result<String>>,
 ) -> Result<()> {
     let _turn = crate::plan::begin();
+    let mut checkpoint = None;
     let mut repair_pending = false;
     let mut retried = false;
     let mut plan_retry = false;
@@ -336,7 +337,20 @@ pub fn respond(
         let action = if message.preview.is_some() {
             None
         } else {
-            crate::plan::update(&message.content).or_else(|| execute(&message.content))
+            crate::plan::update(&message.content).or_else(|| {
+                if checkpoint.is_none()
+                    && message
+                        .content
+                        .trim_start()
+                        .trim_start_matches('\x60')
+                        .trim_start_matches("json")
+                        .trim_start()
+                        .starts_with('{')
+                {
+                    checkpoint = crate::timeline::capture()
+                }
+                execute(&message.content)
+            })
         };
         if action.is_none()
             && !repair_pending
@@ -410,7 +424,7 @@ pub fn respond(
             crate::viewer::completed(history.last().unwrap(), resume)?;
             if !failed && !crate::plan::unfinished() && !crate::interrupt::cancelled() {
                 if let Some(next) = crate::plan::next() {
-                    crate::timeline::capture();
+                    drop(checkpoint.take());
                     println!("› {}", crate::printable(&next));
                     history.push(Message::new("user", next));
                     save(history)?;

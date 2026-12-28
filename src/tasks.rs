@@ -408,6 +408,7 @@ pub fn in_dir(prompt: &str, account: &str, working: &Path) -> Result<bool> {
     let (cmd, arg) = raw.split_once(' ').unwrap_or((raw, ""));
     match cmd {
         "parallel" if arg.contains('|') || prompt.starts_with('/') => {
+            let _task = crate::timeline::capture();
             parallel::run(account, working, arg)?
         }
         "dashboard" | "workers"
