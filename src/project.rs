@@ -521,7 +521,7 @@ if p.notes.is_empty() && p.files.is_empty() {
     })
 }
 
-fn test_command(root: &Path, path: &Path) -> Option<&'static str> {
+pub(crate) fn test_command(root: &Path, path: &Path) -> Option<&'static str> {
     let manifest = |name: &str| {
         root.join(name)
             .symlink_metadata()

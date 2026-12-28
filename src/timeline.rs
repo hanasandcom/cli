@@ -28,7 +28,7 @@ impl Tree<'_> {
             .map(String::from)
             .collect())
     }
-    fn save(&self) -> Result<String> {
+    fn snapshot(&self) -> Result<String> {
         let tmp = tempfile::tempdir()?;
         let mut tree = String::new();
         for args in [
@@ -47,6 +47,10 @@ impl Tree<'_> {
             );
             tree = String::from_utf8(output.stdout)?.trim().into();
         }
+        Ok(tree)
+    }
+    fn save(&self) -> Result<String> {
+        let tree = self.snapshot()?;
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)?
             .as_nanos();
@@ -113,6 +117,53 @@ thread_local! {
  static TASKS:std::cell::RefCell<std::collections::HashMap<std::path::PathBuf,Stack>>=std::cell::RefCell::default();
 }
 pub struct Task(std::path::PathBuf, String);
+impl Task {
+    pub fn verify(&self) -> Result<()> {
+        let current = Tree(&self.0).snapshot()?;
+        if self.1 == current {
+            return Ok(());
+        }
+        let diff = |flag: &str| {
+            Command::new("git")
+                .current_dir(&self.0)
+                .args([
+                    "diff",
+                    "--no-ext-diff",
+                    "--no-textconv",
+                    flag,
+                    &self.1,
+                    &current,
+                    "--",
+                ])
+                .output()
+        };
+        let check = diff("--check")?;
+        ensure!(
+            check.status.success(),
+            "Patch check failed: {}",
+            crate::printable(&String::from_utf8_lossy(&check.stdout))
+                .chars()
+                .take(1500)
+                .collect::<String>()
+        );
+        let paths = diff("--name-only")?;
+        ensure!(paths.status.success(), "Cannot list changes");
+        let checks = String::from_utf8_lossy(&paths.stdout)
+            .lines()
+            .filter_map(|s| crate::project::test_command(&self.0, Path::new(s)))
+            .collect::<std::collections::BTreeSet<_>>();
+        for cmd in checks {
+            ensure!(!crate::interrupt::cancelled(), "Cancelled");
+            let output = crate::actions::run(cmd, std::time::Duration::from_secs(120))?;
+            ensure!(
+                output.starts_with("Success\n"),
+                "{cmd}\n{}",
+                output.chars().take(3000).collect::<String>()
+            );
+        }
+        Ok(())
+    }
+}
 impl Drop for Task {
     fn drop(&mut self) {
         let Ok(after) = Tree(&self.0).save() else {
@@ -245,5 +296,10 @@ fn reversible() -> Result<()> {
     stack.step(&t, true)?;
     assert_eq!(std::fs::read_to_string(tmp.path().join("a"))?, "b");
     assert_eq!(std::fs::read_to_string(extra)?, "keep");
+    let guard = Task(tmp.path().to_owned(), t.snapshot()?);
+    std::fs::write(tmp.path().join("a"), "bad  \n")?;
+    assert!(guard.verify().is_err());
+    std::fs::write(tmp.path().join("a"), "clean\n")?;
+    guard.verify()?;
     Ok(())
 }
