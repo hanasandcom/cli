@@ -412,7 +412,7 @@ pub fn after_change(path: &Path, result: String) -> String {
         let p = guard.as_mut()?;
         p.indexed = false;
         p.matches = None;
-        if !p.automatic || p.attempts >= 2 {
+        if !p.automatic || p.attempts >= 3 {
             return None;
         }
         let parent = path.parent()?.canonicalize().ok()?;
@@ -436,6 +436,10 @@ pub fn after_change(path: &Path, result: String) -> String {
         return result;
     }
     format!("{result}\n{report}")
+}
+
+pub fn automatic() -> bool {
+    PROJECT.with_borrow(|p| p.as_ref().is_some_and(|p| p.automatic))
 }
 
 #[cfg(test)]
