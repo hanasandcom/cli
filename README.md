@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.48 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.49 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -306,3 +306,7 @@ The existing 500-file and 16 MiB limits apply per side. Hidden paths, symlinks, 
 ## Local files
 
 Use `files` or `files DIR` to browse your project. Type to filter, press Enter to open, and Esc to go up. `edit PATH` opens an existing UTF-8 file up to 1 MiB. Move with arrows, Home and End. Ctrl+D shows unsaved line differences, Ctrl+S saves with a checkpoint, Esc closes. Press Esc again to discard unsaved changes. `diff [PATH]` shows unstaged Git changes in the scrollable viewer.
+
+## Live terminal sharing
+
+Signed in, use `shell share NAME` on a running named shell. Paste the displayed `watch CODE` command into the Share terminal command box on web or Desktop. Anyone with this code can view new output, including echoed commands. Avoid sensitive input. Viewers cannot type into the shared shell. `unwatch` detaches a viewer. Esc stops sharing and leaves the shell running. Sessions expire after 30 minutes or on disconnect. Output is best effort, with no scrollback replay.

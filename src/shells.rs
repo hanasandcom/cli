@@ -232,7 +232,7 @@ fn logs(dir: &Path) -> Result<String> {
         &String::from_utf8_lossy(&fs::read(dir.join("output"))?).replace('\r', ""),
     ))
 }
-fn attach(dir: &Path) -> Result<()> {
+fn attach(dir: &Path, share: bool) -> Result<()> {
     struct Guard;
     impl Drop for Guard {
         fn drop(&mut self) {
@@ -240,12 +240,19 @@ fn attach(dir: &Path) -> Result<()> {
             let _ = crossterm::execute!(std::io::stdout(), terminal::LeaveAlternateScreen);
         }
     }
+    let mut live = share.then(crate::relay::Live::start).transpose()?;
+    let label = live
+        .as_ref()
+        .map_or_else(|| "Esc detach".to_string(), crate::relay::Live::label);
     terminal::enable_raw_mode()?;
     let _guard = Guard;
     crossterm::execute!(std::io::stdout(), terminal::EnterAlternateScreen)?;
     let mut old = None;
     while running(dir) {
         let s = logs(dir)?;
+        if let Some(relay) = &mut live {
+            relay.update(old.as_deref(), &s)?;
+        }
         let (w, h) = terminal::size()?;
         if old.as_ref() != Some(&s) {
             let mut lines = s
@@ -254,7 +261,7 @@ fn attach(dir: &Path) -> Result<()> {
                 .take(h.saturating_sub(2) as usize)
                 .collect::<Vec<_>>();
             lines.reverse();
-            print!("\x1b[H\x1b[2JEsc detach\r\n");
+            print!("\x1b[H\x1b[2J{label}\r\n");
             for l in lines {
                 print!("{}\r\n", crate::nav::clip(l, w.saturating_sub(1) as usize));
             }
@@ -299,7 +306,10 @@ pub fn command(prompt: &str, account: &str) -> Result<bool> {
         return Ok(false);
     }
     let op = args.next().unwrap_or("list");
-    if !matches!(op, "start" | "send" | "attach" | "stop" | "logs" | "list") {
+    if !matches!(
+        op,
+        "start" | "send" | "share" | "attach" | "stop" | "logs" | "list"
+    ) {
         return Ok(false);
     }
     ensure!(!crate::remote::active(), "Switch to local first");
@@ -354,7 +364,7 @@ pub fn command(prompt: &str, account: &str) -> Result<bool> {
         }
         _ => {
             ensure!(running(&dir), "Terminal stopped");
-            attach(&dir)?
+            attach(&dir, op == "share")?
         }
     }
     Ok(true)

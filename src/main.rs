@@ -28,6 +28,7 @@ mod plan;
 mod preview;
 mod productivity;
 mod project;
+mod relay;
 mod remote;
 mod shells;
 mod tasks;
@@ -830,7 +831,7 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /shell            Named terminals
 /shell start NAME Start in this directory
 /shell send NAME CMD  Run in background
-/shell attach NAME    Interactive shell · Esc detaches
+/shell share NAME     Stream new output · read only\n/shell attach NAME    Interactive shell · Esc detaches
 /shell logs NAME  Recent output
 /shell stop NAME  End shell
 /servers          List servers
