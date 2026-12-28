@@ -599,7 +599,7 @@ fn run() -> Result<()> {
             }
             continue;
         }
-        match bridge::command(&prompt, &mut library, &mut history, guest) {
+        match bridge::command(&prompt, &mut library, &mut history, &account, &mut initial) {
             Ok(true) => continue,
             Err(e) => {
                 eprintln!("{}", printable(&e.to_string()));
@@ -848,7 +848,8 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /queue drop N     Remove prompt
 /queue run        Run in order
 /summary          Last turn · steps and explanations
-/handoff [NOTE]   Sync workspace progress and show link\n/takeover URL     Open a synced chat\n/doctor           Check local tools\n/benchmark        Measure local performance\n/usage            Session tokens and costs\n/models [NAME]    List models or select one · auto resets\n/rates IN OUT     USD per million tokens\n/context          Model and local chat budget
+/handoff task ID  Pause and sync worker progress
+/handoff [NOTE]   Sync workspace progress and show link\n/takeover URL     Open synced chat · append | TASK to continue\n/doctor           Check local tools\n/benchmark        Measure local performance\n/usage            Session tokens and costs\n/models [NAME]    List models or select one · auto resets\n/rates IN OUT     USD per million tokens\n/context          Model and local chat budget
 /guidance         Project AGENTS.md
 /vms              Virtual machines
 /hosts            Hosts

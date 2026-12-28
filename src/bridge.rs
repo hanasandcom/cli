@@ -48,19 +48,36 @@ pub fn command(
     prompt: &str,
     library: &mut Library,
     history: &mut Vec<Message>,
-    guest: bool,
+    account: &str,
+    next: &mut Option<String>,
 ) -> Result<bool> {
     let raw = prompt.strip_prefix('/').unwrap_or(prompt);
     let (cmd, arg) = raw.split_once(' ').unwrap_or((raw, ""));
     if !matches!(cmd, "handoff" | "takeover") {
         return Ok(false);
     }
-    ensure!(!guest, "Sign in first");
+    ensure!(!account.is_empty(), "Sign in first");
     if cmd == "takeover" {
-        library.open_link(id(arg.trim())?, history)?;
+        let (url, task) = arg.split_once(" | ").unwrap_or((arg, ""));
+        library.open_link(id(url.trim())?, history)?;
+        if !task.trim().is_empty() {
+            *next = Some(task.trim().into())
+        }
         crate::plan::clear();
         crate::viewer::clear();
         crate::inventory::clear();
+        return Ok(true);
+    }
+    if let Some(task) = arg.strip_prefix("task ") {
+        let text = crate::tasks::handoff(account, task.trim())?;
+        library.command("/new", history)?;
+        crate::plan::clear();
+        crate::viewer::clear();
+        crate::inventory::clear();
+        history.push(Message::new("user", text));
+        library.task_save(history)?;
+        library.refresh(history, false)?;
+        println!("{BASE}{}", id(library.chat_id())?);
         return Ok(true);
     }
     ensure!(!library.chat_id().is_empty(), "Open a chat first");

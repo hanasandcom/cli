@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.71 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.72 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -373,3 +373,5 @@ In a GitHub checkout with authenticated `gh`, use `github issues`, `github issue
 Every task starts automatically. The CLI follows unfinished plans, checks file writes and runs detected tests. It retries recoverable failures and stops on cancellation, a blocker, repeated failure or the 128-step guard. `autotest off` disables project test commands. Esc cancels the active turn.
 
 `notifications off` silences background completion and failure alerts. `notifications on` restores them. Alerts contain only a task ID and status. macOS uses Notification Center, Windows uses the system tray, and Linux uses notify-send when available.
+
+`handoff task ID` pauses a worker between actions and opens a new synced chat containing its assignment and recent action names and paths. Open the link on web or Desktop to continue there. `takeover URL | TASK` opens a synced conversation and runs the typed task locally. The source worker stays paused. Files, shell state, commands and tool output are not transferred by this handoff.

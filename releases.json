@@ -1,4 +1,5 @@
 [
+  ["0.1.72", "Pause active work at a safe boundary and sync a continuation across devices."],
   ["0.1.71", "Notify when background tasks complete or need attention."],
   ["0.1.70", "Work autonomously by default and verify before finishing."],
   ["0.1.69", "Trace imports and reverse dependencies alongside LSP navigation."],

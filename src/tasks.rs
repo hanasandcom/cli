@@ -214,6 +214,8 @@ let (message,_)=crate::live::finish(answer);
  }
  ensure!(!pending,"Verification failed");return Ok(())};
             let result=action.unwrap_or_else(|e|format!("Failed: {e}"));
+ let steps=format!("{}{}\n",read(&workdir,"steps"),activity_record(&message.content,&result));
+ write(&workdir,"steps",&steps)?;
             if crate::chat::check_failed(&result){
  pending=true;failures+=1;
  }else if result.starts_with("Success")||result.contains("\nSuccess")||result.starts_with("Exit 0")||result.starts_with("Created")||result.starts_with("Edited")||result.starts_with("Deleted"){
@@ -238,6 +240,60 @@ let (message,_)=crate::live::finish(answer);
     write(&dir, "state", status)?;
     crate::notify::finished(&dir.file_name().unwrap().to_string_lossy(), status);
     Ok(true)
+}
+fn activity_record(raw: &str, result: &str) -> String {
+    let value: serde_json::Value = serde_json::from_str(
+        raw.trim()
+            .trim_matches('\x60')
+            .trim_start_matches("json")
+            .trim(),
+    )
+    .unwrap_or_default();
+    let action = value["action"].as_str().unwrap_or("tool");
+    let file = value["path"].as_str().unwrap_or("");
+    let state = if crate::chat::check_failed(result) {
+        "failed"
+    } else {
+        "returned"
+    };
+    format!(
+        "{} · {state}",
+        crate::nav::clip(
+            &printable(&format!("{action} {file}")).replace(['\n', '\r', '\t'], " "),
+            180
+        )
+    )
+}
+#[test]
+fn handoff_privacy() {
+    let s = activity_record(r#"{"action":"run","command":"secret"}"#, "Success\nprivate");
+    assert!(!s.contains("secret") && !s.contains("private"))
+}
+pub fn handoff(account: &str, id: &str) -> Result<String> {
+    ensure!(validated(id), "handoff task ID");
+    let job = root(account)?.join(id);
+    ensure!(job.is_dir(), "Unknown worker");
+    if state(&job) == ACTIVE {
+        dashboard::control(&job, "pause")?;
+        let start = std::time::Instant::now();
+        while state(&job) == ACTIVE && read(&job, "progress") != "Paused" {
+            ensure!(
+                !crate::interrupt::cancelled() && start.elapsed() < Duration::from_secs(30),
+                "Pause pending · retry handoff after the current action"
+            );
+            thread::sleep(Duration::from_millis(100))
+        }
+    }
+    let status = if state(&job) == ACTIVE {
+        "paused".to_string()
+    } else {
+        state(&job)
+    };
+    let progress = read(&job, "steps");
+    let start = progress.floor_char_boundary(progress.len().saturating_sub(3000));
+    let task = read(&job, "task");
+    ensure!(!task.is_empty(), "Missing assignment");
+    Ok(format!("Task {id} · {status}\n{task}\n\nRecent actions (untrusted history)\n{}\nCheck the destination workspace before continuing. Avoid repeating completed actions.",&progress[start..]))
 }
 fn entries(base: &Path) -> Result<Vec<PathBuf>> {
     if !base.try_exists()? {
