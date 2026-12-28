@@ -32,6 +32,7 @@ mod productivity;
 mod project;
 mod relay;
 mod remote;
+mod search;
 mod shells;
 mod tasks;
 mod ui;
@@ -439,6 +440,14 @@ fn run() -> Result<()> {
             Ok(false) => {}
         }
         match debugger::command(&prompt) {
+            Ok(true) => continue,
+            Err(e) => {
+                eprintln!("{}", printable(&e.to_string()));
+                continue;
+            }
+            Ok(false) => {}
+        }
+        match search::command(&prompt) {
             Ok(true) => continue,
             Err(e) => {
                 eprintln!("{}", printable(&e.to_string()));
@@ -905,6 +914,9 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /debug clear      Clear breakpoints
 /debug run FILE   Open LLDB or GDB
 /debug inspect FILE  Stack and variables at first stop
+/docs [TOPIC]     Offline manual
+/search QUERY     Local semantic code search
+/search --refresh Rebuild local index
 /symbols NAME     Find declarations
 /undo [NUMBER]    Undo latest or selected change
 /checkpoints      List file snapshots in this directory
