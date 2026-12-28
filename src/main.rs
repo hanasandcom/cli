@@ -11,6 +11,7 @@ mod display;
 mod guest;
 mod history;
 mod live;
+mod mesh;
 mod model_export;
 mod nav;
 mod picture;
@@ -325,6 +326,7 @@ fn run() -> Result<()> {
         ) || prompt.starts_with("/resume")
         {
             inventory::clear();
+            viewer::clear();
         }
         if let Some(result) = viewer::command(&prompt, &history) {
             if let Err(e) = result {
@@ -547,6 +549,8 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /screenshot URL   Save a PNG
 /autotest on|off  Run project tests after file edits (default on)
 /resume-task      Continue interrupted work in this directory
+/import PATH      OBJ, STL, glTF or GLB
+/model            Reopen local edits
 /image PATH       View PNG or JPEG
 /export [N] FILE  Save scene as .obj, .stl or .gltf
 /3d               Reopen the latest 3D scene in this chat

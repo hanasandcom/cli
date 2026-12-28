@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.22 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.23 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -135,3 +135,9 @@ Type `/` for the command palette. Arrow keys select, Tab completes and Esc close
 Register a directory with `project api ./api`. Use `in api TASK` for signed-in background work and `in api tasks` to inspect it. Projects and servers belong to this session. Use `server start @api npm run dev`, then `server logs ID` to read the last 16 KiB. Ask the agent to diagnose startup failures and retry after fixes.
 
 `visual URL [expected text]` uses Chrome or Chromium to check page text, save desktop and phone-width screenshots and flag blank images.
+
+## 3D editing
+
+`import PATH` opens OBJ, binary or ASCII STL, glTF or GLB in the terminal. Use triangle meshes with positions and embedded buffers or sibling .bin files. Imports support static node transforms and flat colors. Textures, animations, sparse accessors, skins and OBJ material libraries are not applied. OBJ polygons use fan triangulation. Each import accepts up to 100,000 triangles, 4,096 parts and 32 MiB per file and buffer set.
+
+Press I to inspect XYZ bounding dimensions in scene units. [ and ] cycle between all parts and individual objects. With inspection open, X/Y/Z moves by one tenth of the largest dimension (Shift reverses), T turns 15° around Y, < and > scale, C changes color and U resets the scene. L rotates the light and G toggles gloss in shaded mode. Esc closes the viewer. Use `model` to reopen and `export FILE.gltf` to save edited geometry and colors. Lighting and gloss are preview settings. Edits stay local until another scene opens, the chat changes or the process exits.

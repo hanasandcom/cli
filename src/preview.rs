@@ -12,6 +12,8 @@ fn vec3(v: &Value) -> Option<V> {
 }
 #[derive(Clone, Copy)]
 pub struct Camera {
+    pub light: f64,
+    pub gloss: bool,
     pub mode: Mode,
     pub yaw: f64,
     pub pitch: f64,
@@ -35,6 +37,8 @@ impl Mode {
 impl Default for Camera {
     fn default() -> Self {
         Self {
+            light: 0.,
+            gloss: false,
             mode: Mode::Shaded,
             yaw: 4f64.atan2(7.),
             pitch: 3f64.atan2(65f64.sqrt()),
@@ -42,14 +46,20 @@ impl Default for Camera {
         }
     }
 }
-pub struct Model(pub(crate) Vec<Triangle>);
+#[derive(Clone)]
+pub struct Model(pub(crate) Vec<Triangle>, pub(crate) Vec<usize>);
 impl Model {
     pub fn new(objects: &[Value]) -> Option<Self> {
         let mut tris = vec![];
+        let mut parts = vec![];
         for obj in objects.iter().take(96) {
+            let n = tris.len();
             geometry(obj, &mut tris)?;
+            if n < tris.len() {
+                parts.push(n)
+            }
         }
-        (!tris.is_empty()).then_some(Self(tris))
+        (!tris.is_empty()).then_some(Self(tris, parts))
     }
 }
 fn geometry(o: &Value, out: &mut Vec<Triangle>) -> Option<()> {
@@ -173,9 +183,12 @@ pub fn frame(model: &Model, cam: Camera, w: usize, h: usize, color: bool, full: 
         let normal =
             |i: usize| ((b[i] - a[i]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[i] - a[i])) / area;
         let (nx, ny) = (normal(1), -normal(0));
-        let light =
-            0.4 + 0.65 * ((0.55 - 0.42 * nx - 0.72 * ny) / (1. + nx * nx + ny * ny).sqrt()).max(0.);
-        let shade = rgb.map(|v| ((v as f64 + 14.) * light) as u8);
+        let (s, co) = cam.light.sin_cos();
+        let d = ((0.55 - (0.42 * co - 0.72 * s) * nx - (0.72 * co + 0.42 * s) * ny)
+            / (1. + nx * nx + ny * ny).sqrt())
+        .max(0.);
+        let spec = if cam.gloss { 150. * d.powi(14) } else { 0. };
+        let shade = rgb.map(|v| ((v as f64 + 14.) * (0.4 + 0.65 * d) + spec) as u8);
         let distance = |p: V, q: V| area.abs() / (p[0] - q[0]).hypot(p[1] - q[1]).max(1e-9);
         let altitudes = [distance(b, c), distance(c, a), distance(a, b)];
         let span =

@@ -397,6 +397,7 @@ impl Library {
                 "Unexpected chat record"
             );
             history.truncate(1);
+            crate::viewer::clear();
             history.extend(turns);
             self.active = Some(Active {
                 path,

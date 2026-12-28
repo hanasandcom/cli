@@ -20,7 +20,7 @@ fn normal([a, b, c]: [[f64; 3]; 3]) -> Option<[f64; 3]> {
     Some(n)
 }
 
-fn bytes(model: &Model, ext: &str) -> Result<Vec<u8>> {
+pub(crate) fn bytes(model: &Model, ext: &str) -> Result<Vec<u8>> {
     ensure!(
         matches!(ext, "obj" | "stl" | "gltf"),
         "Use .obj, .stl or .gltf"
