@@ -39,7 +39,21 @@ for os in darwin linux windows; do
             linux) target=$cpu-unknown-linux-musl ;;
             windows) target=$cpu-pc-windows-gnullvm; bin=hanasand.exe ;;
         esac
-        cargo build --locked --release --target "$target"
+        if [ "$os" = windows ]; then
+            # Prefer the static archive over the import library in LLVM-MinGW.
+            static="$stage/static-$cpu"
+            mkdir "$static"
+            cp "$("$cpu-w64-mingw32-clang" -print-file-name=libunwind.a)" "$static/libunwind.a"
+            cargo rustc --locked --release --target "$target" --bin hanasand -- -L "native=$static" -C link-arg=-static
+            "$llvm_bin/llvm-objdump" -p "${CARGO_TARGET_DIR:-target}/$target/release/$bin" > "$stage/imports"
+            grep -qi 'DLL Name: kernel32.dll' "$stage/imports"
+            if grep -Ei 'DLL Name: (lib|vcruntime|msvcp)' "$stage/imports"; then
+                echo "Unexpected Windows runtime dependency" >&2
+                exit 1
+            fi
+        else
+            cargo build --locked --release --target "$target"
+        fi
         cp "${CARGO_TARGET_DIR:-target}/$target/release/$bin" "$file"
         if [ "$os" = linux ]; then
             "$llvm_bin/llvm-readelf" -l -d "$file" > "$stage/elf"

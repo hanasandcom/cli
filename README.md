@@ -82,7 +82,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.84 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.85 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -411,3 +411,5 @@ Use `hanasand -p "fix failing tests"` for one run. Redirected prompts also run o
 Matching active jobs share an ID. Background work resumes on project reopen from saved model requests. Interrupted tool calls stay stopped. Repeated identical worker actions stop after three attempts. `recovery on` also enables recovery at login.
 
 Windows release checks run on x64 and ARM64 with the published installer and a loopback test model.
+
+Windows builds link the unwind runtime statically. Packaging checks the resulting DLL imports.
