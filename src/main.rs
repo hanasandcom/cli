@@ -12,6 +12,7 @@ mod desktop;
 mod dev;
 mod display;
 mod editing;
+mod environment;
 mod extensions;
 mod files;
 mod git_tools;
@@ -363,6 +364,14 @@ fn run() -> Result<()> {
                 continue;
             }
             _ => {}
+        }
+        match environment::command(&prompt) {
+            Ok(true) => continue,
+            Ok(false) => {}
+            Err(e) => {
+                eprintln!("{}", printable(&e.to_string()));
+                continue;
+            }
         }
         match remote::command(&prompt, guest) {
             Ok(true) => continue,
@@ -825,6 +834,9 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /git conflicts    List unmerged files
 /git resolve SIDE PATH  Pick ours, theirs or both
 /git diff         Working diff or --cached for staged changes
+/env              Detect project dependencies
+/env setup NAME   Install project dependencies
+/env run COMMAND  Use project executables
 /project NAME PATH Register directory
 /projects         List projects
 /in NAME TASK     Start work or view tasks

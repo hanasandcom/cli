@@ -301,6 +301,13 @@ fn limit(data: &[u8]) -> String {
 }
 
 pub(crate) fn run(command: &str, timeout: Duration) -> Result<String> {
+    run_env(command, timeout, None)
+}
+pub(crate) fn run_env(
+    command: &str,
+    timeout: Duration,
+    root: Option<&std::path::Path>,
+) -> Result<String> {
     let mut shell = if cfg!(windows) {
         let mut c = Command::new("powershell.exe");
         c.args(["-NoProfile", "-NonInteractive", "-Command"]);
@@ -310,6 +317,9 @@ pub(crate) fn run(command: &str, timeout: Duration) -> Result<String> {
         c.arg("-c");
         c
     };
+    if let Some(root) = root {
+        crate::environment::apply(&mut shell, root)?;
+    }
     let (mut reader, writer) = io::pipe()?;
     let mut child = shell
         .arg(command)

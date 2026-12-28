@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.49 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.50 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -310,3 +310,12 @@ Use `files` or `files DIR` to browse your project. Type to filter, press Enter t
 ## Live terminal sharing
 
 Signed in, use `shell share NAME` on a running named shell. Paste the displayed `watch CODE` command into the Share terminal command box on web or Desktop. Anyone with this code can view new output, including echoed commands. Avoid sensitive input. Viewers cannot type into the shared shell. `unwatch` detaches a viewer. Esc stops sharing and leaves the shell running. Sessions expire after 30 minutes or on disconnect. Output is best effort, with no scrollback replay.
+
+## Project environments
+
+Run `env` in a project directory to detect dependency manifests, package managers and missing tools. The agent also receives detected tool names. Detection only reads file metadata.
+
+- `env setup` runs the detected installer. With multiple project types use `env setup NAME`, for example `env setup python` or `env setup node`. Use only in trusted directories. Installers may run project code and update lockfiles.
+- `env run COMMAND` adds the local Python virtual environment and Node executables to the child command's search path. Your shell is unchanged.
+
+Supported installers include npm, pnpm, Yarn, Bun, Cargo, Go, uv, Poetry, Python venv and pip, Bundler, Composer, Nix flakes and nix-shell. Competing Node lockfiles block automatic selection. For Python projects without uv or Poetry locks, requirements.txt takes priority over pyproject.toml. For Poetry-managed or Nix shells use `env run poetry run COMMAND` or `env run nix develop --command COMMAND`. Setup requires installed package managers. Remote workspaces use their own SSH environment.

@@ -274,7 +274,7 @@ pub fn context(prompt: &str) -> String {
           if project_root(&p.root){p.files=scan(&p.root)}
           p.indexed=true;
         }
-        let git = crate::coding::context(&p.root) + &crate::context::guidance(&p.root);
+        let git = crate::coding::context(&p.root) + &crate::context::guidance(&p.root) + &crate::environment::context(&p.root);
         if p.notes.is_empty() && p.files.is_empty() {
             return git;
         }
