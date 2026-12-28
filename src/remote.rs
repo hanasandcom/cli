@@ -30,6 +30,25 @@ pub fn scope() -> Option<String> {
 pub fn active() -> bool {
     target().is_some()
 }
+pub fn destination() -> String {
+    target()
+        .map(|t| format!("remote {} {}", t.alias, t.root))
+        .unwrap_or_default()
+}
+pub fn reconnect(destination: &str) -> Result<()> {
+    if destination.is_empty() {
+        return Ok(());
+    }
+    ensure!(
+        destination.starts_with("remote ") && command(destination, false)? && active(),
+        "Remote unavailable"
+    );
+    ensure!(
+        self::destination() == destination,
+        "Remote directory changed"
+    );
+    Ok(())
+}
 pub fn prompt() -> String {
     target().map_or_else(|| "› ".into(), |v| format!("{} › ", v.alias))
 }
@@ -328,10 +347,10 @@ pub fn command(prompt: &str, guest: bool) -> Result<bool> {
                 .into(),
             })?
         }
-        "workers" | "pause" | "unpause" | "background" | "retry" | "undo" | "restore"
-        | "checkpoints" | "index" | "remember" | "memory" | "forget" | "autotest"
-        | "resume-task" | "screenshot" | "browser" | "image" | "export" | "import" | "model"
-        | "project" | "projects" | "in" | "server" | "servers" | "visual" => {
+        "workers" | "pause" | "unpause" | "undo" | "restore" | "checkpoints" | "index"
+        | "remember" | "memory" | "forget" | "autotest" | "resume-task" | "screenshot"
+        | "browser" | "image" | "export" | "import" | "model" | "project" | "projects" | "in"
+        | "server" | "servers" | "visual" => {
             bail!("Switch to local first")
         }
         _ => return Ok(false),
@@ -342,6 +361,12 @@ pub fn command(prompt: &str, guest: bool) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn destinations() {
+        assert!(reconnect("local").is_err());
+        assert!(reconnect("").is_ok());
+        assert!(destination().is_empty());
+    }
     #[test]
     fn scope() {
         assert!(valid("user@build-vm"));

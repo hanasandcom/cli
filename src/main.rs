@@ -857,6 +857,7 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /settings         Preferences and shortcuts
 /restart          Restart CLI
 /menu             Open the main menu
+/move-task ID     Continue stopped work on selected target
 /timeline         on · off · rewind N
 /activity [N]     Tools and results
 /parallel A | B   Isolated Git workers

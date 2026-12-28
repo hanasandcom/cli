@@ -68,6 +68,15 @@ fn submit(base: &Path, task: &str, context: &str, working: &Path) -> Result<()> 
     submit_id(base, task, context, working).map(|_| ())
 }
 fn submit_id(base: &Path, task: &str, context: &str, working: &Path) -> Result<String> {
+    launch(base, task, context, working, &crate::remote::destination())
+}
+fn launch(
+    base: &Path,
+    task: &str,
+    context: &str,
+    working: &Path,
+    destination: &str,
+) -> Result<String> {
     ensure!(
         !task.trim().is_empty() && task.len() <= 32000,
         "Use background TASK"
@@ -83,6 +92,9 @@ fn submit_id(base: &Path, task: &str, context: &str, working: &Path) -> Result<S
     }
     write(&dir, "task", task)?;
     write(&dir, "context", context)?;
+    if !destination.is_empty() {
+        write(&dir, "destination", destination)?;
+    }
     write(&dir, "state", ACTIVE)?;
     let mut cmd = Command::new(env::current_exe()?);
     cmd.current_dir(working)
@@ -154,8 +166,14 @@ pub fn worker() -> Result<bool> {
     let result=thread::spawn(move||->Result<()>{
         let _guard=crate::checkpoints::init(&account)?;
         crate::project::open(&env::current_dir()?,&account)?;
-        let instructions=format!("{}\nBackground task in {:?}. Do not delegate. {}",
-            crate::actions::INSTRUCTIONS,env::current_dir()?,crate::project::context(&task));
+        let destination=workdir.join("destination");
+ if destination.try_exists()?{
+ let selected=fs::read_to_string(destination)?;
+ ensure!(!selected.is_empty(),"Missing destination");
+ crate::remote::reconnect(&selected)?;
+ }
+ let instructions=if crate::remote::active(){crate::remote::context("",&task)}else{format!("{}\nBackground task in {:?}. Do not delegate. {}",
+            crate::actions::INSTRUCTIONS,env::current_dir()?,crate::project::context(&task))};
         let mut history=vec![Message::new("system",instructions),Message::new("user",task)];
         let context=read(&workdir,"context");
         if !context.is_empty(){
@@ -290,7 +308,9 @@ pub fn in_dir(prompt: &str, account: &str, working: &Path) -> Result<bool> {
                 println!("No tasks.")
             }
             for dir in dirs {
-                let full = read(&dir, "task");
+                let full = format!("{} {}", read(&dir, "destination"), read(&dir, "task"))
+                    .trim()
+                    .to_string();
                 let mut title = full.chars().take(52).collect::<String>();
                 if full.len() > title.len() {
                     title.push('…');
@@ -314,7 +334,7 @@ pub fn in_dir(prompt: &str, account: &str, working: &Path) -> Result<bool> {
                 println!("Stopping {arg}");
             }
         }
-        "retry" if validated(arg) => {
+        "retry" | "move-task" if validated(arg) => {
             let base = root_in(account, working)?;
             let dir = base.join(arg);
             ensure!(
@@ -324,7 +344,18 @@ pub fn in_dir(prompt: &str, account: &str, working: &Path) -> Result<bool> {
             );
             let log = read(&dir, "log");
             let offset = log.floor_char_boundary(log.len().saturating_sub(12000));
-            submit(&base, &read(&dir, "task"), &log[offset..], working)?;
+            let path = dir.join("destination");
+            let dest = if cmd == "move-task" {
+                crate::remote::destination()
+            } else if path.try_exists()? {
+                let s = fs::read_to_string(path)?;
+                ensure!(!s.is_empty(), "Missing destination");
+                s
+            } else {
+                String::new()
+            };
+            println!("{}", if dest.is_empty() { "Local" } else { &dest });
+            launch(&base, &read(&dir, "task"), &log[offset..], working, &dest)?;
             let _ = write(&dir, "seen", "");
         }
         _ => return Ok(false),
