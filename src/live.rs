@@ -3,14 +3,13 @@ use anyhow::{bail, ensure, Result};
 use serde_json::{json, Value};
 use std::{
     cell::RefCell,
-    sync::mpsc::Sender,
     time::{Duration, Instant},
 };
 use tungstenite::{client_tls, stream::MaybeTlsStream, Message as Frame};
 use uuid::Uuid;
 
 thread_local! {
- static LAST:RefCell<Option<Message>>=const{RefCell::new(None)};
+ static LAST:RefCell<Option<(Message,crate::viewer::Resume)>>=const{RefCell::new(None)};
  static CHAT:RefCell<String>=RefCell::new(Uuid::new_v4().to_string());
 }
 pub fn conversation(id: &str) {
@@ -22,16 +21,21 @@ pub fn conversation(id: &str) {
         }
     });
 }
-pub fn remember(reply: Option<Message>) -> Option<String> {
+pub fn remember((reply, resume): (Option<Message>, crate::viewer::Resume)) -> Option<String> {
     LAST.with(|last| {
-        *last.borrow_mut() = reply;
-        last.borrow().as_ref().map(|m| m.content.clone())
+        *last.borrow_mut() = reply.map(|m| (m, resume));
+        last.borrow().as_ref().map(|(m, _)| m.content.clone())
     })
 }
-pub fn finish(text: String) -> Message {
+pub fn finish(text: String) -> (Message, crate::viewer::Resume) {
     LAST.take()
-        .filter(|m| m.content == text)
-        .unwrap_or_else(|| Message::new("assistant", text))
+        .filter(|(m, _)| m.content == text)
+        .unwrap_or_else(|| {
+            (
+                Message::new("assistant", text),
+                crate::viewer::Resume::Fresh,
+            )
+        })
 }
 pub fn chat_id() -> String {
     CHAT.with(|c| c.borrow().clone())
@@ -65,7 +69,7 @@ pub fn request(
     id: String,
     messages: Value,
     scene: bool,
-    stream: &Sender<String>,
+    stream: &guest::Stream,
 ) -> Result<Option<Message>> {
     let anonymous = guest::active();
     let url = if anonymous {
@@ -146,6 +150,15 @@ pub fn request(
                 "{}",
                 printable(e["error"].as_str().unwrap_or("Model error"))
             ),
+            "prompt_scene"
+                if e["artifact"]["kind"] == "visualization"
+                    && e["artifact"]["data"]["version"] == 1 =>
+            {
+                stream.draft(
+                    e["artifact"]["data"].clone(),
+                    e["attempt"].as_u64().unwrap_or(1),
+                )?;
+            }
             "prompt_tool" => {
                 let label = e["toolProgressLabel"]
                     .as_str()

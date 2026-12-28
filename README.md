@@ -38,7 +38,7 @@ The CLI stores a bearer session in the user configuration directory under `hanas
 
 ## Chats and subagents
 
-The CLI streams web model replies and shows tool events as they arrive. Ask “How many VMs do I have?” or “List my hosts” when signed in. Type `3d SUBJECT` or ask the model for a 3D visualization. The viewer opens when a new scene arrives. Drag or use the arrow keys to rotate, scroll or use + and - to zoom, and press R to reset. Tab cycles through scenes. Press Esc or Q to return to chat. Use `3d` alone to reopen the last scene or `preview` to reopen a preview, including scenes from synced web chats. The viewer uses the model's geometry and runs locally without a GPU. The terminal buffers local JSON actions until they are complete. If the WebSocket upgrade is unavailable, standard HTTP chat has fewer tools.
+The CLI streams web model replies and shows tool events as they arrive. Ask “How many VMs do I have?” or “List my hosts” when signed in. Type `3d SUBJECT` or ask the model for a 3D visualization. The viewer opens as the first drawable geometry arrives. Building and Refining show drafts that can change before validation. You can rotate and zoom throughout. While building, Esc hides the preview and Ctrl+C cancels the request. Only the completed scene enters history. Drag or use the arrow keys to rotate, scroll or use + and - to zoom, and press R to reset. Tab cycles through scenes. Press Esc or Q to return to chat. Use `3d` alone to reopen the last scene or `preview` to reopen a preview, including scenes from synced web chats. The viewer uses the model's geometry and runs locally without a GPU. The terminal buffers local JSON actions until they are complete. If the WebSocket upgrade is unavailable, standard HTTP chat has fewer tools.
 
 Use `clear`, `/clear` or Ctrl+L to clear the screen while keeping your chat. Use `new` for a fresh conversation.
 
@@ -80,4 +80,4 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.7 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.8 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.

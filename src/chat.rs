@@ -153,7 +153,7 @@ pub fn request(client: &Client, history: &[Message]) -> Result<Option<String>> {
 fn scene_request(
     id: String,
     subject: &str,
-    stream: &std::sync::mpsc::Sender<String>,
+    stream: &crate::guest::Stream,
 ) -> Result<Option<Message>> {
     stream.send("\0◇ Generating 3D scene…\n".into())?;
     let messages = json!([{"role":"user","content":subject}]);
@@ -168,7 +168,7 @@ fn scene_request(
 fn request_body(
     client: Client,
     body: serde_json::Value,
-    stream: std::sync::mpsc::Sender<String>,
+    stream: crate::guest::Stream,
 ) -> Result<Option<String>> {
     with_retries(
         || {
@@ -255,16 +255,21 @@ pub fn respond(
         print!("\r\x1b[2K");
         let reply = reply?;
         ensure!(!crate::interrupt::cancelled(), "Cancelled");
-        let action = execute(&reply);
+        let (message, resume) = crate::live::finish(reply);
+        // A visualization caption is display data, even when it resembles JSON.
+        let action = if message.preview.is_some() {
+            None
+        } else {
+            execute(&message.content)
+        };
         if action.is_none() && !crate::guest::printed() {
-            println!("{}", printable(&reply))
+            println!("{}", printable(&message.content))
         }
-        let message = crate::live::finish(reply);
         crate::show_preview(&message);
         history.push(message);
         let Some(result) = action else {
             save(history)?;
-            return crate::viewer::open(history.last().unwrap());
+            return crate::viewer::completed(history.last().unwrap(), resume);
         };
         let result = result.unwrap_or_else(|e| format!("Failed: {e}"));
         if !result.starts_with("Local subagent report") {

@@ -40,16 +40,54 @@ impl Drop for Screen {
         }
     }
 }
+use crate::guest::Update;
+use std::sync::mpsc::{Receiver, TryRecvError};
+
+pub enum Resume {
+    Fresh,
+    Hidden,
+    Orbit(Camera),
+}
 pub fn open(m: &Message) -> Result<()> {
-    if cfg!(test) || !has_scene(m) || !io::stdout().is_terminal() || !io::stdin().is_terminal() {
-        return Ok(());
-    }
-    let models: Vec<_> = sections(m)
+    completed(m, Resume::Fresh)
+}
+pub fn completed(m: &Message, resume: Resume) -> Result<()> {
+    let cam = match resume {
+        Resume::Hidden => return Ok(()),
+        Resume::Fresh => Camera::default(),
+        Resume::Orbit(c) => c,
+    };
+    show(m, cam, None, 0)?;
+    Ok(())
+}
+pub fn building(m: &Message, attempt: u64, rx: &Receiver<Update>) -> Result<Resume> {
+    show(m, Camera::default(), Some(rx), attempt)
+}
+fn models_for(m: &Message) -> Vec<Model> {
+    sections(m)
         .take(6)
         .filter_map(|s| Model::new(s["objects"].as_array()?))
-        .collect();
+        .collect()
+}
+fn count(m: &Message) -> usize {
+    sections(m)
+        .filter_map(|s| s["objects"].as_array())
+        .map(Vec::len)
+        .sum()
+}
+fn show(
+    m: &Message,
+    mut cam: Camera,
+    updates: Option<&Receiver<Update>>,
+    mut attempt: u64,
+) -> Result<Resume> {
+    if cfg!(test) || !has_scene(m) || !io::stdout().is_terminal() || !io::stdin().is_terminal() {
+        return Ok(Resume::Fresh);
+    }
+    let mut models = models_for(m);
+    let mut parts = count(m);
     if models.is_empty() {
-        return Ok(());
+        return Ok(Resume::Fresh);
     }
     let raw = !terminal::is_raw_mode_enabled()?;
     if raw {
@@ -58,7 +96,7 @@ pub fn open(m: &Message) -> Result<()> {
     let _guard = Screen(raw);
     let mut out = io::BufWriter::with_capacity(128 * 1024, io::stdout());
     execute!(out, EnterAlternateScreen, Hide, EnableMouseCapture)?;
-    let mut cam = Camera::default();
+
     let mut index = 0;
     let mut drag = None;
     loop {
@@ -71,13 +109,22 @@ pub fn open(m: &Message) -> Result<()> {
         } else {
             let width = (w - 1).min(280);
             let height = (h - 3).min(100);
-            let label = format!(
-                "3D  {}/{}   Zoom {:.0}%   {}",
-                index + 1,
-                models.len(),
-                cam.zoom * 100.,
-                if models.len() > 1 { "Tab next" } else { "" }
-            );
+            let label = if updates.is_some() {
+                let phase = if attempt > 1 { "Refining" } else { "Building" };
+                format!(
+                    "3D  {phase} · {parts} {}   Zoom {:.0}%",
+                    if parts == 1 { "part" } else { "parts" },
+                    cam.zoom * 100.
+                )
+            } else {
+                format!(
+                    "3D  {}/{}   Zoom {:.0}%   {}",
+                    index + 1,
+                    models.len(),
+                    cam.zoom * 100.,
+                    if models.len() > 1 { "Tab next" } else { "" }
+                )
+            };
             write!(out, "{}", label.chars().take(w - 1).collect::<String>())?;
             let img = frame(
                 &models[index],
@@ -95,30 +142,61 @@ pub fn open(m: &Message) -> Result<()> {
                 write!(out, "{line}")?;
             }
             queue!(out, MoveTo(0, (h - 1) as u16))?;
-            write!(
-                out,
-                "{}",
+            let keys = if updates.is_some() {
+                "Drag/arrows rotate   +/- zoom   R reset   Esc hide   Ctrl+C cancel"
+            } else {
                 "Drag / arrows rotate   Wheel / +/- zoom   R reset   Esc back"
-                    .chars()
-                    .take(w - 1)
-                    .collect::<String>()
-            )?;
+            };
+            write!(out, "{}", keys.chars().take(w - 1).collect::<String>())?;
         }
         out.flush()?;
         loop {
             if crate::interrupt::cancelled() {
-                return Ok(());
+                return Ok(Resume::Fresh);
             }
-            if !event::poll(std::time::Duration::from_millis(120))? {
+            if let Some(rx) = updates {
+                let mut changed = false;
+                // Never consume final model output as an action. Once the worker
+                // closes its channel the caller saves the authoritative reply.
+                for _ in 0..32 {
+                    match rx.try_recv() {
+                        Ok(Update::Draft(next, revision)) if revision >= attempt => {
+                            let next_models = models_for(&next);
+                            if !next_models.is_empty() {
+                                models = next_models;
+                                index = index.min(models.len() - 1);
+                                attempt = revision;
+                                parts = count(&next);
+                                changed = true;
+                            }
+                        }
+                        Ok(_) => {}
+                        Err(TryRecvError::Empty) => break,
+                        Err(TryRecvError::Disconnected) if changed => break,
+                        Err(TryRecvError::Disconnected) => return Ok(Resume::Orbit(cam)),
+                    }
+                }
+                if changed {
+                    break;
+                }
+            }
+            if !event::poll(std::time::Duration::from_millis(if updates.is_some() {
+                32
+            } else {
+                120
+            }))? {
                 continue;
             }
             match event::read()? {
                 Event::Key(k) if k.kind != KeyEventKind::Release => {
                     if crate::input::cancel_key(k) {
-                        return Ok(());
+                        if updates.is_some() && k.code != KeyCode::Esc {
+                            crate::interrupt::cancel();
+                        }
+                        return Ok(Resume::Hidden);
                     }
                     match k.code {
-                        KeyCode::Char('q' | 'Q') | KeyCode::Enter => return Ok(()),
+                        KeyCode::Char('q' | 'Q') | KeyCode::Enter => return Ok(Resume::Hidden),
                         KeyCode::Left => cam.yaw -= 0.15,
                         KeyCode::Right => cam.yaw += 0.15,
                         KeyCode::Up => cam.pitch += 0.12,

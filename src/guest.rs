@@ -32,7 +32,26 @@ pub fn acquire() -> Result<File> {
     ACTIVE.store(true, Ordering::Release);
     Ok(file)
 }
-pub fn read(input: impl Read, stream: &Sender<String>) -> Result<String> {
+pub enum Update {
+    Text(String),
+    Draft(crate::chat::Message, u64),
+}
+pub struct Stream(Sender<Update>);
+impl Stream {
+    pub fn send(&self, text: String) -> Result<()> {
+        self.0
+            .send(Update::Text(text))
+            .map_err(|_| anyhow::anyhow!("Cancelled"))
+    }
+    pub fn draft(&self, card: serde_json::Value, attempt: u64) -> Result<()> {
+        let mut m = crate::chat::Message::new("assistant", String::new());
+        m.preview = Some(card);
+        self.0
+            .send(Update::Draft(m, attempt))
+            .map_err(|_| anyhow::anyhow!("Cancelled"))
+    }
+}
+pub fn read(input: impl Read, stream: &Stream) -> Result<String> {
     let mut message = String::new();
     let mut visible = None;
     for line in BufReader::new(input.take(4 * 1048576)).lines() {
@@ -56,10 +75,11 @@ pub fn read(input: impl Read, stream: &Sender<String>) -> Result<String> {
     anyhow::bail!("Guest reply interrupted")
 }
 pub fn wait<T: Send + 'static>(
-    work: impl FnOnce(Sender<String>) -> Result<T> + Send + 'static,
-) -> Result<T> {
+    work: impl FnOnce(Stream) -> Result<T> + Send + 'static,
+) -> Result<(T, crate::viewer::Resume)> {
     PRINTED.set(false);
-    let (tx, rx) = mpsc::channel::<String>();
+    let (tx, rx) = mpsc::channel::<Update>();
+    let mut resume = crate::viewer::Resume::Fresh;
 
     let foreground = std::thread::current().name() == Some("main");
     let watch = crate::interrupt::Watch::start();
@@ -70,7 +90,7 @@ pub fn wait<T: Send + 'static>(
         if stop.try_recv() == Err(mpsc::TryRecvError::Disconnected) {
             return;
         }
-        let _ = done.send(work(tx));
+        let _ = done.send(work(Stream(tx)));
     });
     let start = std::time::Instant::now();
     let mut tick = 0;
@@ -87,7 +107,15 @@ pub fn wait<T: Send + 'static>(
         }
         ensure!(!watch.stopped(), "Cancelled");
         match rx.recv_timeout(Duration::from_millis(50)) {
-            Ok(s) if foreground && !s.is_empty() => {
+            Ok(Update::Draft(m, attempt))
+                if foreground && matches!(resume, crate::viewer::Resume::Fresh) =>
+            {
+                resume = crate::viewer::building(&m, attempt, &rx)?;
+                if matches!(resume, crate::viewer::Resume::Orbit(_)) {
+                    break;
+                }
+            }
+            Ok(Update::Text(s)) if foreground && !s.is_empty() => {
                 if let Some(progress) = s.strip_prefix('\0') {
                     print!(
                         "\r\x1b[2K{}",
@@ -111,18 +139,43 @@ pub fn wait<T: Send + 'static>(
         print!("\r\n");
         std::io::stdout().flush()?;
     }
-    result.recv().context("Guest request stopped")?
+    Ok((result.recv().context("Guest request stopped")??, resume))
 }
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
+    fn drafts_are_not_assistant_text() -> Result<()> {
+        let (tx, rx) = mpsc::channel();
+        let stream = Stream(tx);
+        let card = serde_json::json!({"version":1,"sections":[{"type":"scene3d","objects":[{"type":"sphere","size":[1,1,1],"position":[0,0,0],"color":"#AA44FF"}]}]});
+        stream.draft(card.clone(), 2)?;
+        let Update::Draft(m, 2) = rx.recv()? else {
+            panic!("expected a geometry update")
+        };
+        assert!(m.content.is_empty());
+        assert!(crate::viewer::has_scene(&m));
+        drop(rx);
+        assert!(stream.draft(card, 3).is_err());
+        Ok(())
+    }
+    #[test]
     fn complete_frames_only() -> Result<()> {
         let (tx, rx) = mpsc::channel();
+        let tx = Stream(tx);
         assert_eq!(read(b"\"hei\"\n\"!\"\nnull\n".as_slice(), &tx)?, "hei!");
-        assert_eq!(rx.try_iter().collect::<String>(), "hei!");
+        assert_eq!(
+            rx.try_iter()
+                .map(|event| match event {
+                    Update::Text(s) => s,
+                    _ => panic!(),
+                })
+                .collect::<String>(),
+            "hei!"
+        );
         assert!(read(b"\"partial\"\n".as_slice(), &tx).is_err());
         let (tx, rx) = mpsc::channel();
+        let tx = Stream(tx);
         assert_eq!(read(b"\"{}\"\nnull\n".as_slice(), &tx)?, "{}");
         assert!(rx.try_recv().is_err());
         Ok(())
