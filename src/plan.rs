@@ -157,6 +157,22 @@ pub fn next() -> Option<String> {
         v
     })
 }
+pub fn handoff() -> String {
+    STATE.with_borrow(|s| {
+        let mut result = String::new();
+        for (i, step) in s.steps.iter().enumerate() {
+            result.push_str(&format!(
+                "\n{} {}",
+                if i < s.done { "✓" } else { "○" },
+                step
+            ));
+        }
+        if !s.queue.is_empty() {
+            result.push_str(&format!("\n{} pending locally", s.queue.len()));
+        }
+        result
+    })
+}
 pub fn progress(label: &str) -> String {
     STATE.with_borrow(|s| {
         if !s.busy {

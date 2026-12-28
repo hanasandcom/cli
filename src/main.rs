@@ -1,6 +1,7 @@
 mod actions;
 mod agents;
 mod auth;
+mod bridge;
 mod chat;
 mod checkpoints;
 mod coding;
@@ -445,6 +446,14 @@ fn run() -> Result<()> {
             }
             continue;
         }
+        match bridge::command(&prompt, &mut library, &mut history, guest) {
+            Ok(true) => continue,
+            Err(e) => {
+                eprintln!("{}", printable(&e.to_string()));
+                continue;
+            }
+            _ => {}
+        }
         match library.command(&prompt, &mut history) {
             Ok(true) => continue,
             Err(e) => {
@@ -660,7 +669,7 @@ Tab completes commands and paths. Up/Down recall prompts. Alt+Enter or Shift+Ent
 /queue drop N     Remove prompt
 /queue run        Run in order
 /summary          Last turn · steps and explanations
-/context          Model and local chat budget
+/handoff [NOTE]   Sync workspace progress and show link\n/takeover URL     Open a synced chat\n/context          Model and local chat budget
 /guidance         Project AGENTS.md
 /vms              Virtual machines
 /hosts            Hosts

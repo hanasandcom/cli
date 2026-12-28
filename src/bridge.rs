@@ -1,0 +1,82 @@
+use crate::{chat::Message, history::Library};
+use anyhow::{ensure, Result};
+const BASE: &str = "https://hanasand.com/ai/";
+fn id(input: &str) -> Result<&str> {
+    let raw = input
+        .strip_prefix(BASE)
+        .unwrap_or(input)
+        .split(['?', '#'])
+        .next()
+        .unwrap_or("")
+        .trim_end_matches('/');
+    ensure!(
+        !raw.is_empty()
+            && raw.len() <= 160
+            && raw
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c)),
+        "Use takeover CHAT_ID or a Hanasand chat URL"
+    );
+    Ok(raw)
+}
+fn snapshot(note: &str) -> Result<String> {
+    ensure!(note.len() <= 2048, "Note too long");
+    let mut result = String::from("Workspace handoff");
+    if crate::remote::active() {
+        result.push_str("\nSSH workspace · reconnect on the target device");
+    } else {
+        let root = std::env::current_dir()?;
+        if let Some(name) = root.file_name() {
+            result.push_str(&format!("\nProject {name:?}"))
+        }
+        if let Ok(git) = crate::coding::git("status") {
+            let mut rows = git.lines();
+            if let Some(branch) = rows.next() {
+                result.push_str(&format!("\n{}", crate::printable(branch)))
+            }
+            let count = rows.count();
+            result.push_str(&format!(" · {count} changes"));
+        }
+    }
+    result.push_str(&crate::plan::handoff());
+    if !note.is_empty() {
+        result.push_str(&format!("\nNext · {note}"))
+    }
+    Ok(result)
+}
+pub fn command(
+    prompt: &str,
+    library: &mut Library,
+    history: &mut Vec<Message>,
+    guest: bool,
+) -> Result<bool> {
+    let raw = prompt.strip_prefix('/').unwrap_or(prompt);
+    let (cmd, arg) = raw.split_once(' ').unwrap_or((raw, ""));
+    if !matches!(cmd, "handoff" | "takeover") {
+        return Ok(false);
+    }
+    ensure!(!guest, "Sign in first");
+    if cmd == "takeover" {
+        library.open_link(id(arg.trim())?, history)?;
+        crate::plan::clear();
+        crate::viewer::clear();
+        crate::inventory::clear();
+        return Ok(true);
+    }
+    ensure!(!library.chat_id().is_empty(), "Open a chat first");
+    library.refresh(history, true)?;
+    let text = snapshot(arg.trim())?;
+    if history.last().is_none_or(|m| m.content != text) {
+        history.push(Message::new("user", text));
+        library.task_save(history)?;
+    }
+    library.refresh(history, false)?;
+    println!("{BASE}{}", id(library.chat_id())?);
+    Ok(true)
+}
+#[test]
+fn links() {
+    assert_eq!(id("https://hanasand.com/ai/a-b?x=y").unwrap(), "a-b");
+    assert!(id("https://other.test/ai/b").is_err());
+    assert!(id("../name").is_err());
+}

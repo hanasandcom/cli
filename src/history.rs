@@ -367,6 +367,18 @@ impl Library {
         Ok(())
     }
 
+    pub fn open_link(&mut self, id: &str, history: &mut Vec<Message>) -> Result<()> {
+        if self.chat_id() == id {
+            return self.refresh(history, false);
+        }
+        self.list("", false)?;
+        let index = self
+            .listed
+            .iter()
+            .position(|p| self.remote.get(p).is_some_and(|item| item.id == id))
+            .context("Chat unavailable for this account")?;
+        self.resume(index, history)
+    }
     fn resume(&mut self, index: usize, history: &mut Vec<Message>) -> Result<()> {
         let path = self
             .listed

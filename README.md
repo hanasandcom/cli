@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.39 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.40 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -258,3 +258,7 @@ PNG and JPEG images share a 3 MiB budget. Text files are limited to 32 KiB each 
 Use `schedule in 15m run tests`, `schedule every 1d review changes`, `schedules` and `unschedule ID`. Intervals use minutes, hours, days or weeks, from 1 minute through 365 days. Timers run signed-in background jobs with normal local file and shell permissions. Use `tasks` to see runs, `task ID` to inspect one or `cancel ID` to stop an active run. Removing a timer only stops future runs.
 
 A detached timer watches the account and directory after closing the CLI. After logout or reboot, launch the CLI signed into the same account in that directory to resume timers. There is no login service. Missed intervals coalesce to one run, and recurring jobs skip overlapping runs. Completion notices appear at the CLI prompt. For work interrupted mid-run, inspect the log before using `retry ID`.
+
+## Handoff
+
+In a signed-in chat, use `handoff [next step]` to post a visible progress note to the same conversation on web and Desktop. It includes the local folder name, branch and change count, current plan and number of queued prompts. Shared chat participants can see the note. Use `takeover https://hanasand.com/ai/CHAT_ID` from the destination CLI to open the conversation. Review local files before continuing. Shells, jobs, queued commands and uncommitted files stay on the original machine.
