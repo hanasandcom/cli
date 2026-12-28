@@ -135,7 +135,7 @@ impl Cloud {
 
 // Agent reports retain their final replies. Local action output belongs only
 // in the on-device transcript, including in collaborative conversations.
-fn milestone(m: &Message) -> Option<String> {
+pub(crate) fn milestone(m: &Message) -> Option<String> {
     if m.role != "assistant" {
         return None;
     }

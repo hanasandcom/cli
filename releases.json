@@ -1,4 +1,5 @@
 [
+  ["0.1.94", "Preserve the active request, plan and diagnostics in long chats."],
   ["0.1.93", "Sync task milestones and continue linked chats across devices."],
   ["0.1.92", "Undo and redo whole tasks with automatic Git snapshots."],
   ["0.1.91", "Show worker steps and changed files in a live dashboard."],
