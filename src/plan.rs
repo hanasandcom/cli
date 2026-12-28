@@ -1,0 +1,341 @@
+use crate::chat::Message;
+use anyhow::{ensure, Context, Result};
+use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
+use std::{
+    cell::RefCell,
+    collections::VecDeque,
+    io::{stdout, Write},
+};
+#[derive(Default)]
+struct State {
+    busy: bool,
+    steer: Option<String>,
+    queue: VecDeque<String>,
+    drain: bool,
+    steps: Vec<String>,
+    done: usize,
+    actions: usize,
+    scope: Option<String>,
+    interrupted: bool,
+}
+thread_local! {static STATE:RefCell<State>=RefCell::default();}
+pub struct Turn;
+pub fn begin() -> Turn {
+    STATE.with_borrow_mut(|s| {
+        s.busy = true;
+        s.actions = 0;
+        s.steer = None;
+        if !s.interrupted {
+            s.steps.clear();
+            s.done = 0
+        }
+        s.interrupted = false;
+    });
+    Turn
+}
+impl Drop for Turn {
+    fn drop(&mut self) {
+        STATE.with_borrow_mut(|s| {
+            s.busy = false;
+            s.drain = false;
+            s.interrupted = crate::interrupt::cancelled();
+            if s.interrupted {
+                s.drain = false;
+                if let Some(t) = s.steer.take() {
+                    s.queue.push_front(t)
+                }
+            }
+        })
+    }
+}
+pub fn pending() -> bool {
+    STATE.with_borrow(|s| s.busy && s.steer.is_some())
+}
+pub fn take() -> Option<Message> {
+    STATE.with_borrow_mut(|s| s.steer.take().map(|v| Message::new("user", v)))
+}
+pub fn clear() {
+    STATE.set(State::default())
+}
+fn enqueue(s: &mut State, text: &str) -> Result<()> {
+    ensure!(
+        !text.is_empty() && text.len() <= 8192 && s.queue.len() < 32,
+        "Queue limit · 32 items, 8 KiB each"
+    );
+    s.queue.push_back(text.to_owned());
+    Ok(())
+}
+fn show(s: &State) {
+    for (i, line) in s.steps.iter().enumerate() {
+        println!(
+            "{} {}",
+            if i < s.done {
+                "✓"
+            } else if i == s.done {
+                "›"
+            } else {
+                "·"
+            },
+            line
+        )
+    }
+    if s.steps.is_empty() {
+        println!("{} actions", s.actions)
+    }
+}
+fn manage(s: &mut State, args: &str) -> Result<()> {
+    let (cmd, rest) = args.split_once(' ').unwrap_or((args, ""));
+    match cmd {
+        "" => {}
+        "add" => enqueue(s, rest.trim())?,
+        "clear" => {
+            s.queue.clear();
+            s.drain = false;
+        }
+        "edit" | "drop" => {
+            let (n, text) = rest.split_once(' ').unwrap_or((rest, ""));
+            let i = n
+                .parse::<usize>()?
+                .checked_sub(1)
+                .filter(|&i| i < s.queue.len())
+                .context("Unknown item")?;
+            if cmd == "drop" {
+                s.queue.remove(i);
+            } else {
+                ensure!(
+                    !text.trim().is_empty() && text.len() <= 8192,
+                    "queue edit N TEXT"
+                );
+                s.queue[i] = text.trim().into()
+            }
+        }
+        _ => anyhow::bail!("queue add TEXT · edit N TEXT · drop N · clear · run"),
+    }
+    if s.queue.is_empty() {
+        println!("Queue empty")
+    }
+    for (i, line) in s.queue.iter().enumerate() {
+        println!("{:2}  {}", i + 1, crate::printable(line))
+    }
+    Ok(())
+}
+pub fn command(prompt: &str) -> Result<bool> {
+    let raw = prompt.strip_prefix('/').unwrap_or(prompt);
+    STATE.with_borrow_mut(|s| {
+        let scope = crate::remote::scope();
+        if s.scope != scope {
+            *s = State {
+                scope,
+                ..State::default()
+            }
+        }
+        if raw == "plan" {
+            show(s);
+            return Ok(true);
+        }
+        if raw == "queue run" {
+            ensure!(!s.queue.is_empty(), "Queue empty");
+            s.drain = true;
+            return Ok(false);
+        }
+        if raw == "queue" || raw.starts_with("queue ") {
+            manage(s, raw.strip_prefix("queue").unwrap().trim())?;
+            return Ok(true);
+        }
+        Ok(false)
+    })
+}
+pub fn next() -> Option<String> {
+    STATE.with_borrow_mut(|s| {
+        if !s.drain {
+            return None;
+        }
+        let v = s.queue.pop_front();
+        if s.queue.is_empty() {
+            s.drain = false
+        }
+        v
+    })
+}
+pub fn progress(label: &str) -> String {
+    STATE.with_borrow(|s| {
+        if !s.busy {
+            return label.to_owned();
+        }
+        let mut title = match s.steps.get(s.done) {
+            Some(step) => format!("{}/{}  {step}", s.done + 1, s.steps.len()),
+            None if s.actions > 0 => format!("{} · {label}", s.actions),
+            _ => label.to_owned(),
+        };
+        if !s.queue.is_empty() {
+            title.push_str(&format!(" · {} queued", s.queue.len()))
+        }
+        title
+    })
+}
+pub fn record() {
+    STATE.with_borrow_mut(|s| s.actions += 1)
+}
+pub fn update(reply: &str) -> Option<Result<String>> {
+    let v: serde_json::Value = serde_json::from_str(
+        reply
+            .trim()
+            .trim_start_matches("```json")
+            .trim_end_matches("```")
+            .trim(),
+    )
+    .ok()?;
+    if v["action"] != "plan" {
+        return None;
+    }
+    Some(STATE.with_borrow_mut(|s| {
+        let items = v["steps"].as_array().context("Missing steps")?;
+        ensure!((1..=12).contains(&items.len()), "Use 1–12 steps");
+        let steps = items
+            .iter()
+            .map(|v| {
+                let text = crate::printable(v.as_str().context("Invalid step")?)
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                ensure!(!text.is_empty() && text.len() <= 240, "Invalid step");
+                Ok(text)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let done = v["done"].as_u64().unwrap_or(0) as usize;
+        ensure!(done <= steps.len(), "Invalid progress");
+        let changed = s.steps != steps;
+        s.steps = steps;
+        s.done = done;
+        if changed {
+            show(s)
+        } else {
+            println!("✓ {done}/{}", s.steps.len())
+        }
+        Ok(format!("Plan · {done}/{}", s.steps.len()))
+    }))
+}
+// Pause terminal rendering while the user edits. The network thread can still finish.
+pub fn key(first: Event) -> std::io::Result<()> {
+    if !STATE.with_borrow(|s| s.busy) {
+        return Ok(());
+    }
+    let mut e = first;
+    let mut text = String::new();
+    loop {
+        match e {
+            Event::Key(k) if crate::input::cancel_key(k) => {
+                STATE.with_borrow_mut(|s| {
+                    if !text.trim().is_empty() {
+                        s.queue.push_front(text.trim().to_owned())
+                    }
+                });
+                crate::interrupt::cancel();
+                break;
+            }
+            Event::Key(k) if k.kind != KeyEventKind::Release => match k.code {
+                KeyCode::Char(c)
+                    if !k.modifiers.intersects(
+                        KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER,
+                    ) && !c.is_control()
+                        && text.len() < 8188 =>
+                {
+                    text.push(c)
+                }
+                KeyCode::Backspace => {
+                    text.pop();
+                    if text.is_empty() {
+                        break;
+                    }
+                }
+                KeyCode::Enter | KeyCode::Tab => {
+                    let t = text.trim();
+                    if !t.is_empty() {
+                        STATE.with_borrow_mut(|s| {
+                            if k.code == KeyCode::Tab {
+                                if enqueue(s, t).is_ok() {
+                                    s.drain = true
+                                } else {
+                                    println!("\r\nQueue full\r")
+                                }
+                            } else {
+                                s.steer = Some(t.to_owned())
+                            }
+                        })
+                    }
+                    break;
+                }
+                _ => {}
+            },
+            Event::Paste(p) => {
+                for c in p.chars().filter(|c| !c.is_control()) {
+                    if text.len() >= 8188 {
+                        break;
+                    }
+                    text.push(c)
+                }
+            }
+            _ => {}
+        }
+        if text.is_empty() {
+            return Ok(());
+        }
+        let w = crossterm::terminal::size().map(|v| v.0).unwrap_or(80) as usize;
+        let title = format!("Enter steer · Tab queue  › {text}");
+        let mut suffix = String::new();
+        let mut n = 0;
+        for c in title.chars().rev() {
+            n += unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
+            if n >= w {
+                break;
+            }
+            suffix.insert(0, c)
+        }
+        print!("\r\x1b[2K{suffix}");
+        stdout().flush()?;
+        e = event::read()?;
+    }
+    print!("\r\x1b[2K");
+    stdout().flush()
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn edits() -> Result<()> {
+        clear();
+        command("/queue add one")?;
+        command("queue add two")?;
+        command("queue edit 2 changed")?;
+        command("queue drop 1")?;
+        command("queue run")?;
+        assert_eq!(next().as_deref(), Some("changed"));
+        assert_eq!(next(), None);
+        Ok(())
+    }
+    #[test]
+    fn steering() -> Result<()> {
+        clear();
+        let mut h = vec![Message::new("user", "initial".into())];
+        let mut n = 0;
+        crate::chat::respond(
+            &mut h,
+            |history| {
+                n += 1;
+                if n == 1 {
+                    STATE.with_borrow_mut(|s| s.steer = Some("changed".into()));
+                    return Ok("stale".into());
+                }
+                assert_eq!(history.last().unwrap().content, "changed");
+                Ok("done".into())
+            },
+            |_| Ok(()),
+            |r| {
+                assert_ne!(r, "stale");
+                None
+            },
+        )?;
+        assert_eq!(n, 2);
+        Ok(())
+    }
+}

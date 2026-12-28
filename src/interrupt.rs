@@ -41,8 +41,16 @@ impl Watch {
                         cancel();
                         break;
                     }
+                    Ok(e) => {
+                        if crate::plan::key(e).is_err() {
+                            cancel();
+                            break;
+                        }
+                        if crate::plan::pending() || cancelled() {
+                            break;
+                        }
+                    }
                     Err(_) => break,
-                    _ => {}
                 }
             }
         }

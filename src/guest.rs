@@ -106,10 +106,14 @@ pub fn wait<T: Send + 'static>(
         let frame = start.elapsed().as_millis() / 110;
         if foreground && !PRINTED.get() && tick < frame {
             tick = frame;
-            print!("\r\x1b[2K{}", crate::ui::pulse(start.elapsed(), &label));
+            print!(
+                "\r\x1b[2K{}",
+                crate::ui::pulse(start.elapsed(), &crate::plan::progress(&label))
+            );
             std::io::stdout().flush()?;
         }
         ensure!(!watch.stopped(), "Cancelled");
+        ensure!(!crate::plan::pending(), "Redirected");
         let timeout = if pending.is_empty() {
             Duration::from_millis(50)
         } else {

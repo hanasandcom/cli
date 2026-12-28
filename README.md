@@ -80,7 +80,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-pc-windows-gnullvm x86_64-pc-windows-gnullvm
 ```
 
-Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.34 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
+Prepend the version and its user-facing release notes to releases.json. Set a fresh package version in Cargo.toml and refresh Cargo.lock. Run `./scripts/package.sh 0.1.35 ../hanasand/frontend/public` with that version. Publish the generated installers with cli-releases/latest.json and all six binaries together. The root scripts are templates. The release embeds each binary's SHA-256 in its installer.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.
 
@@ -228,3 +228,9 @@ The source index loads on first use. Repeated prompts reuse the previous filenam
 ## Persistent terminals
 
 Signed in, run `shell start api`, `shell send api npm run dev`, `shell logs api` or `shell attach api`. Esc detaches. `shell` lists sessions and `shell stop api` ends one. Each terminal belongs to its launch directory and account. Shells survive CLI exit until stopped, signed out or rebooted. Unix uses a PTY with sh, Windows uses line-oriented cmd.exe pipes. The viewer shows plain text. Input while active and the last 64 KiB of output are stored locally. Avoid entering secrets.
+
+## Plans and steering
+
+During a chat request type a correction and press Enter. A pending reply is discarded before its tools run. Running tools can finish first. Press Tab instead to queue the text for after the answer. Esc interrupts and retains saved progress. Use `retry` to continue. `plan` shows the current steps when supplied by the model.
+
+Use `queue add TEXT`, `queue edit N TEXT`, `queue drop N`, `queue clear`, `queue` and `queue run`. The session queue runs prompts in order under the chat action limit. Switching chats or workspaces clears the queue.
