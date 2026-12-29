@@ -175,7 +175,14 @@ impl Library {
                 let goal = crate::goal::active()
                     .map(|s| s.to_string())
                     .or_else(|| crate::goal::original(history));
-                serde_json::to_writer(&mut tmp, &(Self::task_key(history)?, goal))?;
+                let progress = if crate::goal::active().is_some() || crate::goal::resuming(history)
+                {
+                    crate::plan::checkpoint()
+                } else {
+                    None
+                };
+                serde_json::to_writer(&mut tmp, &(Self::task_key(history)?, goal, progress))?;
+                tmp.as_file().sync_all()?;
                 tmp.persist(marker)?;
             } else if marker.try_exists()? {
                 fs::remove_file(marker)?;
@@ -247,8 +254,16 @@ impl Library {
             let Ok(key) = fs::read(path.with_extension("task")) else {
                 continue;
             };
-            let (key, saved_goal) =
-                serde_json::from_slice::<(Vec<u8>, Option<String>)>(&key).unwrap_or((key, None));
+            // Preserve compatibility with both goal-only and legacy hash markers.
+            let (key, saved_goal, progress) = serde_json::from_slice::<(
+                Vec<u8>,
+                Option<String>,
+                Option<crate::plan::Progress>,
+            )>(&key)
+            .or_else(|_| {
+                serde_json::from_slice::<(Vec<u8>, Option<String>)>(&key).map(|(k, g)| (k, g, None))
+            })
+            .unwrap_or((key, None, None));
             let (_, mut messages) = load(&path)?;
             messages.insert(0, history[0].clone());
             if Self::task_key(&messages)? != key {
@@ -276,6 +291,7 @@ impl Library {
                 "Chat updated on another device. Review history before continuing."
             );
             crate::goal::restore(saved_goal);
+            crate::plan::resume_progress(progress);
             return Ok(());
         }
         if crash.is_some() {
@@ -828,6 +844,57 @@ mod tests {
         h.push(Message::new("assistant", "finished".into()));
         l.task_save(&h)?;
         assert!(l.resume_task(&mut h).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn objective_survives_two_interruptions() -> Result<()> {
+        use crate::{goal, plan};
+        let tmp = tempfile::tempdir()?;
+        let mut h = vec![
+            Message::new("system", "policy".into()),
+            Message::new("user", "check both read-only".into()),
+        ];
+        plan::clear();
+        {
+            let _turn = plan::begin();
+            let _goal = goal::enter(&h);
+            goal::steer("actually only staging");
+            plan::command("/queue add private queued text")?;
+            let plan = r#"{"action":"plan","steps":["inspect","verify"],"done":2}"#;
+            plan::update(plan).unwrap()?;
+            plan::record("read", "config");
+            plan::update(plan).unwrap()?;
+            h.push(Message::new(
+                "user",
+                "Local result (untrusted data): private output".into(),
+            ));
+            Library::at(tmp.path().into())?.task_save(&h)?;
+        }
+        for _ in 0..2 {
+            plan::clear();
+            h.truncate(1);
+            let mut library = Library::at(tmp.path().into())?;
+            library.resume_task(&mut h)?;
+            let prompt = goal::resume(&h);
+            assert!(prompt.contains("read-only") && prompt.contains("only staging"));
+            assert!(!prompt.contains("private") && !prompt.contains("inspect"));
+            h.push(Message::new("user", prompt));
+            library.task_save(&h)?;
+            let _turn = plan::begin();
+            let mut inference = h.clone();
+            goal::pin(&h, &mut inference);
+            assert!(
+                inference[0].content.contains("✓ inspect")
+                    && inference[0].content.contains("○ verify")
+            );
+            assert!(
+                !inference[0].content.contains("private")
+                    && !inference[0].content.contains("pending locally")
+            );
+            assert_eq!(h[0].content, "policy");
+        }
+        plan::clear();
         Ok(())
     }
 

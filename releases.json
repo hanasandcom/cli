@@ -1,4 +1,5 @@
 [
+  ["0.1.192", "Resume interrupted goals with scoped progress and preserve completed steps across restarts."],
   ["0.1.191", "Interpret reported discrepancies as requests for investigation and test harder conversational follow-ups."],
   ["0.1.190", "Streamline follow-up inference for historical comparisons and private session questions."],
   ["0.1.189", "Shorten conversational inference prompts and distinguish earlier observations from requests for live checks."],

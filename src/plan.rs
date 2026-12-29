@@ -29,6 +29,43 @@ struct State {
     interrupted: bool,
 }
 thread_local! {static STATE:RefCell<State>=RefCell::default();}
+// A task checkpoint carries only plan labels and observed progress. Never
+// persist queued prompts, tool permissions, drain state or verification flags.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Progress {
+    steps: Vec<String>,
+    done: usize,
+}
+pub fn checkpoint() -> Option<Progress> {
+    STATE.with_borrow(|s| {
+        (!s.steps.is_empty() && (s.busy || s.interrupted)).then(|| Progress {
+            steps: s.steps.clone(),
+            done: s.done,
+        })
+    })
+}
+pub fn resume_progress(progress: Option<Progress>) {
+    let valid = progress.filter(|p| {
+        (1..=12).contains(&p.steps.len())
+            && p.done <= p.steps.len()
+            && p.steps
+                .iter()
+                .all(|v| !v.is_empty() && v.len() <= 240 && !v.chars().any(char::is_control))
+    });
+    STATE.with_borrow_mut(|s| {
+        s.steps.clear();
+        s.done = 0;
+        s.actions = 0;
+        s.verified = false;
+        s.interrupted = false;
+        s.drain = false;
+        if let Some(p) = valid {
+            s.steps = p.steps;
+            s.done = p.done;
+            s.interrupted = true;
+        }
+    })
+}
 pub struct Turn;
 pub fn begin() -> Turn {
     STATE.with_borrow_mut(|s| {
