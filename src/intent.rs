@@ -363,6 +363,47 @@ fn scope_before_actions() {
     assert!(action_hint("investigate the timeout").contains("read-only"));
     assert!(!action_hint("investigate and fix it").contains("Diagnosis alone"));
 }
+pub fn deep_request(text: &str) -> bool {
+    if text.len() > 4096 {
+        return true;
+    }
+    let t = words(text);
+    includes(
+        &t,
+        &[
+            "diagnose",
+            "investigate",
+            "refactor",
+            "migrate",
+            "architecture",
+            "debug",
+            "feilsøk",
+            "undersøk",
+            "migrer",
+            "arkitektur",
+        ],
+    ) || (includes(
+        &t,
+        &["implement", "fix", "repair", "implementer", "fiks", "rett"],
+    ) && includes(
+        &t,
+        &[
+            "test",
+            "verify",
+            "deploy",
+            "release",
+            "publish",
+            "verifiser",
+            "publiser",
+        ],
+    ))
+}
+#[test]
+fn depth_by_task() {
+    assert!(deep_request("fix and verify it"));
+    assert!(deep_request("undersøk feilen"));
+    assert!(!deep_request("which version is this?"))
+}
 pub fn budget(text: &str) -> usize {
     if text.len() <= 280
         && !text.contains('\n')

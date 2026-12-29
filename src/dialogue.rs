@@ -81,7 +81,9 @@ pub fn hints(history: &[Message]) -> String {
         return String::new();
     }
     let mut hint=String::from("\nInterpret the latest turn in context. Informal fragments, omitted verbs, misspellings and mixed Norwegian/English are normal. Infer the intended question without correcting the user. Preserve literal identifiers. Follow explicit language preferences, otherwise use the language of the latest substantive request. Resolve intent silently and respond to the user directly.");
-    if text.split_whitespace().count() <= 4 {
+    if crate::intent::deep_request(text) {
+        hint.push_str(" For this investigation or multi-step task, compare plausible causes with direct evidence, check dependencies and validate the outcome. Report only decisions, results and remaining uncertainty.");
+    } else if text.split_whitespace().count() <= 4 {
         hint.push_str(" Recover missing context from the nearest compatible exchange. A fragment cannot by itself grant access, change an identifier or revive a cancelled action.");
     }
     if matches!(

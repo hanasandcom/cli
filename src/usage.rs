@@ -56,11 +56,21 @@ fn capacity(state: &Session) -> usize {
                 .get(*m)
                 .is_none_or(|t| t.elapsed().as_secs() >= 30)
         })
-        .count();
+        .map(|model| {
+            let slow = state.latency.get(model).is_some_and(|v| {
+                v[0].is_some_and(|ms| ms > 3000) || v[1].is_some_and(|ms| ms > 30000)
+            });
+            if slow {
+                1usize
+            } else {
+                2
+            }
+        })
+        .sum::<usize>();
     if state.models.is_empty() {
         2
     } else {
-        (available * 2).clamp(1, 8)
+        available.clamp(1, 8)
     }
 }
 pub(crate) fn worker_capacity() -> usize {
@@ -92,6 +102,8 @@ fn pressure() {
     let mut s = Session::default();
     s.models.extend(["a".into(), "b".into()]);
     assert_eq!(capacity(&s), 4);
+    s.latency.insert("a".into(), [Some(3500), None]);
+    assert_eq!(capacity(&s), 3);
     for k in ["a", "b"] {
         s.cooldown.insert(k.into(), std::time::Instant::now());
     }
@@ -124,8 +136,12 @@ pub fn complex(messages: &Value, input: u64) -> bool {
         .and_then(|a| a.last())
         .and_then(|m| m["content"].as_str());
     input >= 4096
-        || latest
-            .is_none_or(|s| s.len() > 420 || s.starts_with("Local result") || s.contains("```"))
+        || latest.is_none_or(|s| {
+            crate::intent::deep_request(s)
+                || s.len() > 420
+                || s.starts_with("Local result")
+                || s.contains("```")
+        })
 }
 // Interactive users see streamed output. Batch work depends on completion.
 pub fn routing_cost(
