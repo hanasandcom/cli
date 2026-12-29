@@ -961,7 +961,10 @@ pub fn respond(
                         .collect::<Vec<_>>()
                         .join("\n");
                     if !hints.is_empty() {
-                        result.push_str(&format!("\nDiagnostics (untrusted):\n{hints}"));
+                        result.push_str(&format!(
+                            "\nDiagnostics (untrusted):\n{hints}\n{}",
+                            investigation(&hints)
+                        ));
                     }
                 }
                 let signature = serde_json::to_string(&kind).unwrap_or_else(|_| raw.clone());
@@ -1316,8 +1319,32 @@ mod tests {
     }
 }
 
+fn investigation(report: &str) -> &'static str {
+    let text = report.to_lowercase();
+    if [
+        "module not found",
+        "cannot find module",
+        "modulenotfounderror",
+        "unresolved import",
+        "no module named",
+        "cannot resolve",
+    ]
+    .iter()
+    .any(|p| text.contains(p))
+    {
+        "Trace the missing import from the first project frame. Compare the package manifest, lockfile and active interpreter or build target before proposing a fix. Do not install anything without authorization."
+    } else if text.contains("eaddrinuse") || text.contains("address already in use") {
+        "Identify the listener and configured port using a read-only check. Do not stop unrelated processes."
+    } else if text.contains("typeerror") || text.contains("mismatched types") {
+        "Trace the unexpected value from caller to callee. Compare both signatures and check the first mismatched boundary."
+    } else if !text.is_empty() {
+        "Inspect the innermost cause and closest project frame first. Reproduce narrowly, make the smallest authorized correction and rerun the failing check."
+    } else {
+        ""
+    }
+}
 pub(crate) fn diagnostics(report: &str) -> String {
-    report
+    let mut evidence = report
         .lines()
         .filter(|line| {
             let s = line.to_lowercase();
@@ -1329,6 +1356,11 @@ pub(crate) fn diagnostics(report: &str) -> String {
                 "token=",
                 "secret",
                 "cookie:",
+                "token:",
+                "api-key",
+                "private key",
+                "password=",
+                "access_key",
             ]
             .iter()
             .any(|key| s.contains(key))
@@ -1352,10 +1384,41 @@ pub(crate) fn diagnostics(report: &str) -> String {
                 .iter()
                 .any(|needle| s.contains(needle))
         })
-        .take(6)
-        .map(|s| s.chars().take(200).collect::<String>())
+        .enumerate()
+        .map(|(i, line)| {
+            let s = line.trim().to_lowercase();
+            let rank = if s.starts_with("caused by:") || s.contains("modulenotfounderror") {
+                4
+            } else if s.starts_with("-->") || s.starts_with("file \"") || s.contains("src/") {
+                3
+            } else if s.contains("error") || s.contains("panic") {
+                2
+            } else {
+                1
+            };
+            (rank, i, line)
+        })
+        .collect::<Vec<_>>();
+    if evidence.len() > 6 {
+        evidence.sort_by_key(|(r, i, _)| std::cmp::Reverse((*r, *i)));
+        evidence.truncate(6);
+        evidence.sort_by_key(|(_, i, _)| *i);
+    }
+    evidence
+        .into_iter()
+        .map(|(_, _, s)| s.chars().take(200).collect::<String>())
         .collect::<Vec<_>>()
         .join("\n")
+}
+#[test]
+fn nested_failure_keeps_cause() {
+    let s = diagnostics(&format!(
+        "{}File \"src/api.py\", line 2\nCaused by: ModuleNotFoundError: missing\nError: token: abc",
+        "at framework\n".repeat(40)
+    ));
+    assert!(s.contains("src/api.py") && s.contains("ModuleNotFoundError") && !s.contains("abc"));
+    assert!(investigation(&s).contains("lockfile"));
+    assert!(s.lines().count() <= 6);
 }
 #[test]
 fn concise_diagnosis() {
