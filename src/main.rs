@@ -786,24 +786,15 @@ fn run() -> Result<()> {
             _ => {}
         }
         if let Err(e) = library.refresh(&mut history, true) {
-            if !guest && e.to_string().starts_with("Session expired.") {
-                match auth::renew(true) {
-                    Ok(new_client) => {
-                        client.replace(new_client);
-                    }
-                    Err(err) => {
-                        eprintln!("{}", printable(&err.to_string()));
-                        continue;
-                    }
-                }
-                if let Err(err) = library.refresh(&mut history, true) {
+            if sync::status(&e) == Some(404) {
+                if let Err(err) = library.command("/chats", &mut history) {
                     eprintln!("{}", printable(&err.to_string()));
-                    continue;
                 }
+                productivity::restore_draft(prompt);
             } else {
                 eprintln!("{}", printable(&e.to_string()));
-                continue;
             }
+            continue;
         }
         if interrupt::cancelled() {
             continue;
@@ -856,6 +847,15 @@ fn run() -> Result<()> {
         }
         if recovered.is_some() {
             prompt = goal::resume(&history);
+        }
+        if attachment.is_none() && !offline::active() && productivity::long_input("user", &prompt) {
+            if prompt.len() > 128 * 1024 {
+                productivity::restore_draft(prompt);
+                eprintln!("Your message is too large. Try shortening it.");
+                continue;
+            }
+            println!("[prompt.txt]");
+            attachment = Some(productivity::prompt_attachment(&prompt)?);
         }
         history.push(Message::new("user", prompt));
         library.task_save(&history)?;
@@ -914,10 +914,10 @@ fn run() -> Result<()> {
                     return Ok(reply);
                 }
                 ensure!(!guest, "Guest access unavailable. Try again later.");
-                let renewed = auth::renew(true)?;
+                let renewed = auth::renew()?;
                 client.replace(renewed);
                 chat::request_attached(&client.borrow(), turns, body)?
-                    .ok_or_else(|| anyhow::anyhow!("Sign-in required"))
+                    .ok_or_else(|| anyhow::anyhow!(sync::EXPIRED))
             },
             |turns| library.task_save(turns),
             |reply| {

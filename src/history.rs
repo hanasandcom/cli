@@ -508,6 +508,16 @@ impl Library {
     }
 
     pub fn command(&mut self, prompt: &str, history: &mut Vec<Message>) -> Result<bool> {
+        match self.try_command(prompt, history) {
+            Err(e) if crate::sync::status(&e) == Some(404) => {
+                // Refresh once. A stale result must not recursively reopen the picker.
+                self.list("", true)?;
+                Ok(true)
+            }
+            result => result,
+        }
+    }
+    fn try_command(&mut self, prompt: &str, history: &mut Vec<Message>) -> Result<bool> {
         let (cmd, arg) = prompt.split_once(' ').unwrap_or((prompt, ""));
         let arg = arg.trim();
         if self.root.as_os_str().is_empty() {
@@ -645,7 +655,11 @@ impl Library {
                         n.checked_sub(1).context("Chat numbers start at 1")?
                     }
                 };
-                self.resume(index, history)?;
+                if index >= self.listed.len() {
+                    self.list("", true)?;
+                } else {
+                    self.resume(index, history)?;
+                }
             }
             _ => return Ok(false),
         }

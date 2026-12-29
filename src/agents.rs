@@ -346,7 +346,7 @@ fn coordinate(
             replies[index] = format!("{} · Stopped", worker.name);
             match answer {
                 Err(error) => worker.log("Failed", &error.to_string()),
-                Ok(None) => worker.log("Stopped", "Session expired. Sign in again."),
+                Ok(None) => worker.log("Stopped", crate::sync::EXPIRED),
                 Ok(Some(reply)) => {
                     worker.turns += 1;
                     println!("{} · Turn {}", worker.name, worker.turns);

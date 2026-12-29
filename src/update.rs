@@ -96,8 +96,9 @@ fn latest(client: &Client) -> Result<Manifest> {
     client
         .get(format!("{BASE}/latest.json"))
         .timeout(Duration::from_secs(15))
-        .send()?
-        .error_for_status()?
+        .send()
+        .and_then(reqwest::blocking::Response::error_for_status)
+        .map_err(crate::sync::network_error)?
         .take(524289)
         .read_to_end(&mut bytes)?;
     ensure!(bytes.len() <= 524288, "Manifest too large");
@@ -263,8 +264,9 @@ fn check(path: &Path, started: Option<&same_file::Handle>) -> Result<Option<Stri
         .context("Missing platform build")?;
     let response = client
         .get(format!("{BASE}/{}/{name}", manifest.version))
-        .send()?
-        .error_for_status()?;
+        .send()
+        .and_then(reqwest::blocking::Response::error_for_status)
+        .map_err(crate::sync::network_error)?;
     let file = stage(dir, asset, response)?;
     ensure!(fs::read(path)? == original, "CLI changed during download");
     replace(file, path)?;

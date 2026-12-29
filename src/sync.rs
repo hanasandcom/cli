@@ -50,6 +50,9 @@ pub struct Turn {
 
 fn preview_metadata(message: &Message) -> serde_json::Value {
     let mut meta = json!({});
+    if crate::productivity::long_input(&message.role, &message.content) {
+        meta["files"] = json!([{"name":"prompt.txt","type":"text/plain","size":message.content.len(),"text":message.content}]);
+    }
     if message.role == "assistant" {
         if let Some(card) = &message.preview {
             meta["artifacts"] =
@@ -65,6 +68,17 @@ fn preview_metadata(message: &Message) -> serde_json::Value {
 impl Turn {
     fn to_message(&self) -> Message {
         let mut m = Message::new(&self.role, self.content.clone());
+        if self.role == "user" && self.content == "[prompt.txt]" {
+            let file = &self.metadata["files"][0];
+            if file["name"] == "prompt.txt" && file["type"] == "text/plain" {
+                if let Some(text) = file["text"]
+                    .as_str()
+                    .filter(|s| crate::productivity::long_input("user", s))
+                {
+                    m.content = text.to_owned();
+                }
+            }
+        }
         if self.role == "assistant" {
             m.preview = self.metadata["artifacts"]
                 .as_array()
@@ -119,19 +133,77 @@ fn send(request: RequestBuilder) -> Result<reqwest::blocking::Response> {
         .send()?
         .error_for_status()?)
 }
+pub(crate) const EXPIRED: &str = "Session expired. Type login to continue.";
+
+#[derive(Debug)]
+struct ServiceFailure(reqwest::StatusCode, &'static str);
+impl std::fmt::Display for ServiceFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.1)
+    }
+}
+impl std::error::Error for ServiceFailure {}
+pub(crate) fn status(error: &anyhow::Error) -> Option<u16> {
+    error.downcast_ref::<ServiceFailure>().map(|e| e.0.as_u16())
+}
 pub(crate) fn service_error(service: &str, status: reqwest::StatusCode) -> anyhow::Error {
-    let detail = match status.as_u16() {
-        401 => "Sign in again.",
-        403 => "Access denied.",
-        404 => "Not found.",
-        429 => "Too many requests. Try again later.",
-        502 => "Bad gateway. Try again shortly.",
-        503 => "Service unavailable. Try again shortly.",
-        504 => "Gateway timed out. Try again shortly.",
-        500..=599 => "Server error. Try again shortly.",
-        _ => "Request failed.",
+    let message = match status.as_u16() {
+        400 => "Unable to process. Try again.",
+        401 => EXPIRED,
+        403 => "You don't have permission to do that.",
+        404 if service == "Chat sync" => {
+            "Couldn't find that chat. Type chats to see your conversations."
+        }
+        408 => "The request took too long. Try again.",
+        409 if service == "Chat sync" => {
+            "This chat changed on another device. Type sync to refresh."
+        }
+        413 => "Your message is too large. Try shortening it.",
+        429 => "Too many requests. Try again shortly.",
+        502 => "Server unreachable. Try again shortly.",
+        503 => "Server unavailable. Try again shortly.",
+        504 => "Server busy. Try again shortly.",
+        _ => "Something went wrong. Try again shortly.",
     };
-    anyhow::anyhow!("{service} ({}): {detail}", status.as_u16())
+    ServiceFailure(status, message).into()
+}
+
+pub(crate) fn network_error(error: reqwest::Error) -> anyhow::Error {
+    if let Some(code) = error.status() {
+        return service_error("Hanasand", code);
+    }
+    if error.is_timeout() {
+        return service_error("Hanasand", reqwest::StatusCode::REQUEST_TIMEOUT);
+    }
+    anyhow::anyhow!("Can't connect. Check your connection.")
+}
+
+#[test]
+fn chat_errors_use_plain_language() {
+    for (code, expected) in [
+        (400, "Unable to process. Try again."),
+        (401, "Session expired. Type login to continue."),
+        (403, "You don't have permission to do that."),
+        (
+            404,
+            "Couldn't find that chat. Type chats to see your conversations.",
+        ),
+        (408, "The request took too long. Try again."),
+        (
+            409,
+            "This chat changed on another device. Type sync to refresh.",
+        ),
+        (413, "Your message is too large. Try shortening it."),
+        (500, "Something went wrong. Try again shortly."),
+        (502, "Server unreachable. Try again shortly."),
+        (503, "Server unavailable. Try again shortly."),
+        (504, "Server busy. Try again shortly."),
+    ] {
+        assert_eq!(
+            service_error("Chat sync", reqwest::StatusCode::from_u16(code).unwrap()).to_string(),
+            expected
+        );
+    }
 }
 
 fn authenticated(
@@ -145,17 +217,21 @@ fn authenticated(
                 .timeout(Duration::from_secs(25))
                 .build()?;
             let read = req.method() == reqwest::Method::GET;
-            let response = client.borrow().execute(req).map_err(|e| {
-                if e.is_timeout() {
-                    anyhow::anyhow!("Chat sync timed out. Try again.")
-                } else {
-                    anyhow::anyhow!("Chat sync failed. Check your connection.")
+            // Only replay reads and idempotent message upserts with stable IDs.
+            let upsert =
+                req.method() == reqwest::Method::PUT && req.url().path().ends_with("/messages");
+            let result = client.borrow().execute(req);
+            let retry = match &result {
+                Ok(r) => {
+                    matches!(r.status().as_u16(), 408 | 500 | 502..=504)
+                        || (read && r.status().as_u16() == 409)
                 }
-            })?;
-            if !read || attempt == 2 || !matches!(response.status().as_u16(), 502..=504) {
-                return Ok(response);
+                Err(e) => e.is_connect() || e.is_timeout(),
+            };
+            if !(read || upsert) || attempt == 2 || !retry {
+                return result.map_err(network_error);
             }
-            drop(response);
+            drop(result);
             std::thread::sleep(Duration::from_millis([300, 1000][attempt]));
         }
         unreachable!()
@@ -176,10 +252,6 @@ fn authenticated(
             drop(response);
             client.replace(renew()?);
             response = request()?;
-            ensure!(
-                response.status() != reqwest::StatusCode::UNAUTHORIZED,
-                "Chat sync (401): Sign in again."
-            );
         }
     }
     if !response.status().is_success() {
@@ -191,6 +263,22 @@ fn authenticated(
 #[test]
 fn restart_401_retries_with_the_signed_in_session() -> Result<()> {
     retry_read("401 Unauthorized")
+}
+#[test]
+fn conflict_refreshes_the_conversation() -> Result<()> {
+    retry_read("409 Conflict")
+}
+#[test]
+fn synced_text_attachment_restores_the_prompt() {
+    let original = Message::new("user", "å".repeat(9000));
+    let turn = Turn {
+        id: "a".into(),
+        role: "user".into(),
+        content: "[prompt.txt]".into(),
+        pending: false,
+        metadata: preview_metadata(&original),
+    };
+    assert_eq!(turn.to_message().content, original.content);
 }
 #[test]
 fn gateway_failure_retries_without_login() -> Result<()> {
@@ -249,15 +337,46 @@ fn gateway_error_is_not_auth_and_writes_are_not_replayed() -> Result<()> {
             || panic!("unexpected login"),
         )
         .unwrap_err();
-        assert_eq!(
-            err.to_string(),
-            "Chat sync (502): Bad gateway. Try again shortly."
-        );
+        assert_eq!(err.to_string(), "Server unreachable. Try again shortly.");
         server.join().unwrap();
     }
     Ok(())
 }
 
+#[test]
+fn message_retry_preserves_id_and_body() -> Result<()> {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+    let url = format!("http://{}/conversation/messages", listener.local_addr()?);
+    let server = std::thread::spawn(move || {
+        for code in ["503 Service Unavailable", "200 OK"] {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut request = Vec::new();
+            let mut data = [0u8; 2048];
+            while !request.ends_with(b"stable-message-id") {
+                let n = socket.read(&mut data).unwrap();
+                assert!(n > 0);
+                request.extend_from_slice(&data[..n]);
+            }
+            assert!(request.starts_with(b"PUT /conversation/messages "));
+            write!(
+                socket,
+                "HTTP/1.1 {code}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            )
+            .unwrap();
+        }
+    });
+    authenticated(
+        &RefCell::new(Client::new()),
+        |c| c.put(&url).body("stable-message-id"),
+        || panic!("unexpected login"),
+    )?;
+    server.join().unwrap();
+    Ok(())
+}
 #[test]
 fn expired_sync_retries_once() -> Result<()> {
     use std::io::{Read, Write};
@@ -294,7 +413,7 @@ fn expired_sync_retries_once() -> Result<()> {
     assert!(call()?.status().is_success());
     assert_eq!(
         call().unwrap_err().to_string(),
-        "Chat sync (401): Sign in again."
+        "Session expired. Type login to continue."
     );
     server.join().unwrap();
     Ok(())
@@ -305,7 +424,7 @@ impl Cloud {
         &self,
         make: impl Fn(&Client) -> RequestBuilder,
     ) -> Result<reqwest::blocking::Response> {
-        authenticated(&self.0, make, || crate::auth::renew(false))
+        authenticated(&self.0, make, crate::auth::renew)
     }
     pub fn list(&self) -> Result<Vec<Summary>> {
         Ok(self.send(|c| c.get(BASE))?.json()?)
@@ -456,9 +575,32 @@ impl State {
         url.path_segments_mut().unwrap().push("messages");
         for (index, turn) in turns.iter().enumerate().skip(self.sent) {
             if let Some(id) = &self.keys[index] {
-                let content = visible(turn);
+                let content = if crate::productivity::long_input(&turn.role, &turn.content) {
+                    "[prompt.txt]".to_owned()
+                } else {
+                    visible(turn)
+                };
                 if !content.is_empty() || turn.preview.is_some() || turn.targets.is_some() {
-                    cloud.send(|client|client.put(url.clone()).json(&json!({"id":id,"role":turn.role,"content":content,"metadata":preview_metadata(turn),"pending":false,"error":false})))?;
+                    let body = json!({"id":id,"role":turn.role,"content":content,"metadata":preview_metadata(turn),"pending":false,"error":false});
+                    let send = || cloud.send(|client| client.put(url.clone()).json(&body));
+                    if let Err(error) = send() {
+                        if status(&error) != Some(409) {
+                            return Err(error);
+                        }
+                        let latest = cloud.read(&self.id)?;
+                        match latest.messages.iter().find(|m| m.id == *id) {
+                            Some(m)
+                                if m.role == turn.role
+                                    && m.content == content
+                                    && m.to_message().content == turn.content
+                                    && !m.pending => {}
+                            Some(_) => return Err(error),
+                            None if latest.collaboration.role != "reviewer" => {
+                                send()?;
+                            }
+                            None => return Err(error),
+                        }
+                    }
                 }
             }
             self.sent = index + 1;

@@ -37,7 +37,7 @@ await authenticated
 if (process.argv.includes("--check")) process.exit(0)
 for await (const line of createInterface({input:process.stdin})) {
     const messages = JSON.parse(line)
-    if (!Array.isArray(messages) || !messages.every(m => ['system','assistant','user'].includes(m.role) && typeof m.content === 'string')) stop('Invalid messages')
+    if (!Array.isArray(messages) || !messages.every(m => ['system','assistant','user'].includes(m.role) && (typeof m.content === 'string' || (m.role === 'user' && Array.isArray(m.content) && m.content.every(part => part.type === 'text' && typeof part.text === 'string'))))) stop('Invalid messages')
     const turn = crypto.randomUUID()
     await new Promise(resolve => {
         pending = {turn,resolve,text:'',start:performance.now()}

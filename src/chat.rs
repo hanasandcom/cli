@@ -149,6 +149,19 @@ pub fn request_attached(
     trim_results(&mut clean);
     crate::goal::pin(original, &mut clean);
     let mut messages = serde_json::to_value(&clean)?;
+    let auto = if body.is_none()
+        && !crate::offline::active()
+        && clean
+            .last()
+            .is_some_and(|m| crate::productivity::long_input(&m.role, &m.content))
+    {
+        Some(crate::productivity::prompt_attachment(
+            &clean.last().unwrap().content,
+        )?)
+    } else {
+        None
+    };
+    let body = body.or(auto.as_ref());
     let attached = body.is_some();
     if let Some(content) = body {
         let last = messages
@@ -249,8 +262,9 @@ fn request_body(
     body: serde_json::Value,
     stream: crate::guest::Stream,
 ) -> Result<Option<String>> {
+    let mut transient = 0;
     with_retries(
-        || {
+        || loop {
             stream.send(String::new())?;
             let restarting = || {
                 stream.send("\0Reconnecting".into())?;
@@ -272,20 +286,18 @@ fn request_body(
             let response = match request.send() {
                 Ok(response) => response,
                 Err(error) if error.is_connect() => return restarting(),
-                Err(error) => return Err(error.into()),
+                Err(error) => return Err(crate::sync::network_error(error)),
             };
             match response.status() {
-                StatusCode::SERVICE_UNAVAILABLE
-                | StatusCode::BAD_GATEWAY
-                | StatusCode::GATEWAY_TIMEOUT => {
-                    return Err(crate::sync::service_error("Hanasand AI", response.status()))
-                }
                 StatusCode::UNAUTHORIZED => return Ok(None),
-                StatusCode::TOO_MANY_REQUESTS => {
-                    bail!("AI request limit reached. Try again later.")
-                }
                 StatusCode::OK => {}
-                code => bail!("Hanasand AI request failed ({code})"),
+                code if transient < 2 && matches!(code.as_u16(), 408 | 500 | 502..=504) => {
+                    drop(response);
+                    std::thread::sleep(std::time::Duration::from_millis([300, 1000][transient]));
+                    transient += 1;
+                    continue;
+                }
+                code => return Err(crate::sync::service_error("Hanasand AI", code)),
             }
             if response.headers().contains_key("x-hanasand-guest-stream") {
                 let message = crate::guest::read(response, &stream)?;
@@ -302,7 +314,7 @@ fn request_body(
                 !crate::guest::active() || reply.status != "completed",
                 "Guest streaming is temporarily unavailable. Try again shortly."
             );
-            Ok(Some(reply))
+            return Ok(Some(reply));
         },
         std::thread::sleep,
     )

@@ -66,7 +66,8 @@ impl Session {
         Ok(client(Some(self))?
             .get(self.endpoint(action)?)
             .timeout(AUTH_TIMEOUT)
-            .send()?)
+            .send()
+            .map_err(crate::sync::network_error)?)
     }
 }
 
@@ -147,12 +148,15 @@ fn prompt_login(allow_guest: bool) -> Result<Option<Session>> {
         .post(format!("{IDENTITY}login"))
         .timeout(AUTH_TIMEOUT)
         .json(&serde_json::json!({"username":name.trim(),"password":password}))
-        .send()?;
+        .send()
+        .map_err(crate::sync::network_error)?;
     let status = response.status();
     if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::NOT_FOUND) {
         bail!("Incorrect username or password");
     }
-    ensure!(status.is_success(), "Hanasand login failed ({status})");
+    if !status.is_success() {
+        return Err(crate::sync::service_error("Identity", status));
+    }
     Ok(Some(response.json()?))
 }
 
@@ -162,7 +166,9 @@ fn refresh(session: &Session) -> Result<Option<Session>> {
     if status == StatusCode::UNAUTHORIZED {
         return Ok(None);
     }
-    ensure!(status.is_success(), "Session validation failed ({status})");
+    if !status.is_success() {
+        return Err(crate::sync::service_error("Identity", status));
+    }
     let refreshed: Session = response.json()?;
     ensure!(
         refreshed.id == session.id,
@@ -172,20 +178,13 @@ fn refresh(session: &Session) -> Result<Option<Session>> {
 }
 
 // Keep the original account boundary even if another terminal has logged in.
-pub fn renew(interactive: bool) -> Result<Client> {
+pub fn renew() -> Result<Client> {
     let current = socket_auth()?;
     let expected = current["id"].as_str().context("Missing account")?;
     let path = session_path()?;
-    let saved = load(&path)?.context("Session expired. Run hanasand login.")?;
+    let saved = load(&path)?.context(crate::sync::EXPIRED)?;
     ensure!(saved.id == expected, "Account changed. Restart Hanasand.");
-    let session = match refresh(&saved)? {
-        Some(valid) => valid,
-        None if interactive => {
-            println!("Session expired. Sign in to continue.");
-            prompt_login(false)?.context("Sign in required")?
-        }
-        None => bail!("Session expired. Run hanasand login."),
-    };
+    let session = refresh(&saved)?.context(crate::sync::EXPIRED)?;
     ensure!(
         session.id == expected,
         "Sign in with the original account to continue."
@@ -255,7 +254,7 @@ pub fn background_client() -> Result<(Client, String)> {
     let path = session_path()?;
     let saved = load(&path)?.context("Sign in first")?;
     let session = if crate::headless::active() {
-        let valid = refresh(&saved)?.context("Session expired. Run hanasand login.")?;
+        let valid = refresh(&saved)?.context(crate::sync::EXPIRED)?;
         if valid != saved && load(&path)?.as_ref() == Some(&saved) {
             save(&path, &valid)?;
         }
@@ -275,10 +274,9 @@ pub fn logout() -> Result<()> {
         Ok(None) => return Ok(()),
         Ok(Some(s)) => s.request("logout").and_then(|response| {
             let status = response.status();
-            ensure!(
-                status.is_success() || status == StatusCode::UNAUTHORIZED,
-                "Logout failed ({status})"
-            );
+            if !status.is_success() && status != StatusCode::UNAUTHORIZED {
+                return Err(crate::sync::service_error("Identity", status));
+            }
             Ok(())
         }),
         Err(e) => Err(e),
