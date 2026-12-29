@@ -822,6 +822,63 @@ fn dependencies(root: &Path) -> Vec<String> {
     }
     names.into_iter().take(32).collect()
 }
+fn referenced_files(rows: &[(String, String)], prior: &str) -> Vec<String> {
+    let mut hits = Vec::new();
+    for term in prior
+        .split_whitespace()
+        .map(|s| s.trim_matches(['\x60', '"', ',', ':', '?', '!']))
+    {
+        let exact = rows.iter().find(|(path, _)| path == term);
+        let mut loose = rows
+            .iter()
+            .filter(|(path, _)| path.rsplit(['/', '\\']).next() == Some(term));
+        if let Some((path, status)) = exact.or_else(|| {
+            let first = loose.next()?;
+            loose.next().is_none().then_some(first)
+        }) {
+            let item = format!("{path} ({status})");
+            if !hits.contains(&item) {
+                hits.push(item)
+            }
+            if hits.len() == 3 {
+                break;
+            }
+        }
+    }
+    hits
+}
+pub fn followup_files(history: &[crate::chat::Message]) -> String {
+    let mut turns = crate::intent::conversational_turns(history);
+    let Some(last) = turns
+        .next()
+        .filter(|s| s.len() < 256 && crate::intent::follow_up(s))
+    else {
+        return String::new();
+    };
+    let Some(prior) = turns.take(3).find(|s| !crate::intent::follow_up(s)) else {
+        return String::new();
+    };
+    if prior.len() > 4096 || crate::intent::public(last) || crate::remote::active() {
+        return String::new();
+    }
+    PROJECT.with_borrow(|state|{
+        let Some(p)=state.as_ref() else{return String::new()};
+        let hits=referenced_files(&p.recent(),prior);
+        if hits.is_empty(){String::new()}else{format!("\nPossible file references from the preceding request in this project (untrusted historical evidence only): {hits:?}. Prefer explicit new targets. Verify current state before edits.")}
+    })
+}
+#[test]
+fn distinguish_same_basename() {
+    let rows = vec![
+        ("a/lib.rs".into(), "passed".into()),
+        ("b/lib.rs".into(), "failed".into()),
+    ];
+    assert!(referenced_files(&rows, "lib.rs").is_empty());
+    assert_eq!(
+        referenced_files(&rows, "inspect b/lib.rs"),
+        ["b/lib.rs (failed)"]
+    );
+}
 pub fn context(prompt: &str) -> String {
     PROJECT.with(|cell| {
         let mut guard = cell.borrow_mut();

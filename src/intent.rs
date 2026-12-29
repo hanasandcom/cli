@@ -132,7 +132,7 @@ fn host_question(text: &str) -> bool {
 
     host && access && !is_public(text, &tokens)
 }
-fn follow_up(text: &str) -> bool {
+pub(crate) fn follow_up(text: &str) -> bool {
     let terms = words(text);
     let Some(first) = terms.first() else {
         return false;
