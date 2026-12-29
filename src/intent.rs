@@ -813,15 +813,73 @@ fn assent_binds_to_single_offer() {
     assert!(!check("Done."));
     assert!(!check("Which folder should I open?"));
 }
+fn inherited_limit(history: &[crate::chat::Message]) -> bool {
+    let mut turns = conversational_turns(history);
+    for text in turns.by_ref().take(5) {
+        if answer_only(text) {
+            return true;
+        }
+        let t = words(text);
+        if t.len() > 10
+            || public(text)
+            || includes(
+                &t,
+                &[
+                    "now",
+                    "run",
+                    "execute",
+                    "test",
+                    "check",
+                    "apply",
+                    "deploy",
+                    "fix",
+                    "build",
+                    "change",
+                    "update",
+                    "kjør",
+                    "sjekk",
+                    "bygg",
+                    "fiks",
+                    "endre",
+                    "oppdater",
+                    "gjør",
+                    "implement",
+                ],
+            )
+            || !(follow_up(text) || assent(&t.join(" ")) || ordinal(text).is_some())
+        {
+            return false;
+        }
+    }
+    false
+}
+#[test]
+fn keep_advice_scope_across_fragments() {
+    use crate::chat::Message;
+    let check = |s: &str| {
+        inherited_limit(&[
+            Message::new("user", "advice only for alpha".into()),
+            Message::new("assistant", "Consider A".into()),
+            Message::new("user", s.into()),
+        ])
+    };
+    assert!(check("and beta?"));
+    assert!(!check("now run tests"));
+    assert!(!check("unrelated request"));
+}
 pub fn forbid_actions(history: &[crate::chat::Message]) -> bool {
-    conversational_turns(history)
-        .next()
-        .is_some_and(|q| answer_only(q) || factual_scope(q).is_some() || crate::personal::asks(q))
+    inherited_limit(history)
+        || conversational_turns(history)
+            .next()
+            .is_some_and(|q| factual_scope(q).is_some() || crate::personal::asks(q))
         || dialogue(history).is_some()
 }
 pub fn response_mode(messages: &[crate::chat::Message]) -> &'static str {
     if let Some(mode) = dialogue(messages) {
         return mode;
+    }
+    if inherited_limit(messages) {
+        return "\nThe user limited this exchange to an answer. Continue that scope for comparisons and follow-ups. Avoid all actions.";
     }
     if accepted_offer(messages) {
         return "\nThis brief reply accepts the immediately preceding offer, even across a language switch. Fulfill that single offer now within existing permissions. Use already supplied parameters and safe project defaults. Clarify only a missing choice that changes scope, destination or irreversible effects. Verify the outcome. For an offer to repeat, explain or summarize, give the requested information from the conversation directly. Do not ask again or merely acknowledge readiness.";

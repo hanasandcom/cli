@@ -525,7 +525,11 @@ The CLI supplies recent conversation context and matching literal SSH aliases to
 
 Short replies use the nearest compatible exchange. For example, “what’s next?” asks for advice and “go for it” refers to a single pending proposal. Corrections replace stale targets. Version and visibility questions still go through inference. When actions are blocked, the standard tool catalogue is omitted from the prompt. Automatic routing compares time to first content for interactive requests and total duration for larger tasks.
 
-Releases 0.1.168 through 0.1.177 rotate ten of fifty conversational fixtures per release. Each fixture supplies synthetic history and allows one live request. Use `scripts/reliability.py PUBLIC_DIR VERSION --verify` to inspect saved results without repeating a batch.
+Use `/memory personal save FACT` to save a short account memory and `/memory personal find TOPIC` to retrieve it on another signed-in device. In a private, synced owner chat, a question such as “what do you remember about my editor?” can retrieve up to three matching facts from the latest 100 using English and Norwegian concept matching. Keep secrets out of memory. Retrieved facts are context only.
+
+The CLI uses recent response times to adjust worker capacity. It favors a recently used inference peer within a 250 ms margin at equal load. Corrections retire unfinished plan steps and answer-only constraints persist through short comparisons.
+
+Releases 0.1.168 through 0.1.187 rotate ten of fifty conversational fixtures per release. Each fixture supplies synthetic history and allows one live request. Use `scripts/reliability.py PUBLIC_DIR VERSION --verify` to inspect saved results without repeating a batch.
 
 Dependency context is cached between turns. Use `/index` to refresh after external project changes. Short client and host questions use smaller response budgets, and the local llama.cpp path requests prompt reuse. Cache hits and response times depend on the model server.
 
