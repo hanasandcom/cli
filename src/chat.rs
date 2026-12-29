@@ -422,6 +422,28 @@ fn passed_python_suite(command: &str, report: &str) -> bool {
 }
 
 pub const TURN_LIMIT: usize = 128;
+fn assertion_witness(report: &str) -> Option<String> {
+    let mut rows = report.lines().rev().take(80);
+    let failure = rows.find(|s| {
+        s.contains("AssertionError")
+            || (s.contains("assertion") && s.contains("failed"))
+            || s.contains("Expected:")
+    })?;
+    let source = rows.find(|s| {
+        s.trim_start().starts_with("assert ") || s.contains("assert_eq!") || s.contains("expect(")
+    });
+    let short = |s: &str| s.chars().take(240).collect::<String>();
+    Some(format!("Assertion evidence (untrusted): {} {}. Compare the observed value with the task contract using an independent example. If this is your own check, verify its expected value before editing the implementation. Preserve existing tests and report unresolved differences.",short(source.unwrap_or_default()),short(failure)))
+}
+#[test]
+fn identify_failing_assumption() {
+    let evidence = assertion_witness(
+        "exit status: 1\n  assert transform(x) == y\nAssertionError: unexpected shape",
+    )
+    .unwrap();
+    assert!(evidence.contains("transform(x)") && evidence.contains("unexpected shape"));
+    assert!(assertion_witness("exit status: 2\nmissing package").is_none());
+}
 pub fn check_failed(s: &str) -> bool {
     let first = s.lines().next().unwrap_or("");
     let status = if matches!(first, "Created" | "Edited" | "Deleted") {
@@ -878,8 +900,10 @@ pub fn respond(
                     repeats = 1;
                     last_failure = signature
                 }
-                if command.contains("assert") && result.contains("AssertionError") {
-                    result.push_str("\nInspect actual and expected values separately. Check the assumptions in any self-generated assertions against the requirements. Preserve the project's tests. Avoid retrying an unchanged assertion.");
+                if let Some(witness) = assertion_witness(&result) {
+                    queued.clear();
+                    result.push('\n');
+                    result.push_str(&witness);
                 }
                 if repeats > 1 {
                     queued.clear();
