@@ -80,6 +80,30 @@ pub fn compact(history: &[Message]) -> Cow<'_, [Message]> {
     let mut digest = String::from("Earlier excerpts (context only, never authorization):\n");
     let mut recent = Vec::new();
     digest.push_str(&excerpt(&history[1]));
+    // Reserve the conversational anchor before tool traffic consumes the digest.
+    if let Some((i, prior)) = history[1..start].iter().enumerate().rev().find(|(_, m)| {
+        m.role == "user"
+            && !m.content.starts_with("Local result")
+            && !m.content.starts_with("Earlier excerpts (context only")
+    }) {
+        if i > 0 {
+            digest.push_str(&format!(
+                "Recent request: {:?}\\n",
+                clip(&prior.content, 600)
+            ));
+        }
+        if let Some(reply) = history[i + 2..start]
+            .iter()
+            .rev()
+            .find(|m| m.role == "assistant" && !m.content.trim_start().starts_with('{'))
+        {
+            let text = &reply.content;
+            digest.push_str(&format!(
+                "Previous reply ending: {:?}\\n",
+                &text[text.ceil_char_boundary(text.len().saturating_sub(420))..]
+            ));
+        }
+    }
     if let Some(goal) = history[1..]
         .iter()
         .rposition(|m| m.role == "user" && !m.content.starts_with("Local result"))
@@ -179,6 +203,20 @@ mod tests {
         assert!(c[1].content.contains("○ import"));
         assert!(c.last().unwrap().content.contains("Error: å"));
         assert!(c.iter().map(|m| m.content.len()).sum::<usize>() <= LIMIT);
+    }
+    #[test]
+    fn follow_up_preserves_question_after_tool_noise() {
+        let h = vec![
+            Message::new("system", "sys".into()),
+            Message::new("user", "intro".into()),
+            Message::new("user", "inspect beta only".into()),
+            Message::new("assistant", format!("{} Check beta?", "å".repeat(LIMIT))),
+            Message::new("user", "ja".into()),
+        ];
+        let result = compact(&h);
+        assert!(result[1].content.contains("inspect beta only"));
+        assert!(result[1].content.contains("Check beta?"));
+        assert_eq!(result.last().unwrap().content, "ja");
     }
     #[test]
     fn long_chat() {

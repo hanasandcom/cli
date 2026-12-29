@@ -63,11 +63,111 @@ fn host_question(text: &str) -> bool {
             ],
         )
 }
-pub fn local(messages: &Value) -> bool {
+fn follow_up(text: &str) -> bool {
+    let terms = words(text);
+    terms.len() <= 14
+        && (terms.first().is_some_and(|s| {
+            matches!(
+                s.as_str(),
+                "yes"
+                    | "no"
+                    | "yeah"
+                    | "yep"
+                    | "nah"
+                    | "ja"
+                    | "nei"
+                    | "ok"
+                    | "also"
+                    | "and"
+                    | "what"
+                    | "og"
+                    | "hva"
+                    | "check"
+                    | "sjekk"
+                    | "actually"
+                    | "mente"
+                    | "instead"
+            )
+        }) || includes(
+            &terms,
+            &[
+                "it", "that", "this", "those", "same", "there", "den", "det", "denne", "der",
+                "samme", "igjen",
+            ],
+        ))
+}
+fn about_client(text: &str) -> bool {
+    let terms = words(text);
+    terms.len() <= 14
+        && includes(&terms, &["version", "versjon", "versjonen"])
+        && includes(
+            &terms,
+            &[
+                "this", "you", "cli", "hanasand", "du", "dette", "denne", "running", "kjører",
+            ],
+        )
+        && !includes(
+            &terms,
+            &[
+                "of", "av", "python", "node", "linux", "macos", "latest", "newest", "nyeste",
+                "update",
+            ],
+        )
+}
+fn turn<'a>(messages: &'a Value) -> impl Iterator<Item = &'a str> {
     messages
         .as_array()
-        .and_then(|a| a.last())
-        .is_some_and(|m| m["role"] == "user" && m["content"].as_str().is_some_and(host_question))
+        .into_iter()
+        .flatten()
+        .rev()
+        .filter(|m| m["role"] == "user")
+        .filter_map(|m| m["content"].as_str())
+        .filter(|s| {
+            !s.starts_with("Local result") && !s.starts_with("Earlier excerpts (context only")
+        })
+}
+pub fn local(messages: &Value) -> bool {
+    let mut turns = turn(messages);
+    for text in turns.by_ref().take(4) {
+        if public(text) {
+            return false;
+        }
+        if host_question(text) || about_client(text) {
+            return true;
+        }
+        if !follow_up(text) {
+            return false;
+        }
+    }
+    false
+}
+pub fn response_mode(messages: &[crate::chat::Message]) -> &'static str {
+    let Some(last) = messages.last().filter(|m| m.role == "user") else {
+        return "";
+    };
+    let text = last.content.trim();
+    if text.starts_with("Local result") {
+        return "";
+    }
+    if host_question(text) || about_client(text) {
+        return "\nFor a question about current visibility or client identity, answer directly in plain text from verified session facts. A configured SSH alias does not prove connectivity. Avoid tool calls, planning and delegation for facts already available.";
+    }
+    if follow_up(text) && messages.len() > 2 {
+        return "\nResolve this possible follow-up against the last relevant user request and the assistant's actual reply. Corrections override earlier assumptions. A short yes confirms only the specific proposed next step, never broader access. If the referent is genuinely ambiguous, ask one precise question. Respect changes of topic and language.";
+    }
+    ""
+}
+#[test]
+fn conversation_scope() {
+    use serde_json::json;
+    let mut h = json!([{"role":"user","content":"u see the inspur server"},{"role":"assistant","content":"Which check?"},{"role":"user","content":"ja, sjekk den"}]);
+    assert!(local(&h));
+    h[2]["content"] = json!("search the web for it");
+    assert!(!local(&h));
+    h[2]["content"] = json!("explain recursion");
+    assert!(!local(&h));
+    assert!(about_client("hvilken versjon er dette"));
+    assert!(!about_client("what version of python am I running?"));
 }
 pub fn guidance() -> String {
     let scope = crate::remote::scope();

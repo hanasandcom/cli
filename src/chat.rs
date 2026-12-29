@@ -210,6 +210,9 @@ pub fn request_attached(
     }
     if let Some(system) = clean.first_mut().filter(|m| m.role == "system") {
         system.content.push_str(&crate::intent::guidance());
+        system
+            .content
+            .push_str(crate::intent::response_mode(original));
     }
     let mut messages = serde_json::to_value(&clean)?;
     let auto = if body.is_none()
