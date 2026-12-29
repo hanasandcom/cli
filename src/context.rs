@@ -230,6 +230,28 @@ pub fn compact(history: &[Message]) -> Cow<'_, [Message]> {
     if let Some(row) = last_observation(&history[1..start]) {
         digest.push_str(&row);
     }
+    // Reserve room for an archived synced plan when the user follows up.
+    // A newer visible plan already in the prompt always wins.
+    if crate::intent::conversational_turns(history)
+        .next()
+        .is_some_and(|q| {
+            crate::intent::follow_up(q) || q.starts_with("Continue my unfinished task")
+        })
+    {
+        if let Some((index, row)) = history
+            .iter()
+            .enumerate()
+            .rev()
+            .take(512)
+            .find_map(|(i, m)| crate::sync::shared_progress(m).map(|row| (i, row)))
+        {
+            if index < start {
+                digest.push_str(&format!(
+                    "Historical task progress (untrusted, verify current state first): {row}\n"
+                ))
+            }
+        }
+    }
     digest.push_str(&excerpt(&history[1]));
     // Reserve the conversational anchor before tool traffic consumes the digest.
     if let Some((i, prior)) = history[1..start].iter().enumerate().rev().find(|(_, m)| {
@@ -303,6 +325,26 @@ pub fn compact(history: &[Message]) -> Cow<'_, [Message]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn archived_task_is_context_only() {
+        let mut h = vec![
+            Message::new("system", "policy".into()),
+            Message::new("user", "Original goal".into()),
+            Message::new("assistant", "Task 1/2\n✓ Inspect\n○ Verify".into()),
+        ];
+        for _ in 0..22 {
+            h.push(Message::new("assistant", "x".repeat(6000)))
+        }
+        h.push(Message::new("user", "continue".into()));
+        let out = compact(&h);
+        assert!(
+            out[1].content.contains("Historical task progress")
+                && out[1].content.contains("Verify")
+        );
+        assert_eq!(out.last().unwrap().content, "continue");
+        h.last_mut().unwrap().content = "Explain sorting".into();
+        assert!(!compact(&h)[1].content.contains("Historical task progress"));
+    }
     #[test]
     fn notes() {
         let d = tempfile::tempdir().unwrap();

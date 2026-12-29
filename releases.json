@@ -1,4 +1,5 @@
 [
+  ["0.1.198", "Synchronize accepted milestones and restore task context safely across devices."],
   ["0.1.197", "Learn scoped project conventions from explicit corrections in English and Norwegian."],
   ["0.1.196", "Share prerequisite findings across parallel workers and preserve completed assignments."],
   ["0.1.195", "Detect contradictory test summaries and guide repairs when a runner exits successfully."],

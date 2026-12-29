@@ -715,7 +715,7 @@ pub fn respond(
         let action = if message.preview.is_some() || ready {
             None
         } else {
-            crate::plan::update(&message.content).or_else(|| {
+            crate::plan::accept(&mut message).or_else(|| {
                 if crate::policy::direct()
                     && checkpoint.is_none()
                     && message

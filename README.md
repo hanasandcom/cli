@@ -543,6 +543,8 @@ Guest, offline and remote-shell sessions do not sync drafts. A restored draft re
 
 Use `/handoff NEXT STEP` in a signed-in conversation, then open the link on another device. In a terminal, use `/takeover URL` to review the latest exchange or `continue URL` to ask inference to resume. Conversation history travels with the chat. Files, credentials, shell state and running processes stay on the original host.
 
+Signed-in plans use the same conversation across devices. Progress reflects steps accepted by the CLI. The CLI masks labels that look like paths, credentials, or shell commands. Keep secrets out of plan names and handoff notes. After a local interruption, `/recover` restores matching objectives and plan progress in the original workspace. Another device sees the shared progress as historical context and must verify local state before continuing.
+
 * `/monitor on` creates a dedicated account chat for foreground tool events. Open its link on another device and refresh the conversation to see progress. The CLI posts action categories, status and durations, without raw command output. Stop with `/monitor off`.
 * `/approvals phone` asks for local consent to publish exact proposed commands, file edits and deployment profiles in the monitor chat. Keep the chat private. Never use it with secrets. Send the exact one-time Approve or Deny reply from your own account within two minutes. Unsent drafts cannot approve anything. A disconnect fails closed. Return to local review with `/approvals on`. Remote approval covers supported interactive local actions only.
 * `/background TASK` starts a local worker. `recovery on` enables login recovery from checkpoints. Keep the execution host available. Interrupted actions with uncertain effects require review.

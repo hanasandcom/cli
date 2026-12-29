@@ -323,6 +323,23 @@ pub fn record(action: &str, command: &str) {
         }
     })
 }
+fn plan_json() -> String {
+    STATE.with_borrow(|s| {
+        serde_json::json!({"action":"plan","steps":s.steps,"done":s.done}).to_string()
+    })
+}
+pub fn shared_handoff() -> Option<String> {
+    crate::sync::milestone(&Message::new("assistant", plan_json()))
+}
+// Persist the progress actually accepted by the local verifier. The model
+// can propose an arbitrarily high cursor, which must never reach other clients.
+pub fn accept(message: &mut Message) -> Option<Result<String>> {
+    let result = update(&message.content)?;
+    if result.is_ok() {
+        message.content = plan_json();
+    }
+    Some(result)
+}
 pub fn update(reply: &str) -> Option<Result<String>> {
     let v: serde_json::Value = serde_json::from_str(
         reply

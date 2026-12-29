@@ -68,7 +68,10 @@ fn snapshot(note: &str) -> Result<String> {
             result.push_str(&format!(" · {count} changes"));
         }
     }
-    result.push_str(&crate::plan::handoff());
+    if let Some(progress) = crate::plan::shared_handoff() {
+        result.push('\n');
+        result.push_str(&progress);
+    }
     if !note.is_empty() {
         result.push_str(&format!("\nNext · {note}"))
     }
