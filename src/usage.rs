@@ -22,6 +22,7 @@ struct Session {
     models: BTreeSet<String>,
     rows: BTreeMap<String, Stats>,
     rates: BTreeMap<String, (f64, f64)>,
+    warm: [Option<(String, std::time::Instant)>; 2],
     latency: BTreeMap<String, [Option<u64>; 2]>,
 }
 static SESSION: LazyLock<Mutex<Session>> = LazyLock::new(|| Mutex::new(Session::default()));
@@ -152,6 +153,7 @@ pub fn observe(client: &str, complex: bool, elapsed: std::time::Duration) {
     if !state.models.contains(client) {
         return;
     }
+    state.warm[usize::from(complex)] = Some((client.into(), std::time::Instant::now()));
     let slot = &mut state.latency.entry(client.into()).or_default()[usize::from(complex)];
     let ms = elapsed.as_millis().clamp(1, 120000) as u64;
     *slot = Some(slot.map_or(ms, |previous| (previous * 3 + ms) / 4));
@@ -176,7 +178,12 @@ fn choose(state: &Session, preferred: String, complex: bool) -> String {
                     .get(*m)
                     .and_then(|v| v[usize::from(complex)])
                     .unwrap_or_default();
-                (pending, latency)
+                // A recent peer may retain the shared system prefix. Never wait
+                // behind another request or override a large latency difference.
+                let warm = state.warm[usize::from(complex)]
+                    .as_ref()
+                    .is_some_and(|(peer, at)| peer == *m && at.elapsed().as_secs() < 30);
+                (pending, latency.saturating_sub(if warm { 250 } else { 0 }))
             })
             .cloned()
             .unwrap_or_default()
@@ -205,6 +212,11 @@ fn different_request_costs() {
     assert_eq!(choose(&s, "auto".into(), false), "fast");
     assert_eq!(choose(&s, "auto".into(), true), "deep");
     assert_eq!(choose(&s, "fast".into(), true), "fast");
+    s.latency.get_mut("deep").unwrap()[0] = Some(350);
+    s.warm[0] = Some(("deep".into(), std::time::Instant::now()));
+    assert_eq!(choose(&s, "auto".into(), false), "deep");
+    s.busy.insert("deep".into(), 1);
+    assert_eq!(choose(&s, "auto".into(), false), "fast");
     assert!(complex(&serde_json::json!([{"content":"hi"}]), 5000));
 }
 pub fn choices() -> Vec<String> {
