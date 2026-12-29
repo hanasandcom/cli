@@ -22,7 +22,10 @@ pub struct Report {
 }
 pub fn dispatch(account: &str, client: &Client, tasks: Vec<String>) -> Result<Report> {
     // An isolated Git tree cannot see a predecessor's unmerged output.
-    if tasks.iter().any(|s| s.trim_start().starts_with(AFTER)) {
+    if tasks
+        .iter()
+        .any(|s| s.trim_start().starts_with(AFTER) || s.trim_start().starts_with(RESOURCE))
+    {
         return run(client, tasks);
     }
     crate::tasks::parallel::auto(account, &tasks).unwrap_or_else(|| run(client, tasks))
@@ -203,20 +206,66 @@ fn requirements(tasks: &mut [String]) -> Result<Vec<Vec<usize>>> {
     Ok(needs)
 }
 
+const RESOURCE: &str = "[resource ";
+
+// A named resource serializes exclusive work without making it data-dependent:
+// a failed test on one device must not prevent the next independent test.
+fn resources(tasks: &mut [String]) -> Result<Vec<Option<String>>> {
+    tasks
+        .iter_mut()
+        .map(|task| {
+            let Some(s) = task.trim_start().strip_prefix(RESOURCE) else {
+                return Ok(None);
+            };
+            let (name, body) = s
+                .split_once(']')
+                .ok_or_else(|| anyhow::anyhow!("Use [resource NAME] TASK"))?;
+            let name = name.trim().to_ascii_lowercase();
+            let body = body.trim();
+            ensure!(
+                (1..=64).contains(&name.len())
+                    && name
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+                    && !body.is_empty()
+                    && !body.starts_with(AFTER)
+                    && !body.starts_with(RESOURCE),
+                "Use [after 1,2] before a single [resource NAME] TASK"
+            );
+            *task = body.to_owned();
+            Ok(Some(name))
+        })
+        .collect()
+}
+
 struct Pending {
     worker: Worker,
     start: mpsc::Sender<Worker>,
 }
 
 struct Schedule {
+    priority: Vec<usize>,
+    resources: Vec<Option<String>>,
     needs: Vec<Vec<usize>>,
     pending: Vec<Option<Pending>>,
     completed: Vec<Option<bool>>,
 }
 
 impl Schedule {
-    fn new(needs: Vec<Vec<usize>>) -> Self {
+    fn new(needs: Vec<Vec<usize>>, resources: Vec<Option<String>>) -> Self {
+        // Prioritize the longest remaining dependency chain. Stable ties retain
+        // the user's ordering, including successive holders of the same device.
+        let mut depth = vec![1; needs.len()];
+        for i in (0..needs.len()).rev() {
+            for &dep in &needs[i] {
+                depth[dep] = depth[dep].max(depth[i] + 1);
+            }
+        }
+        let mut priority = (0..needs.len()).collect::<Vec<_>>();
+        priority.sort_by_key(|&i| std::cmp::Reverse(depth[i]));
         Self {
+            resources,
+            priority,
             completed: vec![None; needs.len()],
             pending: Vec::with_capacity(needs.len()),
             needs,
@@ -243,9 +292,35 @@ impl Schedule {
                 board.status(index, "blocked");
                 continue;
             }
-            if deps.iter().any(|&d| self.completed[d].is_none()) {
+        }
+        // A worker holds its resource until its final action is accounted for,
+        // including any peer wait. Never wait on a queued worker.
+        let mut active = (0..self.pending.len())
+            .filter(|&i| self.pending[i].is_none() && self.completed[i].is_none())
+            .collect::<Vec<_>>();
+        let limit = crate::usage::worker_capacity();
+        for &index in &self.priority {
+            if active.len() >= limit {
+                break;
+            }
+            if self.pending[index].is_none() {
                 continue;
             }
+            let deps = &self.needs[index];
+            if deps.iter().any(|&d| self.completed[d] != Some(true)) {
+                continue;
+            }
+            if let Some(name) = &self.resources[index] {
+                if active
+                    .iter()
+                    .any(|&i| self.resources[i].as_ref() == Some(name))
+                {
+                    board.status(index, format!("waiting for {name}"));
+                    continue;
+                }
+            }
+            active.push(index);
+            let slot = &mut self.pending[index];
             ensure!(
                 !crate::interrupt::cancelled() && !crate::plan::pending(),
                 "Scheduling interrupted"
@@ -293,7 +368,9 @@ fn coordinate(
         "Provide one to eight nonempty tasks."
     );
     let needs = requirements(&mut tasks)?;
-    let chained = needs.iter().any(|deps| !deps.is_empty());
+    let resources = resources(&mut tasks)?;
+    let chained =
+        needs.iter().any(|deps| !deps.is_empty()) || resources.iter().any(Option::is_some);
     for (i, task) in tasks.iter_mut().enumerate() {
         let (role, body) = specialize(task);
         if !role.is_empty() {
@@ -358,7 +435,7 @@ fn coordinate(
     let mut transcripts = vec![String::new(); tasks.len()];
     thread::scope(|scope| -> Result<()> {
         let (tx, rx) = mpsc::channel();
-        let mut schedule = Schedule::new(needs);
+        let mut schedule = Schedule::new(needs, resources);
         let mut turns = vec![0; replies.len()];
         for (index, task) in tasks.into_iter().enumerate() {
             board.status(index, "queued");
@@ -759,6 +836,43 @@ mod tests {
             |raw| raw.starts_with('{').then(|| Ok("Created".to_string())),
         )?;
         assert!(r.replies.contains("peer stopped"));
+        Ok(())
+    }
+    #[test]
+    fn named_resource_releases_on_failure() -> Result<()> {
+        let calls = std::sync::Mutex::new(Vec::new());
+        let report = coordinate(
+            vec![
+                "[resource GPU] first".into(),
+                "[resource gpu] next".into(),
+                "[after 1] skipped".into(),
+            ],
+            |h| {
+                calls.lock().unwrap().push(h[1].content.clone());
+                Ok((h[1].content == "next").then(|| "independent".to_owned()))
+            },
+            |_| None,
+        )?;
+        assert_eq!(*calls.lock().unwrap(), ["first", "next"]);
+        assert!(report.replies.contains("Blocked by task #1"));
+        Ok(())
+    }
+    #[test]
+    fn priority_and_resource_validation() -> Result<()> {
+        let jobs = Schedule::new(vec![vec![], vec![], vec![1], vec![2]], vec![None; 4]);
+        assert_eq!(jobs.priority, vec![1, 2, 0, 3]);
+        for bad in [
+            "[resource gpu]",
+            "[resource ../x] task",
+            "[resource gpu] [after 1] task",
+            "[resource a] [resource b] task",
+        ] {
+            assert!(resources(&mut [bad.to_owned()]).is_err());
+        }
+        let mut tasks = ["one".into(), "[after 1] [resource Device-1] test".into()];
+        requirements(&mut tasks)?;
+        assert_eq!(resources(&mut tasks)?[1].as_deref(), Some("device-1"));
+        assert_eq!(tasks[1], "test");
         Ok(())
     }
     #[test]

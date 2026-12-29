@@ -62,6 +62,9 @@ fn capacity(state: &Session) -> usize {
         (available * 2).clamp(1, 8)
     }
 }
+pub(crate) fn worker_capacity() -> usize {
+    capacity(&SESSION.lock().unwrap())
+}
 pub fn worker_request<T>(ask: impl FnOnce() -> Result<T>) -> Result<T> {
     struct Permit;
     impl Drop for Permit {
@@ -71,7 +74,7 @@ pub fn worker_request<T>(ask: impl FnOnce() -> Result<T>) -> Result<T> {
         }
     }
     let mut active = WORKERS.lock().unwrap();
-    while *active >= capacity(&SESSION.lock().unwrap()) {
+    while *active >= worker_capacity() {
         ensure!(!crate::interrupt::cancelled(), "Cancelled");
         active = READY
             .wait_timeout(active, std::time::Duration::from_millis(200))
