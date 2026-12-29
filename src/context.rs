@@ -129,6 +129,19 @@ fn followup_keeps_archived_failure_distinct_from_claims() {
     assert!(digest.len() <= DIGEST && out.last().unwrap().content == "did it work?");
 }
 
+#[test]
+fn recover_prior_answer() {
+    let mut h = vec![
+        Message::new("user", "Orchid deployment port?".into()),
+        Message::new("assistant", "8271".into()),
+    ];
+    for i in 0..10 {
+        h.push(Message::new("user", format!("unrelated {i}")));
+    }
+    assert!(ranked_excerpts(&h, "Orchid deployment port", 85)
+        .join("")
+        .contains("8271"));
+}
 fn ranked_excerpts(history: &[Message], query: &str, mut remaining: usize) -> Vec<String> {
     let keywords = query
         .split(|c: char| !c.is_alphanumeric() && c != '_')
@@ -154,7 +167,22 @@ fn ranked_excerpts(history: &[Message], query: &str, mut remaining: usize) -> Ve
                 ]
                 .iter()
                 .any(|v| low.contains(v));
-            let hits = keywords.iter().filter(|w| low.contains(*w)).count().min(5);
+            // Preserve the reply to an older matching request even if it only
+            // contains the answer and omits the original topic.
+            let parent = index
+                .checked_sub(1)
+                .and_then(|i| history.get(i))
+                .filter(|p| {
+                    m.role == "assistant"
+                        && p.role == "user"
+                        && !p.content.starts_with("Local result")
+                })
+                .map(|p| clip(&p.content, 300).to_lowercase());
+            let hits = keywords
+                .iter()
+                .filter(|w| low.contains(*w) || parent.as_ref().is_some_and(|q| q.contains(*w)))
+                .count()
+                .min(5);
             let score = hits * 3
                 + usize::from(constraint) * 6
                 + usize::from(m.role == "user") * 2
