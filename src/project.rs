@@ -284,6 +284,47 @@ fn category(report: &str) -> &'static str {
         "verification failure"
     }
 }
+fn link_line(service: &str, repo: &str, host: &str) -> Result<String> {
+    let atom = |v: &str| {
+        !v.is_empty()
+            && v.len() <= 64
+            && v.as_bytes()[0].is_ascii_alphanumeric()
+            && v.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    };
+    ensure!(
+        atom(service)
+            && atom(host)
+            && repo.split('/').count() == 2
+            && repo.split('/').all(atom)
+            && [service, host].iter().all(|s| safe_note(s))
+            && repo.split('/').all(safe_note),
+        "Use /memory link SERVICE OWNER/REPO SSH_ALIAS with non-sensitive names"
+    );
+    Ok(format!(
+        "[link {}] repo={repo} host={host}",
+        service.to_ascii_lowercase()
+    ))
+}
+fn relevant_link(row: &str, query: &str) -> bool {
+    let Some(link) = row.strip_prefix("[link ") else {
+        return true;
+    };
+    let Some((service, tail)) = link.split_once("] repo=") else {
+        return false;
+    };
+    let Some((repo, host)) = tail.split_once(" host=") else {
+        return false;
+    };
+    query
+        .split(|c: char| !c.is_alphanumeric() && !"-_./".contains(c))
+        .any(|word| {
+            let word = word.trim_matches('.');
+            [service, repo, host]
+                .iter()
+                .any(|v| v.eq_ignore_ascii_case(word))
+        })
+}
 impl Project {
     fn recall(&self, query: &str) -> String {
         let words = query
@@ -292,7 +333,12 @@ impl Project {
             .map(str::to_lowercase)
             .take(24)
             .collect::<Vec<_>>();
-        let mut rows = self.notes.lines().rev().collect::<Vec<_>>();
+        let mut rows = self
+            .notes
+            .lines()
+            .rev()
+            .filter(|s| relevant_link(s, query))
+            .collect::<Vec<_>>();
         rows.sort_by_cached_key(|line| {
             let low = line.to_lowercase();
             std::cmp::Reverse((
@@ -373,6 +419,33 @@ pub fn command(prompt: &str) -> Result<bool> {
             }
         }
         match cmd.trim_start_matches('/') {
+            "memory" if arg.starts_with("link ") || arg.starts_with("unlink ") => {
+                let parts = arg.split_whitespace().collect::<Vec<_>>();
+                let (service, line) = match parts.as_slice() {
+                    ["link", service, repo, host] => {
+                        (*service, Some(link_line(service, repo, host)?))
+                    }
+                    ["unlink", service] => (*service, None),
+                    _ => anyhow::bail!(
+                        "Use /memory link SERVICE OWNER/REPO SSH_ALIAS or /memory unlink SERVICE"
+                    ),
+                };
+                let prefix = format!("[link {}] ", service.to_ascii_lowercase());
+                let mut notes = p
+                    .notes
+                    .lines()
+                    .filter(|s| !s.starts_with(&prefix))
+                    .map(|s| format!("{s}\n"))
+                    .collect::<String>();
+                if let Some(row) = line {
+                    notes.push_str(&row);
+                    notes.push('\n');
+                } else {
+                    ensure!(notes != p.notes, "Unknown service");
+                }
+                p.save(notes)?;
+                println!("Updated project links");
+            }
             "memory" if arg.starts_with("preference ") => {
                 let (key, value) = arg[11..]
                     .trim()
@@ -918,6 +991,27 @@ mod tests {
             assert_eq!(notes.lines().count(), 2);
             assert!(notes.starts_with("[fix]"));
         });
+        Ok(())
+    }
+    #[test]
+    fn project_links() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        open(d.path(), "")?;
+        command("/memory link api org/code atlas")?;
+        command("/memory link api org/code beta")?;
+        assert!(command("/memory link app https://example.org/repo user@host").is_err());
+        PROJECT.with_borrow(|cell| {
+            let p = cell.as_ref().unwrap();
+            assert_eq!(
+                p.recall("inspect API"),
+                "[link api] repo=org/code host=beta"
+            );
+            assert!(p.recall("atlas").is_empty());
+            assert!(p.recall("capital city?").is_empty());
+            assert!(p.recall("where is org/code?").contains("beta"));
+        });
+        command("/memory unlink api")?;
+        PROJECT.with_borrow(|c| assert!(c.as_ref().unwrap().notes.is_empty()));
         Ok(())
     }
     #[test]
