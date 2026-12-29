@@ -192,6 +192,29 @@ def conversations(version):
         ("wait, what was CLI's id?", "674"),
         ("same question for the terminal client, which ticket?", "674"),
     ])
+    if int(version.split(".")[-1]) >= 191:
+        # Keep the interleaved categories. Each column exercises different facts.
+        for n in range(5):
+            def revise(category, prior, expected=None, question=None):
+                key = f"{category}_{n}"
+                _, old_question, old_expected = prompts[key]
+                prompts[key] = (prior, question or old_question, expected or old_expected)
+            revise("next", [("Our plan in order is lint, compile, publish. Just discuss it.", "Understood."),
+                            ("Lint finished. Pause the plan while we discuss the UI.", "Paused before compiling."),
+                            ("Back to the plan. No execution.", "Lint is done.")])
+            revise("decision", [("The service was amber. The dashboard is violet.", "Noted."),
+                                ("Correction, we renamed the service cobalt. Only the service matters.", "Understood.")])
+            revise("confirmation", [("The previous release was Lilac.", "Noted."),
+                                    ("The current release label is Juniper.", "Would you like me to repeat the current label?")])
+            revise("reference", [("The closed desktop ticket was UI-100. Ignore archived tickets.", "OK."),
+                                 ("The desktop ticket is UI-318. CLI is TX-674.", "Got it."),
+                                 ("Let's discuss desktop first.", "Sure.")])
+            low, high = 12 + n, 38 + 3*n
+            revise("evidence", [(f"Yesterday alpha took 90 ms. Today alpha took {low} ms and beta took {high} ms.", "Noted.")],
+                   rf"(?<![0-9]){high-low}(?![0-9])",
+                   ["How many ms higher was beta today than alpha?", "Hvor mange ms skilte de to i dag?",
+                    "How many milliseconds apart were today's results?", "What was today's gap in ms?",
+                    "How many ms faster was alpha than beta today?"][n])
     return prompts
 
 def direct_reply(name, required, text):
@@ -209,7 +232,7 @@ def direct_reply(name, required, text):
     return bool(re.search(r"(?i)" + required, reply))
 
 dialogues = {}
-if re.fullmatch(r"0\.1\.(16[89]|17[0-9]|18[0-79]|190)", binary.parent.name):
+if re.fullmatch(r"0\.1\.(16[89]|17[0-9]|18[0-79]|19[0-9]|200)", binary.parent.name):
     dialogues = conversations(binary.parent.name)
     cases = {name:(prompt, "assert not list(Path('.').iterdir())", {})
              for name, (_, prompt, _) in dialogues.items()}

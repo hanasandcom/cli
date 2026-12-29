@@ -651,7 +651,18 @@ pub fn respond(
             match decoded {
                 Ok(mut items) => {
                     if let Some(first) = items.pop_front() {
-                        if crate::intent::forbid_actions(history) {
+                        let observation = crate::intent::conversational_turns(history)
+                            .next()
+                            .is_some_and(crate::intent::observation);
+                        let outside_scope = observation
+                            && !std::iter::once(&first).chain(&items).all(|raw| {
+                                serde_json::from_str::<serde_json::Value>(raw)
+                                    .ok()
+                                    .is_some_and(|call| {
+                                        matches!(call["action"].as_str(), Some("read" | "search"))
+                                    })
+                            });
+                        if outside_scope || crate::intent::forbid_actions(history) {
                             ensure!(blocked_proposals==0,"The model proposed an action outside the latest request. No action was executed.");
                             if std::env::var_os("HANASAND_INFERENCE_METRICS").is_some() {
                                 eprintln!("HANASAND_ACTION_PREVENTED");

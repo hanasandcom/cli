@@ -283,6 +283,49 @@ pub fn answer_only(s: &str) -> bool {
             })
     })
 }
+pub(crate) fn observation(text: &str) -> bool {
+    if text.len() > 180 || text.contains(['?', ';', '\n']) || public(text) {
+        return false;
+    }
+    let w = words(text);
+    let s = w.join(" ");
+    [
+        "that s ", "that is ", "this is ", "it s ", "det er ", "den er ", "det var ",
+    ]
+    .iter()
+    .any(|p| s.starts_with(p))
+        && includes(
+            &w,
+            &[
+                "higher",
+                "lower",
+                "slower",
+                "faster",
+                "unexpected",
+                "worse",
+                "høyere",
+                "lavere",
+                "tregere",
+                "raskere",
+                "uventet",
+                "verre",
+            ],
+        )
+        && !includes(
+            &w,
+            &[
+                "fix", "deploy", "run", "stop", "restart", "change", "reduce", "increase", "fiks",
+                "rett", "endre", "start", "stopp", "sjekk", "check",
+            ],
+        )
+}
+#[test]
+fn observations_do_not_authorize_edits() {
+    assert!(observation("that's higher than usual"));
+    assert!(observation("det er tregere nå"));
+    assert!(!observation("that's higher, fix it"));
+    assert!(!observation("is it higher?"));
+}
 fn action_hint(text: &str) -> &'static str {
     if answer_only(text) {
         return "\nThe user requests an explanation only. Return plain text without invoking tools or delegating. State anything that cannot be verified from context.";
@@ -1045,6 +1088,39 @@ fn conversation_lookup(history: &[crate::chat::Message]) -> bool {
             return true;
         }
     }
+    if q.len() < 180 && q.ends_with('?') && previous.len() < 600 && !public(q) {
+        let t = words(q);
+        if matches!(
+            t.first().map(String::as_str),
+            Some("what" | "how" | "which" | "hvor" | "hva" | "hvilken")
+        ) && includes(
+            &t,
+            &[
+                "gap",
+                "difference",
+                "higher",
+                "faster",
+                "slower",
+                "apart",
+                "skilte",
+                "forskjell",
+                "raskere",
+            ],
+        ) && previous
+            .split_whitespace()
+            .filter(|s| s.starts_with(|c: char| c.is_ascii_digit()))
+            .count()
+            >= 2
+            && !includes(
+                &t,
+                &[
+                    "check", "run", "search", "sjekk", "live", "now", "lookup", "fetch", "update",
+                ],
+            )
+        {
+            return true;
+        }
+    }
     if recall_question(q) {
         return true;
     }
@@ -1182,6 +1258,9 @@ pub fn response_mode(messages: &[crate::chat::Message]) -> &'static str {
     }
     if let Some(scope) = factual_scope(text) {
         return scope;
+    }
+    if observation(text) {
+        return "\nThe user noticed a discrepancy. Resolve the metric and target from recent evidence. Compare like periods and units, investigate with scoped read-only checks when permitted, and distinguish observed facts from possible causes. No permission to modify state is implied.";
     }
     let hint = action_hint(text);
     if !hint.is_empty() {

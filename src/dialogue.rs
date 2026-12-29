@@ -143,7 +143,7 @@ pub fn compact_system(system: &mut String) {
     system.insert_str(
         0,
         &format!(
-            "{DIRECT}Hanasand CLI {} ({}/{}). SSH {:?}. Follow latest correction and language.\n",
+            "{DIRECT}Hanasand CLI {} ({}/{}). Active SSH workspace {:?}. Respect corrections and language.\n",
             crate::VERSION,
             std::env::consts::OS,
             std::env::consts::ARCH,
