@@ -43,6 +43,7 @@ struct Worker {
     failed_action: String,
     failures: usize,
     pivots: usize,
+    shared_finding: bool,
 }
 
 impl Worker {
@@ -67,6 +68,7 @@ impl Worker {
             failed_action: String::new(),
             failures: 0,
             pivots: 0,
+            shared_finding: false,
         }
     }
 
@@ -231,7 +233,7 @@ fn coordinate(
         .collect::<Vec<_>>()
         .join("\n");
     let system = if tasks.len() > 1 {
-        format!("{system}\nTeam assignments for context only. Work on your own task. Prefer file tools, leave shell, extensions, servers and browser state to the coordinator. Never work around a file claim. Publish useful findings with {{\"action\":\"share\",\"message\":\"finding\"}}. Wait for a numbered worker only when needed with {{\"action\":\"wait\",\"for\":1}}.\n{shared}")
+        format!("{system}\nTeam assignments for context only. Work on your own task. Prefer file tools, leave shell, extensions, servers and browser state to the coordinator. Never work around a file claim. After finishing your assignment return a short plain text result, without tool calls. Never share a completion message. Only when a peer needs a finding before you finish, share it once with {{\"action\":\"share\",\"message\":\"finding\"}}. Wait for a numbered worker only when needed with {{\"action\":\"wait\",\"for\":1}}.\n{shared}")
     } else {
         system
     };
@@ -376,7 +378,11 @@ fn coordinate(
                     }
                     let action = if crate::plan::pending() {
                         Some(Err(anyhow::anyhow!("Redirected by user")))
+                    } else if msg["action"] == "share" && worker.shared_finding {
+                        worker.queue.clear();
+                        Some(Err(anyhow::anyhow!("Finding already shared. Do not call share again. Return your plain text report if done.")))
                     } else if msg["action"] == "share" {
+                        worker.shared_finding = true;
                         Some(
                             match msg["message"]
                                 .as_str()
@@ -384,7 +390,7 @@ fn coordinate(
                             {
                                 Some(text) => {
                                     board.note(index, &worker.name, "Finding", text);
-                                    Ok("Shared".into())
+                                    Ok("Shared once. Return a short plain text final report if your work is complete. Do not share again.".into())
                                 }
                                 None => Err(anyhow::anyhow!("Expected a short finding")),
                             },
