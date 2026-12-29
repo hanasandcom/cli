@@ -1,4 +1,5 @@
 [
+  ["0.1.204", "Reuse verified identity and avoid duplicate attachment intent scans."],
   ["0.1.203", "Retrieve related answers across topic changes in compressed chats."],
   ["0.1.202", "Distinguish implied questions, corrections and requests for action."],
   ["0.1.201", "Ground corrections in verified client identity and narrow confirmations."],
