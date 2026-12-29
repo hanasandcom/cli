@@ -434,10 +434,80 @@ fn dialogue(history: &[crate::chat::Message]) -> Option<&'static str> {
     });
     ambiguous.then_some("\nThis short confirmation does not identify one next step. Resolve the alternatives with one specific clarification in the user's language. Do not call tools, delegate or assume a choice.")
 }
+fn factual_scope(text: &str) -> Option<&'static str> {
+    let w = words(text);
+    if public(text)
+        || includes(
+            &w,
+            &[
+                "and",
+                "then",
+                "og",
+                "så",
+                "run",
+                "execute",
+                "kjør",
+                "fix",
+                "fiks",
+                "check",
+                "sjekk",
+                "test",
+                "ping",
+                "online",
+                "status",
+                "reachable",
+                "connect",
+                "ssh",
+                "deploy",
+                "remove",
+                "change",
+                "show",
+                "read",
+                "open",
+            ],
+        )
+    {
+        return None;
+    }
+    if about_client(text) {
+        return Some("\nUse the running CLI version in the session facts. Answer directly without planning or inspecting hosts.");
+    }
+    if implicit_host(text)
+        && includes(&w, &["see", "ser", "synlig"])
+        && w.len() <= 7
+        && !includes(
+            &w,
+            &[
+                "logs", "files", "file", "on", "på", "in", "inside", "output", "error",
+            ],
+        )
+    {
+        return Some("\nAnswer visibility from available workspace evidence only. Distinguish configured aliases from verified connectivity. Do not probe, search or invent access.");
+    }
+    None
+}
+#[test]
+fn limit_probes() {
+    for q in [
+        "u see the inspur server",
+        "ser du alpha",
+        "hvilken versjon er dette",
+    ] {
+        assert!(factual_scope(q).is_some(), "{q}")
+    }
+    for q in [
+        "is alpha online",
+        "can u see files on alpha",
+        "what version of python is running",
+        "see alpha and ping it",
+    ] {
+        assert!(factual_scope(q).is_none(), "{q}")
+    }
+}
 pub fn forbid_actions(history: &[crate::chat::Message]) -> bool {
     conversational_turns(history)
         .next()
-        .is_some_and(answer_only)
+        .is_some_and(|q| answer_only(q) || factual_scope(q).is_some())
         || dialogue(history).is_some()
 }
 pub fn response_mode(messages: &[crate::chat::Message]) -> &'static str {
@@ -463,6 +533,9 @@ pub fn response_mode(messages: &[crate::chat::Message]) -> &'static str {
         )
     {
         return "\nResolve the latest correction first. Discard the rejected target or interpretation. Preserve unrelated constraints. A corrected subject alone does not authorize changes. If the intended replacement is unclear, clarify before acting.";
+    }
+    if let Some(scope) = factual_scope(text) {
+        return scope;
     }
     let hint = action_hint(text);
     if !hint.is_empty() {
