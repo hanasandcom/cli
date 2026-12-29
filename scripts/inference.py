@@ -148,13 +148,19 @@ def run(name):
             if name=='game' and ok:
                 import base64
                 html=base64.b64decode(result.stdout.split('GAME=')[-1],validate=False)
-                game="""const {chromium}=require('playwright');(async()=>{let b=await chromium.launch();try{let p=await b.newPage({offline:true});await p.route('**/*',r=>r.abort());await p.clock.install();await p.setContent(require('fs').readFileSync(0,'utf8'));let score=async()=>Number(await p.locator('#score').innerText());if(await score()!==0)throw Error('initial');let start=p.getByRole('button',{name:/^(start|play)/i}).first();if(await start.isVisible())await start.click({force:true,timeout:3000});else if(await p.getByText(/press space to start/i).count())await p.keyboard.press('Space');else if(!await p.locator('#target').isVisible())await p.locator('#restart').click({force:true,timeout:3000});await p.locator('#target').waitFor({state:'visible',timeout:3000});await p.clock.pauseAt(new Date(Date.now()+1200));await p.locator('#target').click({force:true,timeout:3000});await p.clock.resume();await p.waitForFunction(()=>Number(document.querySelector('#score').innerText)>0,null,{timeout:2000});await p.locator('#restart').click({force:true,timeout:3000});if(await score()!==0)throw Error('reset')}finally{await b.close()}})()"""
+                game="""const {chromium}=require('playwright');(async()=>{let b=await chromium.launch();try{let p=await b.newPage({offline:true});await p.route('**/*',r=>r.abort());await p.clock.install();await p.setContent(require('fs').readFileSync(0,'utf8'));let score=async()=>Number(await p.locator('#score').innerText());console.error('STEP initial score');if(await score()!==0)throw Error('initial');console.error('STEP start');let start=p.getByRole('button',{name:/^(start|play)/i}).first();if(await start.isVisible())await start.click({force:true,timeout:3000});else if(await p.getByText(/press space to start/i).count())await p.keyboard.press('Space');else if(!await p.locator('#target').isVisible())await p.locator('#restart').click({force:true,timeout:3000});console.error('STEP target visibility');await p.locator('#target').waitFor({state:'visible',timeout:3000});await p.clock.pauseAt(new Date(Date.now()+1200));console.error('STEP target click');await p.locator('#target').click({force:true,timeout:3000});await p.clock.resume();console.error('STEP score increment');await p.waitForFunction(()=>Number(document.querySelector('#score').innerText)>0,null,{timeout:2000});console.error('STEP restart click');await p.locator('#restart').click({force:true,timeout:3000});console.error('STEP score reset');if(await score()!==0)throw Error('reset')}finally{await b.close()}})()"""
                 try:
-                    ok=sp.run(['node','-e',game],input=html,timeout=25).returncode==0
+                    browser=sp.run(['node','-e',game],input=html,timeout=25,stderr=sp.PIPE)
+                    diagnostics=browser.stderr.decode(errors='replace')
+                    print(diagnostics,flush=True)
+                    ok=browser.returncode==0
                 except sp.TimeoutExpired:
                     return False,log,'Browser timed out checking play, scoring and restart'
                 if not ok:
-                    return False,log,'Browser could not start play, score with a target click and reset to zero'
+                    steps=re.findall(r'^STEP ([a-z ]+)$',diagnostics,re.M)
+                    step=steps[-1] if steps else 'page setup'
+                    issue=' (element not visible)' if 'Element is not visible' in diagnostics else ''
+                    return False,log,f'Browser failed at {step}{issue}. Fix the page directly. Browser checks run externally. Do not install packages.'
             return ok,log,result.stdout
         # Compare post-failure and pre-recheck candidates, excluding bytecode produced by tests.
         def fingerprint():
