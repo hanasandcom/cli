@@ -1,10 +1,10 @@
-mod billing;
 mod actions;
 mod activity;
 mod agents;
 mod audit;
 mod auth;
 mod bench;
+mod billing;
 mod bridge;
 mod calls;
 mod chat;
@@ -793,7 +793,9 @@ fn run() -> Result<()> {
             if let Err(error) = billing::show(&client.borrow(), prompt == "/analytics") {
                 eprintln!("{error}");
             }
-            if prompt == "/analytics" { continue; }
+            if prompt == "/analytics" {
+                continue;
+            }
         }
         match notify::command(&prompt).and_then(|done| {
             if done {

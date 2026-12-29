@@ -230,9 +230,10 @@ pub fn local(messages: &Value) -> bool {
         .and_then(|a| a.first())
         .is_some_and(|m| {
             m["role"] == "system"
-                && m["content"]
-                    .as_str()
-                    .is_some_and(|s| s.contains("\nPrivate workspace context. Each term in "))
+                && m["content"].as_str().is_some_and(|s| {
+                    s.starts_with(crate::dialogue::DIRECT)
+                        || s.contains("\nPrivate workspace context. Each term in ")
+                })
         })
     {
         return true;
@@ -657,6 +658,37 @@ fn dialogue(history: &[crate::chat::Message]) -> Option<&'static str> {
 }
 fn factual_scope(text: &str) -> Option<&'static str> {
     let w = words(text);
+    if w.len() <= 9
+        && includes(&w, &["ssh"])
+        && includes(&w, &["session", "workspace", "økt", "økten"])
+        && includes(&w, &["connected", "active", "aktiv", "tilkoblet"])
+        && w.iter().all(|v| {
+            matches!(
+                v.as_str(),
+                "is" | "my"
+                    | "this"
+                    | "the"
+                    | "our"
+                    | "here"
+                    | "current"
+                    | "currently"
+                    | "ssh"
+                    | "session"
+                    | "workspace"
+                    | "connected"
+                    | "active"
+                    | "er"
+                    | "min"
+                    | "økt"
+                    | "økten"
+                    | "aktiv"
+                    | "tilkoblet"
+                    | "her"
+            )
+        })
+    {
+        return Some("\nReport the selected SSH workspace only. No network check was requested.");
+    }
     if public(text)
         || includes(
             &w,
@@ -867,8 +899,181 @@ fn keep_advice_scope_across_fragments() {
     assert!(!check("now run tests"));
     assert!(!check("unrelated request"));
 }
+// Conversational recall requires an earlier turn. A live status request,
+// external lookup or imperative must retain the ordinary action protocol.
+fn recall_question(text: &str) -> bool {
+    if text.len() > 180 || text.contains(['\n', ';', '`']) || public(text) {
+        return false;
+    }
+    let w = words(text);
+    if includes(
+        &w,
+        &[
+            "failed", "fail", "failure", "error", "crash", "build", "logs", "feil", "why",
+            "hvorfor", "run", "check", "test", "show", "open", "find", "read", "inspect", "deploy",
+            "delete", "fix", "change", "execute", "search", "send", "write", "update", "status",
+            "live", "now", "online", "current", "today", "latest", "kjør", "sjekk", "finn",
+            "endre", "søk", "slett", "vis", "åpne", "oppdater",
+        ],
+    ) {
+        return false;
+    }
+    let s = w.join(" ");
+    (text.ends_with('?')
+        && [
+            "at that time",
+            "back then",
+            "earlier",
+            "den gang",
+            "på det tidspunktet",
+        ]
+        .iter()
+        .any(|p| s.ends_with(p)))
+        || (matches!(
+            w.first().map(String::as_str),
+            Some("name" | "describe" | "explain" | "list" | "beskriv" | "forklar")
+        ) && includes(&w, &["next", "previous", "neste", "forrige"])
+            && includes(&w, &["step", "steps", "stage", "steg", "trinn"]))
+        || s.starts_with("remind me ")
+        || s.starts_with("minn meg ")
+        || (text.ends_with('?')
+            && (includes(
+                &w,
+                &[
+                    "was", "were", "did", "had", "called", "var", "hadde", "het", "kalte",
+                ],
+            ) && includes(
+                &w,
+                &[
+                    "we", "you", "i", "it", "that", "one", "which", "how", "what", "hva", "vi",
+                    "du", "den", "det", "hvilken", "hvilket",
+                ],
+            ) || includes(
+                &w,
+                &[
+                    "other", "andre", "former", "latter", "slower", "faster", "raskest",
+                    "previous", "forrige", "again", "igjen",
+                ],
+            ) && !includes(&w, &["server", "host", "serveren", "doing", "health"])))
+}
+fn conversation_lookup(history: &[crate::chat::Message]) -> bool {
+    let mut turns = conversational_turns(history);
+    let Some(q) = turns.next() else { return false };
+    let Some(previous) = turns.next() else {
+        return false;
+    };
+    if q.len() < 180 && previous.len() < 512 && about_client(previous) && !public(q) {
+        let t = words(q);
+        if includes(
+            &t,
+            &[
+                "no", "nah", "not", "ikke", "meant", "instead", "mente", "nei",
+            ],
+        ) && includes(&t, &["app", "cli", "client", "version", "versjon"])
+            && !includes(
+                &t,
+                &[
+                    "install", "run", "check", "update", "upgrade", "sjekk", "deploy", "server",
+                    "model", "latest", "nyeste",
+                ],
+            )
+        {
+            return true;
+        }
+    }
+    if recall_question(q) {
+        return true;
+    }
+    if q.len() < 120
+        && !public(q)
+        && ["same question for ", "samme spørsmål om "]
+            .iter()
+            .any(|p| q.to_lowercase().starts_with(p))
+    {
+        return recall_question(previous) && q.split_whitespace().count() == 4;
+    }
+    if q.len() > 160 || public(q) || previous.len() > 500 || !q.ends_with('?') {
+        return false;
+    }
+    let t = words(q);
+    let prior = words(previous);
+    // A decision question about a subject named in the prior exchange.
+    matches!(
+        t.first().map(String::as_str),
+        Some("which" | "hvilken" | "hvilket")
+    ) && (t.iter().any(|w| w.len() >= 4 && prior.contains(w))
+        || includes(
+            &prior,
+            &[
+                "chose",
+                "picked",
+                "selected",
+                "renamed",
+                "finished",
+                "completed",
+                "decided",
+                "valgte",
+                "ferdig",
+                "fullførte",
+            ],
+        ))
+        && includes(
+            &t,
+            &[
+                "should",
+                "next",
+                "follows",
+                "left",
+                "remaining",
+                "bør",
+                "neste",
+            ],
+        )
+        && !includes(
+            &t,
+            &[
+                "run", "check", "execute", "deploy", "test", "fetch", "live", "latest", "now",
+                "kjør", "sjekk",
+            ],
+        )
+}
+#[test]
+fn recall_scope() {
+    use crate::chat::Message;
+    let check = |prior: &str| {
+        conversation_lookup(&[
+            Message::new("user", prior.into()),
+            Message::new("user", "same question for beta".into()),
+        ])
+    };
+    assert!(check("how many did it have?"));
+    assert!(!check("can you check the health of alpha?"));
+    assert!(check("How many did alpha have?"));
+    for q in [
+        "which was faster?",
+        "what did we pick?",
+        "how was it back then?",
+        "describe the next stage",
+        "what was the identifier?",
+        "hva het den andre?",
+        "remind me of its id",
+    ] {
+        assert!(recall_question(q), "{q}")
+    }
+    for q in [
+        "why did the build fail?",
+        "check the other one",
+        "how is the other host doing?",
+        "run the previous test again?",
+        "search the web for what happened",
+        "deploy the other one?",
+    ] {
+        assert!(!recall_question(q), "{q}")
+    }
+}
 pub fn forbid_actions(history: &[crate::chat::Message]) -> bool {
-    inherited_limit(history)
+    conversation_lookup(history)
+        || inherited_limit(history)
         || conversational_turns(history)
             .next()
             .is_some_and(|q| factual_scope(q).is_some() || crate::personal::asks(q))

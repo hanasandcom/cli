@@ -40,6 +40,8 @@ with tempfile.TemporaryDirectory() as d:
         run('Hanasand CLI '+version,prompt=question)
         assert len(history)==1 and history[0][-1]['content']==question
         assert 'Hanasand CLI '+version in history[0][0]['content']
+        assert history[0][0]['content'].startswith('Hanasand CLI answer-only turn.')
+        assert '{"action":"run"' not in history[0][0]['content']
     config=Path(d)/'.ssh'
     config.mkdir(exist_ok=True)
     (config/'config').write_text("Host unrelated-name inspur\n    HostName private-endpoint.invalid\n    User private-user\n")

@@ -1,4 +1,5 @@
 [
+  ["0.1.189", "Shorten conversational inference prompts and distinguish earlier observations from requests for live checks."],
   ["0.1.188", "View shared allowances with usage and daily consumption with analytics."],
   ["0.1.187", "Preserve conversational constraints across follow-ups and validate the release rotation."],
   ["0.1.186", "Recover interrupted responses without replaying tool effects or restarting completed work."],

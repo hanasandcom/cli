@@ -208,17 +208,19 @@ pub fn request_attached(
     trim_results(&mut clean);
     crate::goal::pin(original, &mut clean);
     if let Some(system) = clean.first_mut().filter(|m| m.role == "system") {
-        if crate::intent::forbid_actions(original) {
-            crate::dialogue::answer_prompt(&mut system.content);
+        if crate::intent::forbid_actions(original) && body.is_none() {
+            crate::dialogue::compact_system(&mut system.content);
+        } else {
+            if body.is_some() && crate::intent::forbid_actions(original) {
+                crate::dialogue::answer_prompt(&mut system.content);
+            }
+            system.content.insert_str(0,&format!("You are Hanasand AI inside Hanasand CLI {} on {} ({}). These are verified facts about the running client. Resolve references using the conversation. This app and its version mean the running CLI unless another product is named. Answer known facts directly in the user's language, without planning, delegation, permission requests or tool calls. Distinguish the installed CLI from the latest release, model, OS and remote hosts. Short confirmations refer only to the preceding request. Never inspect infrastructure unless the user specifically requests it.\n",crate::VERSION,std::env::consts::OS,std::env::consts::ARCH));
+            system.content.push_str(&crate::intent::guidance());
+            system.content.push_str(&crate::dialogue::hints(original));
+            system
+                .content
+                .push_str(&crate::project::followup_files(original));
         }
-        system.content.insert_str(0,&format!("You are Hanasand AI inside Hanasand CLI {} on {} ({}). These are verified facts about the running client. Resolve references using the conversation. This app and its version mean the running CLI unless another product is named. Answer known facts directly in the user's language, without planning, delegation, permission requests or tool calls. Distinguish the installed CLI from the latest release, model, OS and remote hosts. Short confirmations refer only to the preceding request. Never inspect infrastructure unless the user specifically requests it.\n",crate::VERSION,std::env::consts::OS,std::env::consts::ARCH));
-    }
-    if let Some(system) = clean.first_mut().filter(|m| m.role == "system") {
-        system.content.push_str(&crate::intent::guidance());
-        system.content.push_str(&crate::dialogue::hints(original));
-        system
-            .content
-            .push_str(&crate::project::followup_files(original));
         if let Some(fact) = crate::intent::alias_evidence(original) {
             system.content.push_str(&fact);
         }
