@@ -463,7 +463,7 @@ fn informal_assent_is_bounded() {
         assert!(!assent(q))
     }
 }
-const VERBAL_OFFER:&str="\nThe user accepted an offer for a verbal answer. Fulfill the offer directly using prior conversation facts in plain text. Do not run commands to display the answer, plan, delegate or ask again.";
+const VERBAL_OFFER: &str = "\nGive the accepted verbal answer directly.";
 // Only annotate the transient inference copy. Keep literal user history intact.
 pub fn ground_confirmation(history: &[crate::chat::Message], clean: &mut [crate::chat::Message]) {
     if dialogue(history) != Some(VERBAL_OFFER) {
@@ -484,7 +484,7 @@ pub fn ground_confirmation(history: &[crate::chat::Message], clean: &mut [crate:
         return;
     };
     let instruction = if includes(&words(&offer.content), &["repeat", "restate", "gjenta"]) {
-        "Yes, please repeat the information you just offered to repeat. Give the actual value from our conversation now."
+        "Yes, repeat the information you offered. Give the actual value."
     } else {
         "Yes, please provide the explanation or summary you just offered using our conversation."
     };
@@ -710,7 +710,6 @@ fn factual_scope(text: &str) -> Option<&'static str> {
                 "status",
                 "reachable",
                 "connect",
-                "ssh",
                 "deploy",
                 "remove",
                 "change",
@@ -721,6 +720,13 @@ fn factual_scope(text: &str) -> Option<&'static str> {
         )
     {
         return None;
+    }
+    if includes(&w, &["tilgang", "access", "see", "ser"])
+        && includes(&w, &["private", "my", "min", "mine", "our", "vår"])
+        && includes(&w, &["host", "vert", "server", "serveren"])
+        && w.len() <= 10
+    {
+        return Some("\nReport configured access only. Connectivity requires verification.");
     }
     if about_client(text) {
         return Some("\nUse the running CLI version in the session facts. Answer directly without planning or inspecting hosts.");
@@ -962,6 +968,64 @@ fn conversation_lookup(history: &[crate::chat::Message]) -> bool {
     let Some(previous) = turns.next() else {
         return false;
     };
+    if q.len() < 150 && previous.len() < 512 && !public(q) && !q.contains([';', '\n']) {
+        let s = words(q).join(" ");
+        let rest = [
+            "same question for ",
+            "samme spørsmål om ",
+            "i meant ",
+            "jeg mente ",
+            "nei mente ",
+            "no meant ",
+        ]
+        .iter()
+        .find_map(|prefix| s.strip_prefix(prefix));
+        if let Some(target) = rest {
+            let prior = words(previous);
+            if target.split_whitespace().count() <= 8
+                && includes(
+                    &prior,
+                    &[
+                        "was",
+                        "did",
+                        "had",
+                        "var",
+                        "hadde",
+                        "het",
+                        "called",
+                        "discuss",
+                        "discussed",
+                        "snakket",
+                    ],
+                )
+                && !includes(
+                    &prior,
+                    &[
+                        "check", "run", "deploy", "sjekk", "kjør", "live", "online", "status",
+                    ],
+                )
+                && !includes(
+                    &words(target),
+                    &[
+                        "do", "run", "fix", "deploy", "delete", "change", "check", "sjekk", "kjør",
+                        "slett", "update", "send", "test", "open", "edit", "search", "restart",
+                        "stop", "online", "live", "status", "now", "today", "current", "health",
+                        "ping", "connect",
+                    ],
+                )
+            {
+                return true;
+            }
+        }
+        if (s.starts_with("what comes ")
+            || s.starts_with("which comes ")
+            || s.starts_with("hva kommer "))
+            && includes(&words(q), &["before", "after", "next", "før", "etter"])
+            && !includes(&words(q), &["today", "live", "latest", "now", "current"])
+        {
+            return true;
+        }
+    }
     if q.len() < 180 && previous.len() < 512 && about_client(previous) && !public(q) {
         let t = words(q);
         if includes(
@@ -1049,6 +1113,13 @@ fn recall_scope() {
     assert!(check("how many did it have?"));
     assert!(!check("can you check the health of alpha?"));
     assert!(check("How many did alpha have?"));
+    assert!(!check("Can you check the status?"));
+    assert!(check("We discussed the accounts."));
+    let history = [
+        Message::new("user", "Which was faster?".into()),
+        Message::new("user", "same question for production now".into()),
+    ];
+    assert!(!conversation_lookup(&history));
     for q in [
         "which was faster?",
         "what did we pick?",

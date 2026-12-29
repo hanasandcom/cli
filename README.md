@@ -529,7 +529,7 @@ Use `/memory personal save FACT` to save a short account memory and `/memory per
 
 The CLI uses recent response times to adjust worker capacity. It favors a recently used inference peer within a 250 ms margin at equal load. Corrections retire unfinished plan steps and answer-only constraints persist through short comparisons.
 
-Releases 0.1.168 through 0.1.187 and 0.1.189 rotate ten of fifty conversational fixtures per release. Each fixture supplies synthetic history and allows one live request. Use `scripts/reliability.py PUBLIC_DIR VERSION --verify` to inspect saved results without repeating a batch.
+Releases 0.1.168 through 0.1.187 and 0.1.189 through 0.1.190 rotate ten of fifty conversational fixtures per release. Each fixture supplies synthetic history and allows one live request. Use `scripts/reliability.py PUBLIC_DIR VERSION --verify` to inspect saved results without repeating a batch.
 
 Dependency context is cached between turns. Use `/index` to refresh after external project changes. Short client and host questions use smaller response budgets, and the local llama.cpp path requests prompt reuse. Cache hits and response times depend on the model server.
 
