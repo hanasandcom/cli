@@ -1015,7 +1015,7 @@ const HELP: &str = r#"Type commands with or without a slash. Esc or Ctrl+C retur
 Tab completes commands, paths, models and agent names. Up/Down recall prompts. Alt+Enter or Shift+Enter adds a line.
 ~ indicates estimated output tokens (four characters per token).
 /plan             Current steps
-/web diagnose     Layout, failed requests and console · web network for all\n/deliver NAME | TASK  Build, verify, deploy and monitor\n/impact PATH      Trace dependencies\n/queue            List pending follow-ups
+/memory decision TEXT · /memory fix TEXT · /memory find WORD\n/web diagnose     Layout, failed requests and console · web network for all\n/deliver NAME | TASK  Build, verify, deploy and monitor\n/impact PATH      Trace dependencies\n/queue            List pending follow-ups
 /queue add TEXT   Queue a prompt
 /queue edit N TEXT  Replace prompt
 /queue drop N     Remove prompt
