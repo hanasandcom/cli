@@ -1,7 +1,6 @@
 [
   ["0.1.177", "Resolve short confirmations across languages and omit unused tool instructions."],
   ["0.1.176", "Route interactive requests by first streamed content and complex tasks by completion time."],
-  ["0.1.175", "Distinguish proposals and historical results from confirmed current evidence."],
   ["0.1.174", "Calibrate investigation and verification to the requested outcome."],
   ["0.1.173", "Cancel stale proposals when the user rejects or replaces a subject."],
   ["0.1.169", "Resolve paired targets and carry constraints across elliptical follow-ups."],

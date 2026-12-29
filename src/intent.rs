@@ -514,6 +514,49 @@ fn dialogue(history: &[crate::chat::Message]) -> Option<&'static str> {
             || includes(&words(question), &["or", "eller"])
             || text.starts_with('{')
     });
+    if !ambiguous
+        && prior.is_some_and(|m| {
+            let q = m
+                .content
+                .trim_end_matches(['?', ' ', '\n'])
+                .rsplit(['.', '!', '\n'])
+                .next()
+                .unwrap_or_default();
+            let tokens = words(q);
+            includes(
+                &tokens,
+                &[
+                    "repeat",
+                    "restate",
+                    "recap",
+                    "summarize",
+                    "explain",
+                    "gjenta",
+                    "forklare",
+                    "oppsummere",
+                ],
+            ) && !includes(
+                &tokens,
+                &[
+                    "and",
+                    "og",
+                    "run",
+                    "execute",
+                    "command",
+                    "kommando",
+                    "kjør",
+                    "deploy",
+                    "test",
+                    "steps",
+                    "process",
+                    "operation",
+                    "action",
+                ],
+            )
+        })
+    {
+        return Some("\nThe user accepted an offer for a verbal answer. Fulfill the offer directly using prior conversation facts in plain text. Do not run commands to display the answer, plan, delegate or ask again.");
+    }
     ambiguous.then_some("\nThis short confirmation does not identify one next step. Resolve the alternatives with one specific clarification in the user's language. Do not call tools, delegate or assume a choice.")
 }
 fn factual_scope(text: &str) -> Option<&'static str> {
@@ -622,7 +665,14 @@ fn assent_binds_to_single_offer() {
             Message::new("user", "kjør på".into()),
         ])
     };
-    assert!(check("Would you like me to repeat the label?"));
+    assert!(!check("Would you like me to repeat the label?"));
+    let h = [
+        Message::new("assistant", "Would you like me to repeat the label?".into()),
+        Message::new("user", "kjør på".into()),
+    ];
+    assert!(forbid_actions(&h));
+    assert!(response_mode(&h).contains("verbal answer"));
+    assert!(check("Should I run tests?"));
     assert!(!check("Should I build or deploy?"));
     assert!(!check("Done."));
     assert!(!check("Which folder should I open?"));
