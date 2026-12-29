@@ -16,6 +16,7 @@ mod desktop;
 mod dev;
 mod display;
 mod document;
+mod drafts;
 mod editing;
 mod environment;
 mod extensions;
@@ -348,6 +349,11 @@ fn run() -> Result<()> {
         for message in tasks::notices(&account) {
             println!("{message}");
         }
+        drafts::configure(if guest || offline::active() || remote::active() {
+            None
+        } else {
+            library.draft_config()
+        });
         let mut prompt = if interrupt::take() {
             menu(&label)?
         } else {
@@ -374,6 +380,13 @@ fn run() -> Result<()> {
         };
         if interrupt::take() {
             prompt = menu(&label)?
+        }
+        if !drafts::confirm(&prompt) {
+            continue;
+        }
+        if prompt.trim() == "/draft-clear" {
+            drafts::clear();
+            continue;
         }
         let mut prompt = commands::route(&prompt);
         if policy::configure(&prompt) {
@@ -878,7 +891,10 @@ fn run() -> Result<()> {
             library.task_save(&history)?;
             continue;
         }
-        let mut attachment = match productivity::attach(&prompt) {
+        let mut attachment = match drafts::attachments(&prompt).and_then(|a| match a {
+            Some(pair) => Ok(Some(pair)),
+            None => productivity::attach(&prompt),
+        }) {
             Ok(Some((title, body))) => {
                 prompt = title;
                 Some(body)
@@ -913,6 +929,9 @@ fn run() -> Result<()> {
         }
         history.push(Message::new("user", prompt));
         library.task_save(&history)?;
+        if library.synced() {
+            drafts::sent();
+        }
         let mut split = if attachment.is_none()
             && !guest
             && history
@@ -1152,6 +1171,7 @@ Tab completes commands, paths, models and agent names. Up/Down recall prompts. A
 /versions         Show CLI versions and release notes
 /update           Check for updates
 /chats [text]     List account chats or filter by title
+Ctrl+G            Add a file to your synced draft · /draft-clear removes text and files
 /sync             Refresh shared history and retry local uploads
 /approvals off|on|readonly   Autonomous, review or read only\n/approvals allow COMMAND     Allow an exact command for this session
 /resume [number]  Pick a chat or open its number

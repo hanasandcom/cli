@@ -10,10 +10,7 @@ use crossterm::{
     execute, queue,
     terminal::{self, Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen},
 };
-use std::{
-    io::{self, Write},
-    time::Duration,
-};
+use std::io::{self, Write};
 use unicode_width::UnicodeWidthChar;
 struct Restore;
 impl Drop for Restore {
@@ -77,13 +74,13 @@ pub fn open(history: &[Message], account: &str, label: &str) -> Result<String> {
     let last = count.saturating_sub(1);
     let mut selected = last;
     let mut scroll = 0usize;
-    let mut line = Line::default();
-    line.insert(&crate::productivity::draft());
+    let mut line = Line::chat(account);
     let mut key = (usize::MAX, 0);
     let mut rows = Vec::new();
     let mut notice = String::new();
     let mut focus = false;
-    loop {
+    'draw: loop {
+        line.poll();
         let (width, height) = terminal::size()?;
         let (w, h) = (width as usize, height as usize);
         if w < 38 || h < 9 {
@@ -149,8 +146,12 @@ pub fn open(history: &[Message], account: &str, label: &str) -> Result<String> {
         for (i, s) in rows.iter().skip(scroll).take(page).enumerate() {
             draw(&mut buf, side + 1, i + 2, width, "0", s)?;
         }
-        let hint = if focus {
+        let hint = if !line.status().is_empty() {
+            line.status()
+        } else if focus {
             "↑↓ select   Enter write   Esc close"
+        } else if line.sync_enabled() {
+            "↑↓ messages   PgUp/Dn scroll   Ctrl+G file   Esc close"
         } else {
             "↑↓ messages   PgUp/Dn scroll   Esc close"
         };
@@ -176,19 +177,25 @@ pub fn open(history: &[Message], account: &str, label: &str) -> Result<String> {
         }
         out.write_all(&buf)?;
         out.flush()?;
-        while !event::poll(Duration::from_secs(2))? {
-            if !account.is_empty() {
+        while !event::poll(line.wait())? {
+            if line.notices_due() && !account.is_empty() {
                 let notes = crate::tasks::notices(account);
                 if !notes.is_empty() {
                     notice = notes.join("  ·  ");
-                    break;
+                    continue 'draw;
                 }
             }
+            if line.poll() {
+                continue 'draw;
+            }
         }
-        if !event::poll(Duration::ZERO)? {
+        let event = event::read()?;
+        if line.attachment_event(&event) {
+            notice.clear();
+            focus = false;
             continue;
         }
-        match event::read()? {
+        match event {
             Event::Key(k) if k.kind == KeyEventKind::Release => {}
             Event::Key(k) if cancel_key(k) => return Ok(String::new()),
             Event::Key(k) => {
@@ -201,6 +208,14 @@ pub fn open(history: &[Message], account: &str, label: &str) -> Result<String> {
                     KeyCode::PageDown => scroll = (scroll + page).min(end),
                     KeyCode::Home if focus => selected = 0,
                     KeyCode::End if focus => selected = last,
+                    KeyCode::Char('j') if k.modifiers == KeyModifiers::CONTROL => {
+                        focus = false;
+                        line.insert("\n");
+                    }
+                    _ if crate::productivity::shortcut(k).as_deref() == Some("paste") => {
+                        focus = false;
+                        line.clipboard();
+                    }
                     KeyCode::Enter if focus => focus = false,
                     KeyCode::Enter
                         if k.modifiers
@@ -211,6 +226,7 @@ pub fn open(history: &[Message], account: &str, label: &str) -> Result<String> {
                     KeyCode::Enter => {
                         let s = line.text.iter().collect::<String>();
                         if !s.trim().is_empty() {
+                            line.flush(true);
                             return Ok(s.trim().to_owned());
                         }
                     }
@@ -238,7 +254,7 @@ pub fn open(history: &[Message], account: &str, label: &str) -> Result<String> {
             }
             Event::Paste(s) => {
                 focus = false;
-                line.insert(&s)
+                line.paste(&s)
             }
             _ => {}
         }

@@ -152,6 +152,15 @@ impl Library {
         self.listed = vec![path];
         self.resume(0, history)
     }
+    pub fn draft_config(&self) -> Option<crate::drafts::Config> {
+        let cloud = self.cloud.as_ref()?;
+        crate::drafts::Config::new(self.chat_id(), &self.root, cloud.0.borrow().clone())
+    }
+    pub fn synced(&self) -> bool {
+        self.active
+            .as_ref()
+            .is_some_and(|a| !a.entry.sync.pending(a.entry.count))
+    }
     pub fn chat_id(&self) -> &str {
         self.active
             .as_ref()

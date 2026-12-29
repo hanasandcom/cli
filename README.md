@@ -524,3 +524,9 @@ Name an SSH alias in a visibility question, then ask a follow-up such as “how 
 The CLI supplies recent conversation context and matching literal SSH aliases to inference. An alias confirms local configuration only. A new target needs its own evidence. The CLI does not infer connectivity or permission to make changes from an earlier check. Explicit explanation-only requests block proposed actions. Release metrics count these blocked proposals under `blocked_actions`, which covers only this guard.
 
 Dependency context is cached between turns. Use `/index` to refresh after external project changes. Short client and host questions use smaller response budgets, and the local llama.cpp path requests prompt reuse. Cache hits and response times depend on the model server.
+
+### Continue an unsent message
+
+Sign in with the same account and open the same conversation on each device. A new conversation has its own shared draft. The interactive CLI polls for changes about every two seconds while idle. It saves edits locally and syncs after a short pause. Ctrl+G opens a separate file prompt. Enter confirms the upload. Use /draft-clear to remove the shared text and files. If another device changes the draft during editing, the CLI keeps the local copy and warns before a further edit replaces the remote version.
+
+Guest, offline and remote-shell sessions do not sync drafts. A restored draft requires confirmation before submission. Slash commands and attachment paths are excluded from draft uploads. The CLI can stage six files of up to 3 MiB each. Sending from the CLI uses the existing image and document limits. Other file types can remain attached for another device.

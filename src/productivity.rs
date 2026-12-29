@@ -474,7 +474,7 @@ function run(argv) {
     }
     Ok((text.into_bytes(), clipped))
 }
-fn load_attachment(path: &Path) -> Result<(String, Value)> {
+pub fn draft_bytes(path: &Path) -> Result<(String, Vec<u8>)> {
     crate::actions::check_target(
         path,
         &crate::auth::session_path()?,
@@ -492,6 +492,14 @@ fn load_attachment(path: &Path) -> Result<(String, Value)> {
         "Protected file"
     );
     let data = bytes(fs::File::open(path)?, MAX)?;
+    Ok((name.into_owned(), data))
+}
+fn load_attachment(path: &Path) -> Result<(String, Value)> {
+    let (name, data) = draft_bytes(path)?;
+    draft_payload(name, data)
+}
+pub fn draft_payload(name: String, data: Vec<u8>) -> Result<(String, Value)> {
+    let lower = name.to_lowercase();
     if lower.ends_with(".docx") || lower.ends_with(".odt") {
         let text = crate::document::extract(&data, lower.ends_with(".odt"))?;
         return payload(text.into_bytes(), &name, "", false);
@@ -501,7 +509,7 @@ fn load_attachment(path: &Path) -> Result<(String, Value)> {
         let label = if clipped {
             format!("{name} · first 32 KiB")
         } else {
-            name.into_owned()
+            name
         };
         if clipped {
             println!("{}", crate::printable(&label))
@@ -511,7 +519,7 @@ fn load_attachment(path: &Path) -> Result<(String, Value)> {
         payload(data, &name, "", false)
     }
 }
-fn combine(files: Vec<(String, Value)>, question: &str) -> Result<(String, Value)> {
+pub fn combine(files: Vec<(String, Value)>, question: &str) -> Result<(String, Value)> {
     let mut names = Vec::new();
     let mut parts = Vec::new();
     let mut total = 0;

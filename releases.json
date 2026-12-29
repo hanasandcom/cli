@@ -1,4 +1,5 @@
 [
+  ["0.1.157", "Sync signed-in conversation drafts and attachments across clients with conflict protection and explicit file selection."],
   ["0.1.156", "Prevent stale SSH target reuse, index aliases once per turn and track blocked explanation-only actions."],
   ["0.1.155", "Cache dependency context, reuse llama.cpp prompt prefixes and size response budgets for shorter turns."],
   ["0.1.154", "Run trusted build, tests and review before publishing and pin the checkout and delivery profile."],

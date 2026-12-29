@@ -131,7 +131,8 @@ def run(name):
     start=time.time()
     token=uuid.uuid4().hex
     cid=container or 'cli-check-'+token
-    bootstrap="import os,sys,json\nfrom pathlib import Path\nPath('/tmp/test').mkdir()\nos.chdir('/tmp/test')\nfor n,v in json.loads(sys.argv[1]).items():\n p=Path(n); p.parent.mkdir(exist_ok=True,parents=True); p.write_text(v)\nos.environ['HANASAND_INPUT_FILES']=os.pathsep.join(sorted(json.loads(sys.argv[1]),key=lambda n:Path(n).stat().st_size))\nprint('FIXTURE_READY',flush=True)\nos.execv('/cli',['/cli','-p',sys.argv[2]])\n"
+    # Merge before Docker multiplexes streams so diagnostics cannot split a long JSON frame.
+    bootstrap="import os,sys,json; os.dup2(1,2)\nfrom pathlib import Path\nPath('/tmp/test').mkdir()\nos.chdir('/tmp/test')\nfor n,v in json.loads(sys.argv[1]).items():\n p=Path(n); p.parent.mkdir(exist_ok=True,parents=True); p.write_text(v)\nos.environ['HANASAND_INPUT_FILES']=os.pathsep.join(sorted(json.loads(sys.argv[1]),key=lambda n:Path(n).stat().st_size))\nprint('FIXTURE_READY',flush=True)\nos.execv('/cli',['/cli','-p',sys.argv[2]])\n"
     launch=['docker','run','-i','--name',cid,'--platform','linux/'+arch,'--rm','--cap-drop=ALL','--security-opt=no-new-privileges','--pids-limit=96','--memory=512m','--cpus=1','--user=65534:65534','-e','HOME=/tmp/home','-e','HANASAND_AUTO_UPDATE=0','-v',str(binary)+':/cli:ro','-e','HANASAND_VERIFY_RELAY=1','-e','HANASAND_PRINT_CHILD=1','-e','HANASAND_MODEL=hanasand-inspur','-e','HANASAND_COMPACT=1','-e','HANASAND_INFERENCE_METRICS=1','-e','HANASAND_VERIFY_SESSION='+token,'python:3.12-slim','python','-c',bootstrap,json.dumps(files),prompt]
     if name == "host_visibility":
         launch[launch.index("HANASAND_COMPACT=1")] = "HANASAND_COMPACT=0"

@@ -10,6 +10,7 @@ use crossterm::{
     terminal::{self, Clear, ClearType},
 };
 use std::io::{self, IsTerminal, Write};
+use std::time::{Duration, Instant};
 use unicode_width::UnicodeWidthChar;
 
 pub fn cancel_key(key: KeyEvent) -> bool {
@@ -80,9 +81,200 @@ struct Line {
     text: Vec<char>,
     cursor: usize,
     selected: usize,
+    restored: bool,
+    live: Option<Live>,
+    picker: Option<Box<Line>>,
+    history_draft: Option<(String, bool)>,
+}
+
+struct Live {
+    editor: crate::drafts::Editor,
+    status: String,
+    next_poll: Instant,
+    next_notice: Instant,
+}
+
+const TICK: Duration = Duration::from_millis(150);
+const NOTICE_INTERVAL: Duration = Duration::from_secs(2);
+
+impl Drop for Line {
+    fn drop(&mut self) {
+        self.flush(false);
+    }
 }
 
 impl Line {
+    fn chat(account: &str) -> Self {
+        let mut line = Self::default();
+        line.insert(&crate::productivity::draft());
+        let editor = crate::drafts::Editor::new(account, &line.value());
+        let now = Instant::now();
+        line.live = Some(Live {
+            editor,
+            status: String::new(),
+            next_poll: now,
+            next_notice: now + NOTICE_INTERVAL,
+        });
+        line.poll();
+        line
+    }
+
+    fn value(&self) -> String {
+        self.text.iter().collect()
+    }
+
+    fn clear(&mut self) {
+        self.text.clear();
+        self.restored = false;
+        self.cursor = 0;
+        self.selected = 0;
+    }
+
+    fn flush(&mut self, submitted: bool) {
+        if let Some(mut live) = self.live.take() {
+            // Scrolling history must never publish previous prompts as drafts.
+            if let Some((saved, _)) = self.history_draft.take() {
+                live.editor.flush(&saved, false);
+            } else {
+                live.editor.flush(&self.value(), submitted);
+            }
+        }
+    }
+
+    fn poll(&mut self) -> bool {
+        let Some(live) = &mut self.live else {
+            return false;
+        };
+        let now = Instant::now();
+        if now < live.next_poll || self.history_draft.is_some() {
+            return false;
+        }
+        if !live.editor.enabled() {
+            live.status = live.editor.status();
+            return false;
+        }
+        live.next_poll = now + TICK;
+        let next = live.editor.poll(&self.text.iter().collect::<String>());
+        let status = live.editor.status();
+        let changed = live.status != status;
+        live.status = status;
+        next.is_some_and(|text| self.apply_remote(&text)) || changed
+    }
+
+    fn notices_due(&mut self) -> bool {
+        let Some(live) = &mut self.live else {
+            return false;
+        };
+        let now = Instant::now();
+        if now < live.next_notice {
+            return false;
+        }
+        live.next_notice = now + NOTICE_INTERVAL;
+        true
+    }
+
+    fn apply_remote(&mut self, text: &str) -> bool {
+        self.restored = !text.is_empty();
+        let mut updated = Self::default();
+        updated.insert(text);
+        if self.text == updated.text {
+            return false;
+        }
+        // Anchor the caret to unchanged text, even across multibyte edits.
+        let prefix = self
+            .text
+            .iter()
+            .zip(&updated.text)
+            .take_while(|(a, b)| a == b)
+            .count();
+        let suffix = self.text[prefix..]
+            .iter()
+            .rev()
+            .zip(updated.text[prefix..].iter().rev())
+            .take_while(|(a, b)| a == b)
+            .count();
+        if self.cursor >= prefix {
+            self.cursor = updated.text.len() - suffix.min(self.text.len() - self.cursor);
+        }
+        std::mem::swap(&mut self.text, &mut updated.text);
+        self.selected = 0;
+        true
+    }
+
+    // A shared slash must never become the first local palette command on Enter.
+    fn palette(&self) -> bool {
+        !self.restored && self.picker.is_none() && self.text.first() == Some(&'/')
+    }
+
+    fn sync_enabled(&self) -> bool {
+        self.live.as_ref().is_some_and(|live| live.editor.enabled())
+    }
+
+    fn wait(&self) -> Duration {
+        if self.sync_enabled() {
+            TICK
+        } else {
+            NOTICE_INTERVAL
+        }
+    }
+
+    fn status(&self) -> &str {
+        if self.picker.is_some() {
+            "Enter upload file   Esc cancel"
+        } else if self.history_draft.is_some() {
+            "Browsing history"
+        } else {
+            self.live.as_ref().map_or("", |live| live.status.as_str())
+        }
+    }
+
+    fn attachment_event(&mut self, event: &Event) -> bool {
+        if !self.sync_enabled() {
+            return false;
+        }
+        if let Some(path) = &mut self.picker {
+            match event {
+                Event::Key(k) if k.kind == KeyEventKind::Release => {}
+                Event::Key(k) if cancel_key(*k) => self.picker = None,
+                Event::Key(k) if k.code == KeyCode::Enter => {
+                    let value = path.value();
+                    if !value.trim().is_empty() {
+                        let live = self.live.as_mut().unwrap();
+                        live.editor.add_file(value.trim());
+                        live.status = live.editor.status();
+                        self.picker = None;
+                    }
+                }
+                Event::Key(k) => path.edit(*k),
+                Event::Paste(s) if !s.chars().any(char::is_control) => path.insert(s),
+                _ => {}
+            }
+            return true;
+        }
+        if matches!(event, Event::Key(k) if k.kind == KeyEventKind::Press && k.modifiers == KeyModifiers::CONTROL && matches!(k.code, KeyCode::Char('g' | 'G')))
+            && self.history_draft.is_none()
+        {
+            self.picker = Some(Box::default());
+            return true;
+        }
+        false
+    }
+
+    fn paste(&mut self, text: &str) {
+        if let Some(next) = crate::productivity::combine_drop(&self.value(), text) {
+            self.clear();
+            self.insert(&next);
+        } else {
+            self.insert(text);
+        }
+    }
+
+    fn clipboard(&mut self) {
+        let next = crate::productivity::with_clipboard(&self.value());
+        self.clear();
+        self.insert(&next);
+    }
+
     fn insert(&mut self, text: &str) {
         let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
         let clean = crate::printable(&normalized).replace('\t', "    ");
@@ -120,9 +312,15 @@ impl Line {
             }
             _ => {}
         }
+        if self.text.is_empty() {
+            self.restored = false;
+        }
     }
 
     fn layout(&self, prompt: &str, width: usize) -> (Vec<String>, usize, usize) {
+        if let Some(path) = &self.picker {
+            return path.layout("Local file › ", width);
+        }
         let mut rows = vec![String::new()];
         let mut column = 0;
         let mut caret = (0, 0);
@@ -167,7 +365,13 @@ impl Line {
         queue!(out, MoveToColumn(0), Clear(ClearType::FromCursorDown))?;
         write!(out, "{}", visible.join("\r\n"))?;
         let mut extra = 0;
-        if palette && self.text.first() == Some(&'/') {
+        if palette && !self.status().is_empty() && visible.len() < height {
+            let status =
+                crate::nav::clip(self.status(), if cols < 2 { 79 } else { cols as usize - 1 });
+            write!(out, "\r\n{}", crate::display::paint("90", &status))?;
+            extra += 1;
+        }
+        if palette && self.palette() {
             let choices = crate::ui::commands(&self.text.iter().collect::<String>());
             let count = height.saturating_sub(visible.len() + 1).min(6);
             let pos = self.selected.min(choices.len().saturating_sub(1));
@@ -201,14 +405,14 @@ pub fn clear_screen() -> io::Result<()> {
     )
 }
 pub fn read_line(prompt: &str) -> Result<String> {
-    read_prompt(prompt, "")
+    read_prompt(prompt, None)
 }
 #[path = "screen.rs"]
 pub mod screen;
 pub fn chat(account: &str) -> Result<String> {
-    read_prompt(&crate::remote::prompt(), account)
+    read_prompt(&crate::remote::prompt(), Some(account))
 }
-fn read_prompt(prompt: &str, account: &str) -> Result<String> {
+fn read_prompt(prompt: &str, account: Option<&str>) -> Result<String> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         print!("{prompt}");
         io::stdout().flush()?;
@@ -223,46 +427,53 @@ fn read_prompt(prompt: &str, account: &str) -> Result<String> {
     } else {
         prompt
     };
-    let recall = prompt.ends_with("› ");
+    let recall = account.is_some();
     let mut at = PAST.with_borrow(Vec::len);
-    let mut draft = String::new();
-    let mut line = Line::default();
-    if recall {
-        line.insert(&crate::productivity::draft());
-    }
+    let mut line = account.map(Line::chat).unwrap_or_default();
     let mut row = line.render(prompt, 0, recall)?;
     loop {
-        if recall && !event::poll(std::time::Duration::from_secs(2))? {
-            let mut messages = crate::dev::notices();
-            if !account.is_empty() {
-                messages.extend(crate::tasks::notices(account));
-            }
-            if !messages.is_empty() {
-                if row > 0 {
-                    execute!(io::stdout(), MoveUp(row as u16))?;
+        if let Some(account) = account {
+            if !event::poll(line.wait())? {
+                let changed = line.poll();
+                let mut messages = Vec::new();
+                if line.notices_due() {
+                    messages = crate::dev::notices();
+                    if !account.is_empty() {
+                        messages.extend(crate::tasks::notices(account));
+                    }
                 }
-                execute!(
-                    io::stdout(),
-                    MoveToColumn(0),
-                    Clear(ClearType::FromCursorDown)
-                )?;
-                for message in messages {
-                    print!("{}\r\n", crate::display::paint("36", &message));
+                if !messages.is_empty() {
+                    if row > 0 {
+                        execute!(io::stdout(), MoveUp(row as u16))?;
+                    }
+                    execute!(
+                        io::stdout(),
+                        MoveToColumn(0),
+                        Clear(ClearType::FromCursorDown)
+                    )?;
+                    for message in messages {
+                        print!("{}\r\n", crate::display::paint("36", &message));
+                    }
+                    row = line.render(prompt, 0, recall)?;
+                } else if changed {
+                    row = line.render(prompt, row, recall)?;
                 }
-                row = line.render(prompt, 0, recall)?;
+                continue;
             }
+        }
+        let event = event::read()?;
+        if line.attachment_event(&event) {
+            row = line.render(prompt, row, recall)?;
             continue;
         }
-        let opts = if recall && line.text.first() == Some(&'/') {
+        let opts = if recall && line.palette() {
             crate::ui::commands(&line.text.iter().collect::<String>())
         } else {
             vec![]
         };
-        match event::read()? {
+        match event {
             Event::Key(key) if key.kind == KeyEventKind::Release => {}
-            Event::Key(key) if !opts.is_empty() && key.code == KeyCode::Esc => {
-                line = Line::default()
-            }
+            Event::Key(key) if !opts.is_empty() && key.code == KeyCode::Esc => line.clear(),
             Event::Key(key)
                 if !opts.is_empty() && matches!(key.code, KeyCode::Down | KeyCode::Up) =>
             {
@@ -279,29 +490,16 @@ fn read_prompt(prompt: &str, account: &str) -> Result<String> {
                             && (line.selected > 0 || line.text.len() == 1))) =>
             {
                 let value = crate::ui::completion(opts[line.selected.min(opts.len() - 1)]);
-                line = Line::default();
+                line.clear();
                 line.insert(&value);
                 if key.code == KeyCode::Enter && !value.ends_with(' ') {
                     break;
                 }
             }
-            Event::Key(key)
-                if recall
-                    && key.code == KeyCode::Char('v')
-                    && key
-                        .modifiers
-                        .contains(crossterm::event::KeyModifiers::CONTROL) =>
-            {
-                let before = line.text.iter().collect::<String>();
-                line = Line::default();
-                line.insert(&crate::productivity::with_clipboard(&before));
-            }
             Event::Key(key) if recall && crate::productivity::shortcut(key).is_some() => {
                 let cmd = crate::productivity::shortcut(key).unwrap();
                 if cmd == "paste" {
-                    let before = line.text.iter().collect::<String>();
-                    line = Line::default();
-                    line.insert(&crate::productivity::with_clipboard(&before));
+                    line.clipboard();
                 } else if line.text.is_empty() {
                     line.insert(&format!("/{cmd}"));
                     if cmd == "attach" {
@@ -313,7 +511,8 @@ fn read_prompt(prompt: &str, account: &str) -> Result<String> {
             }
             Event::Key(key) if cancel_key(key) => {
                 crate::interrupt::cancel();
-                line = Line::default();
+                line.flush(false);
+                line.clear();
                 break;
             }
             Event::Key(key) if recall && key.code == KeyCode::Tab => {
@@ -327,15 +526,20 @@ fn read_prompt(prompt: &str, account: &str) -> Result<String> {
             Event::Key(key) if recall && matches!(key.code, KeyCode::Up | KeyCode::Down) => {
                 PAST.with_borrow(|items| {
                     if at == items.len() {
-                        draft = line.text.iter().collect()
+                        line.history_draft = Some((line.value(), line.restored))
                     }
                     at = if key.code == KeyCode::Up {
                         at.saturating_sub(1)
                     } else {
                         (at + 1).min(items.len())
                     };
-                    line = Line::default();
-                    line.insert(items.get(at).unwrap_or(&draft));
+                    line.clear();
+                    if let Some(item) = items.get(at) {
+                        line.insert(item);
+                    } else if let Some((saved, restored)) = line.history_draft.take() {
+                        line.insert(&saved);
+                        line.restored = restored;
+                    }
                 });
             }
             Event::Key(key)
@@ -376,21 +580,14 @@ fn read_prompt(prompt: &str, account: &str) -> Result<String> {
                 line.selected = 0;
                 line.edit(key)
             }
-            Event::Paste(text) if recall => {
-                let before = line.text.iter().collect::<String>();
-                if let Some(next) = crate::productivity::combine_drop(&before, &text) {
-                    line = Line::default();
-                    line.insert(&next)
-                } else {
-                    line.insert(&text)
-                }
-            }
+            Event::Paste(text) if recall => line.paste(&text),
             Event::Paste(text) => line.insert(&text),
             Event::Resize(..) => {}
             _ => {}
         }
         // Batch ordinary key bursts on terminals without bracketed paste.
-        if !event::poll(std::time::Duration::ZERO)? {
+        if !event::poll(Duration::ZERO)? {
+            line.poll();
             row = line.render(prompt, row, recall)?;
         }
     }
@@ -398,7 +595,10 @@ fn read_prompt(prompt: &str, account: &str) -> Result<String> {
     line.render(prompt, row, false)?;
     io::stdout().write_all(b"\r\n")?;
     let answer = line.text.iter().collect::<String>().trim().to_owned();
-    if recall && !answer.is_empty() {
+    line.flush(!answer.is_empty());
+    // Remote confirmation runs after this function. Never make unconfirmed
+    // contents available to the ordinary local history shortcut.
+    if recall && !line.restored && !answer.is_empty() {
         PAST.with_borrow_mut(|items| {
             if items.last() != Some(&answer) {
                 if items.len() >= 100 {
@@ -414,6 +614,46 @@ fn read_prompt(prompt: &str, account: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn live_updates_preserve_multiline_cursor_and_normalize_controls() {
+        let mut line = Line::default();
+        line.insert("a猫z");
+        line.edit(KeyCode::Left.into());
+        assert!(line.apply_remote("ø\r\na猫z"));
+        assert_eq!(line.layout("› ", 10).1, 1);
+        line.insert("!");
+        assert_eq!(line.value(), "ø\na猫!z");
+        assert!(!line.apply_remote("ø\na猫!z"));
+        assert!(line.apply_remote("\x1b[2J"));
+        assert!(!line.value().contains('\x1b'));
+        assert!(line.apply_remote(""));
+        assert_eq!(line.cursor, 0);
+    }
+
+    #[test]
+    fn shared_commands_do_not_auto_complete() {
+        let mut line = Line::default();
+        line.apply_remote("/");
+        assert!(!line.palette());
+        line.clear();
+        line.insert("/");
+        assert!(line.palette());
+    }
+
+    #[test]
+    fn live_updates_leave_local_path_private() {
+        let mut line = Line::default();
+        line.insert("prompt");
+        let mut path = Line::default();
+        path.insert("private.txt");
+        line.picker = Some(Box::new(path));
+        assert_eq!(line.value(), "prompt");
+        line.apply_remote("updated");
+        assert_eq!(line.layout("", 80).0, ["Local file › private.txt"]);
+        line.picker = None;
+        assert_eq!(line.value(), "updated");
+    }
 
     #[test]
     fn cancellation_shortcuts() {
