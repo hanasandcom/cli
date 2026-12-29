@@ -1,5 +1,7 @@
 """Run missing live cases once. Failed cases require investigation before a rerun."""
 import hashlib
+import platform
+import re
 import os
 import uuid
 import signal
@@ -12,7 +14,8 @@ import sys
 
 root = Path(sys.argv[1]).resolve()
 version = sys.argv[2]
-binary = root / "cli-releases" / version / "hanasand-linux-amd64"
+arch = "arm64" if platform.machine().lower() in ("arm64", "aarch64") else "amd64"
+binary = root / "cli-releases" / version / f"hanasand-linux-{arch}"
 sys.argv[1] = str(binary)
 import inference
 
@@ -40,6 +43,8 @@ if missing and "--verify" not in sys.argv:
     def run_case(name):
         container = "cli-check-" + uuid.uuid4().hex
         record = folder / (container + ".jsonl")
+        raw = folder / (name + ".raw")
+        raw.unlink(missing_ok=True)
         start = time.monotonic()
         with (folder / f"{name}.runner.log").open("w") as log:
             try:
@@ -70,10 +75,14 @@ if missing and "--verify" not in sys.argv:
                     print("Cleanup timed out", file=log)
                 record.unlink(missing_ok=True)
                 reason = "timeout"
+            output = raw.read_text(errors="replace") if raw.exists() else ""
+            calls = re.findall(r"INFERENCE (\d+) (\d+)", output)
+            rounds = len(re.findall(r"(?m)^VERIFY ", output))
             return dict(case=name, suite=key, sha256=inference.digest, passed=False,
+                        verification_rounds=rounds,
                         seconds=60 if reason == "timeout" else round(time.monotonic()-start, 2),
                         false_success=False, recovery_attempted=False, recovered=False,
-                        requests=0, estimated_tokens=0, failure=reason)
+                        requests=len(calls), estimated_tokens=sum(int(a)+int(b) for a,b in calls)//4, failure=reason)
 
     print(f"Running {len(missing)} live cases in parallel (60s total)", flush=True)
     with ThreadPoolExecutor(max_workers=len(missing)) as pool:

@@ -107,29 +107,32 @@ if len(cases)!=50: raise ValueError("Expected 50 distinct scenarios")
 digest=hashlib.sha256(binary.read_bytes()).hexdigest()
 suite=hashlib.sha256(Path(__file__).read_bytes()+Path(__file__).with_name("cases115.py").read_bytes()).hexdigest()
 def record(name,ok,start,log='',false_success=False,attempts=0,session=None):
-    attempts=re.findall(r'INFERENCE (\d+) (\d+)',log)
+    calls=re.findall(r'INFERENCE (\d+) (\d+)',log)
     events=re.findall(r"(?m)^HANASAND_CHECK_(FAILED|REPAIRED)$",log)
     recovery=attempts>1 or "FAILED" in events
-    repaired=attempts>1 or bool(events and events[-1]=="REPAIRED")
+    repaired=bool(events and events[-1]=="REPAIRED")
     row=dict(case=name,session=session,verification_rounds=attempts,suite=suite,sha256=digest,passed=ok,seconds=round(time.time()-start,2),
              false_success=false_success,recovery_attempted=recovery,recovered=ok and repaired,
-             requests=len(attempts),estimated_tokens=sum(int(a)+int(b) for a,b in attempts)//4)
+             requests=len(calls),estimated_tokens=sum(int(a)+int(b) for a,b in calls)//4)
     with Path(os.environ.get('HANASAND_CASE_METRICS','metrics.jsonl')).open('a') as f:
         f.write(json.dumps(row)+'\n')
 
 def run(name):
     prompt,check,files=cases[name]
     container=os.environ.get('HANASAND_CASE_CONTAINER')
-    named=['--name',container] if container else []
-    cid=sp.check_output(['docker','run',*named,'--platform','linux/amd64','--rm','-d','--cap-drop=ALL','--security-opt=no-new-privileges','--pids-limit=96','--memory=512m','--cpus=1','--user=65534:65534','-e','HOME=/tmp/home','-e','HANASAND_AUTO_UPDATE=0','-v',str(binary)+':/cli:ro','python:3.12-slim','sleep','65' if container else '1250'],text=True).strip()
+    arch = binary.name.rsplit('-',1)[-1]
+    if arch not in ('arm64','amd64'):
+        arch='amd64'
+    start=time.time()
+    token=uuid.uuid4().hex
+    cid=container or 'cli-check-'+token
+    bootstrap="import os,sys,json\nfrom pathlib import Path\nPath('/tmp/test').mkdir()\nos.chdir('/tmp/test')\nfor n,v in json.loads(sys.argv[1]).items():\n p=Path(n); p.parent.mkdir(exist_ok=True,parents=True); p.write_text(v)\nprint('FIXTURE_READY',flush=True)\nos.execv('/cli',['/cli','guest','-p',sys.argv[2]])\n"
+    launch=['docker','run','-i','--name',cid,'--platform','linux/'+arch,'--rm','--cap-drop=ALL','--security-opt=no-new-privileges','--pids-limit=96','--memory=512m','--cpus=1','--user=65534:65534','-e','HOME=/tmp/home','-e','HANASAND_AUTO_UPDATE=0','-v',str(binary)+':/cli:ro','-e','HANASAND_PRINT_CHILD=1','-e','HANASAND_INFERENCE_METRICS=1','-e','HANASAND_VERIFY_SESSION='+token,'python:3.12-slim','python','-c',bootstrap,json.dumps(files),prompt]
     def cmd(args,stdin='',timeout=20,env=None):
         return sp.run(['docker','exec','-i',*(env or []),cid,*args],input=stdin,text=True,stdout=sp.PIPE,stderr=sp.STDOUT,timeout=timeout)
     try:
-        cmd(['python','-'],"from pathlib import Path\nPath('/tmp/test').mkdir()\nfor n,v in "+repr(files)+".items():\n p=Path('/tmp/test')/n;p.parent.mkdir(exist_ok=True);p.write_text(v)\n").check_returncode()
-        start=time.time()
         work=['-w','/tmp/test']
         raw=Path(name+'.raw')
-        token=uuid.uuid4().hex
         def verify(output,error):
             result=cmd(['python','-B','-'],'from pathlib import Path\n'+check,env=work)
             log=re.sub(r'\x1b\[[0-9;]*[A-Za-z]','',output)
@@ -145,12 +148,13 @@ def run(name):
             return ok,log,result.stdout
         attempts=0
         ok=False
-        with raw.open('wb') as out, sp.Popen([
-            'docker','exec','-i',*work,'-e','HANASAND_PRINT_CHILD=1',
-            '-e','HANASAND_INFERENCE_METRICS=1','-e','HANASAND_VERIFY_SESSION='+token,
-            cid,'/cli','guest','-p',prompt],stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.STDOUT) as res:
+        with raw.open('wb',buffering=0) as out, sp.Popen(launch,stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.STDOUT) as res:
             for line in res.stdout:
                 out.write(line)
+                if b'INFERENCE ' in line:
+                    print('INFERENCE',round(time.time()-start,2),flush=True)
+                if line.startswith((b'FIXTURE_READY',b'VERIFY ')):
+                    print(line.split()[0].decode(),round(time.time()-start,2),flush=True)
                 if not line.startswith(('VERIFY '+token+' ').encode()):
                     continue
                 out.flush()
