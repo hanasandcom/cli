@@ -5,7 +5,7 @@ use anyhow::{ensure, Result};
 use serde_json::{json, Value};
 use std::{cmp::Reverse, collections::BTreeSet};
 
-const API: &str = "https://api.hanasand.com/api/ai/core-memory";
+const API: &str = "https://hanasand.com/api/backend/ai/core-memory";
 
 pub fn asks(text: &str) -> bool {
     if text.len() > 350 || text.contains(['\n', ';']) {
