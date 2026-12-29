@@ -106,7 +106,7 @@ impl Delivery {
     fn load(name: &str) -> Result<Self> {
         ensure!(!crate::remote::active(), "Switch to local first");
         ensure!(
-            crate::policy::direct(),
+            crate::policy::direct() || crate::policy::mode() == "phone",
             "Release commands disabled in restricted mode"
         );
         let path = file(name)?;
@@ -131,6 +131,19 @@ impl Delivery {
         lock.try_lock().context("Deployment already running")?;
         let current = Self::load(&self.name)?;
         self.check_selection(&current)?;
+        if crate::policy::mode() == "phone" {
+            crate::monitor::review(&format!(
+                "Release profile {:?} ({}) {}",
+                self.name,
+                if matches!(mode, Mode::Publish) {
+                    "publish"
+                } else {
+                    "preflight"
+                },
+                serde_json::to_string(&self.selected)?
+            ))?;
+            self.check_selection(&Self::load(&self.name)?)?;
+        }
         pipeline(&self.selected, mode, |label, cmd| {
             if label == "Deploy" {
                 // A long preflight may span an edit to the selected profile.

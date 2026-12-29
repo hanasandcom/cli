@@ -6,8 +6,11 @@ use std::sync::{
 };
 static MODE: AtomicU8 = AtomicU8::new(0);
 static ALLOW: Mutex<Vec<String>> = Mutex::new(Vec::new());
+pub fn phone() {
+    MODE.store(3, Ordering::Relaxed);
+}
 pub fn mode() -> &'static str {
-    ["off", "on", "readonly"][MODE.load(Ordering::Relaxed) as usize]
+    ["off", "on", "readonly", "phone"][MODE.load(Ordering::Relaxed) as usize]
 }
 pub fn direct() -> bool {
     MODE.load(Ordering::Relaxed) == 0
@@ -70,6 +73,23 @@ pub fn check(a: &Action) -> Result<()> {
         _ => (),
     }
     ensure!(MODE.load(Ordering::Relaxed) != 2, "Read-only mode");
+    if mode() == "phone" {
+        let details = match a {
+            Action::Run {
+                command,
+                background,
+                timeout,
+            } => format!("Run {command:?} background={background} timeout={timeout:?}"),
+            Action::Create { path, content } => format!("Create {path:?} with {content:?}"),
+            Action::Edit { path, old, content } => {
+                format!("Edit {path:?} replace {old:?} with {content:?}")
+            }
+            Action::Delete { path } => format!("Delete {path:?}"),
+            Action::Ship { .. } => return Ok(()),
+            _ => anyhow::bail!("Tool unavailable in phone review"),
+        };
+        return crate::monitor::review(&details);
+    }
     let label = match a {
         Action::Run { command, .. } => {
             if ALLOW.lock().unwrap().contains(command) {

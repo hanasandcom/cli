@@ -830,3 +830,11 @@ impl Cloud {
         Ok(())
     }
 }
+impl Cloud {
+    pub fn review_chat(&self, id: &str) -> Result<serde_json::Value> {
+        let url = endpoint(id)?;
+        Ok(self
+            .send(|c| c.get(url.clone()).timeout(Duration::from_secs(6)))?
+            .json()?)
+    }
+}

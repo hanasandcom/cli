@@ -394,6 +394,7 @@ fn run() -> Result<()> {
             &prompt,
             sync::Cloud(client.clone()),
             !guest && !offline::active(),
+            &account,
         ) {
             Ok(true) => continue,
             Err(e) => {
