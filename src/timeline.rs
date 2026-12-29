@@ -208,9 +208,9 @@ impl Task {
                 cmd,
                 crate::actions::run(cmd, std::time::Duration::from_secs(120))?,
             );
+            let output = crate::project::verified_report(cmd, output);
             ensure!(
-                output.starts_with("Success\n")
-                    && !(cmd.contains("unittest discover") && output.contains("Ran 0 tests in ")),
+                output.starts_with("Success\n"),
                 "{cmd}\n{}",
                 output.chars().take(3000).collect::<String>()
             );

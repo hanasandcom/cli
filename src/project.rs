@@ -666,7 +666,15 @@ pub(crate) fn test_command(root: &Path, path: &Path) -> Option<&'static str> {
             .symlink_metadata()
             .is_ok_and(|m| m.is_file())
     };
-    match path.extension()?.to_str()? {
+    let kind = match path.file_name()?.to_str()? {
+        "Cargo.toml" | "Cargo.lock" => "rs",
+        "go.mod" | "go.sum" => "go",
+        "package.json" | "tsconfig.json" | "package-lock.json" | "bun.lock" | "pnpm-lock.yaml"
+        | "yarn.lock" => "js",
+        "pyproject.toml" | "pytest.ini" => "py",
+        _ => path.extension()?.to_str()?,
+    };
+    match kind {
         "rs" if manifest("Cargo.toml") => Some("cargo test --offline --quiet"),
         "go" if manifest("go.mod") => Some("go test ./..."),
         "py" if root.join("tests").is_dir() => {
@@ -685,7 +693,7 @@ pub(crate) fn test_command(root: &Path, path: &Path) -> Option<&'static str> {
                 "python3 -m pytest -q tests"
             })
         }
-        "tsx" | "ts" | "jsx" | "js" if manifest("package.json") => {
+        "tsx" | "ts" | "jsx" | "js" | "cjs" | "mjs" | "mts" | "cts" if manifest("package.json") => {
             let data: serde_json::Value =
                 serde_json::from_slice(&fs::read(root.join("package.json")).ok()?).ok()?;
             let test = data["scripts"]["test"].as_str().unwrap_or_default();
@@ -717,6 +725,77 @@ pub(crate) fn test_command(root: &Path, path: &Path) -> Option<&'static str> {
     }
 }
 
+pub(crate) fn verified_report(cmd: &str, report: String) -> String {
+    if !report.starts_with("Success\n") {
+        return report;
+    }
+    let empty = if cmd.contains("unittest discover") {
+        report.contains("Ran 0 tests in ")
+    } else if cmd.starts_with("cargo test") {
+        let mut counts = report
+            .lines()
+            .filter_map(|s| {
+                s.strip_prefix("running ")?
+                    .split_whitespace()
+                    .next()?
+                    .parse::<u64>()
+                    .ok()
+            })
+            .peekable();
+        counts.peek().is_some() && counts.all(|n| n == 0)
+    } else if cmd == "go test ./..." {
+        report.contains("[no test files]")
+            && !report
+                .lines()
+                .any(|s| s.starts_with("ok\t") || s.starts_with("ok "))
+    } else if cmd.ends_with(" test") {
+        report
+            .lines()
+            .any(|s| s.trim().starts_with("No tests found") || s.trim() == "Tests: 0 total")
+    } else {
+        false
+    };
+    if empty {
+        format!("Test runner failed: {cmd} discovered no tests. Check the test location and runner before reporting success.")
+    } else {
+        report
+    }
+}
+#[test]
+fn reject_empty_suites_but_allow_empty_subtargets() {
+    for (cmd, out) in [
+        ("go test ./...", "? foo [no test files]"),
+        ("cargo test --offline --quiet", "running 0 tests"),
+        ("npm test", "No tests found, exiting with code 0"),
+    ] {
+        assert!(crate::chat::check_failed(&verified_report(
+            cmd,
+            format!("Success\n{out}")
+        )));
+    }
+    assert!(verified_report(
+        "cargo test",
+        "Success\nrunning 3 tests\nrunning 0 tests".into()
+    )
+    .starts_with("Success"));
+    assert!(verified_report(
+        "go test ./...",
+        "Success\n? foo [no test files]\nok\tbar".into()
+    )
+    .starts_with("Success"));
+}
+#[test]
+fn manifest_checks() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::write(
+        dir.path().join("package.json"),
+        r#"{"scripts":{"test":"node --test"}}"#,
+    )?;
+    for p in ["package.json", "src/a.mjs", "tool.cts"] {
+        assert_eq!(test_command(dir.path(), Path::new(p)), Some("npm test"));
+    }
+    Ok(())
+}
 fn unavailable(report: &str) -> bool {
     !report.starts_with("Success\n")
         && (report.starts_with("exit status: 127\n")
@@ -762,23 +841,11 @@ pub fn after_change(path: &Path, result: String) -> String {
         };
         let output = crate::actions::run(fallback, Duration::from_secs(90))
             .unwrap_or_else(|e| format!("Test runner failed: {e}"));
-        (
-            fallback,
-            if output.contains("Ran 0 tests in ") {
-                String::from("Test runner failed: no unittest cases. pytest unavailable.")
-            } else {
-                output
-            },
-        )
+        (fallback, output)
     } else {
         (cmd, report)
     };
-    let report = if cmd.contains("unittest discover") && report.contains("Ran 0 tests in ") {
-        String::from("Test runner failed: no unittest cases. pytest unavailable.")
-    } else {
-        report
-    };
-    let report = crate::coding::recover(cmd, report);
+    let report = verified_report(cmd, crate::coding::recover(cmd, report));
     let status = if report.starts_with("Success") {
         "passed"
     } else if unavailable(&report) {
