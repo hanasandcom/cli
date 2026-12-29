@@ -300,12 +300,19 @@ pub fn request_attached(
     let latest = clean.last().context("No prompt")?.content.clone();
     let inference_start = std::time::Instant::now();
     let answer = crate::guest::wait(move |stream| {
+        ensure!(!crate::interrupt::cancelled(), "Cancelled");
         if let Some(subject) = latest.strip_prefix("/3d ") {
             return scene_request(id, subject, &stream);
         }
         match crate::live::request(id.clone(), messages, false, &stream) {
             Ok(answer) => Ok(answer),
-            Err(e) if attached || e.is::<crate::live::Interrupted>() => Err(e),
+            Err(e)
+                if attached
+                    || crate::interrupt::cancelled()
+                    || e.is::<crate::live::Interrupted>() =>
+            {
+                Err(e)
+            }
             Err(error) if error.is::<crate::live::TerminalFallback>() => {
                 stream.send("\0Answering from terminal context…".into())?;
                 let answer = request_body(client, payload(&clean)?, stream)?;
