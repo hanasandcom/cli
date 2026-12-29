@@ -88,7 +88,7 @@ pub fn compact(history: &[Message]) -> Cow<'_, [Message]> {
     }) {
         if i > 0 {
             digest.push_str(&format!(
-                "Recent request: {:?}\\n",
+                "Recent request: {:?}\n",
                 clip(&prior.content, 600)
             ));
         }
@@ -99,7 +99,7 @@ pub fn compact(history: &[Message]) -> Cow<'_, [Message]> {
         {
             let text = &reply.content;
             digest.push_str(&format!(
-                "Previous reply ending: {:?}\\n",
+                "Previous reply ending: {:?}\n",
                 &text[text.ceil_char_boundary(text.len().saturating_sub(420))..]
             ));
         }
