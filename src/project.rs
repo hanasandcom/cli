@@ -322,6 +322,69 @@ pub(crate) fn safe_note(text: &str) -> bool {
         .any(|w| s.contains(w))
         && text.split_whitespace().all(|w| w.len() < 36)
 }
+// Only an explicit correction can replace a named convention. Free-form
+// remarks never select a key, and we do not retain the rejected value.
+fn convention(text: &str) -> Option<(&'static str, &str)> {
+    let text = text.trim();
+    if let Some((key, value)) = text.split_once(':') {
+        let key = match key.trim().to_lowercase().as_str() {
+            "language" | "språk" => "language",
+            "runner" | "test-runner" => "runner",
+            "formatter" | "formatering" => "formatter",
+            "package-manager" | "pakkebehandler" => "package-manager",
+            "indent" | "innrykk" => "indent",
+            "style" | "stil" => "style",
+            _ => return None,
+        };
+        return (!value.trim().is_empty()).then_some((key, value.trim()));
+    }
+    fn family(name: &str) -> Option<&'static str> {
+        Some(match name.to_lowercase().as_str() {
+            "npm" | "yarn" | "pnpm" | "bun" => "package-manager",
+            "vitest" | "jest" | "pytest" | "unittest" | "mocha" => "runner",
+            "prettier" | "biome" | "rustfmt" | "black" | "ruff" => "formatter",
+            "english" | "norwegian" | "norsk" | "engelsk" | "bokmål" | "nynorsk" => "language",
+            _ => return None,
+        })
+    }
+    let parts = text
+        .trim_end_matches(['.', '!'])
+        .split_whitespace()
+        .collect::<Vec<_>>();
+    let (verb, choice, old) = match parts.as_slice() {
+        [verb, new, over, old] if over.eq_ignore_ascii_case("over") => (*verb, *new, *old),
+        [verb, new, a, b, old]
+            if a.eq_ignore_ascii_case("instead") && b.eq_ignore_ascii_case("of") =>
+        {
+            (*verb, *new, *old)
+        }
+        [verb, new, a, b, c, old]
+            if a.eq_ignore_ascii_case("i")
+                && b.eq_ignore_ascii_case("stedet")
+                && c.eq_ignore_ascii_case("for") =>
+        {
+            (*verb, *new, *old)
+        }
+        _ => return None,
+    };
+    if !matches!(
+        verb.to_lowercase().as_str(),
+        "prefer" | "use" | "bruk" | "foretrekk"
+    ) {
+        return None;
+    }
+    let key = family(choice)?;
+    (family(old)? == key).then_some((key, choice))
+}
+fn preference_matches(line: &str, key: &str) -> bool {
+    ["[preference ", "[learned preference "]
+        .iter()
+        .any(|prefix| {
+            line.strip_prefix(prefix)
+                .and_then(|s| s.strip_prefix(key))
+                .is_some_and(|s| s.starts_with("] "))
+        })
+}
 fn category(report: &str) -> &'static str {
     let s = report.to_lowercase();
     if s.contains("type mismatch") || s.contains("typeerror") || s.contains("mismatched types") {
@@ -394,7 +457,9 @@ impl Project {
             std::cmp::Reverse((
                 line.starts_with("[link "),
                 words.iter().filter(|w| low.contains(*w)).count(),
-                line.starts_with("[preferences]") || line.starts_with("[preference "),
+                line.starts_with("[preferences]")
+                    || line.starts_with("[preference ")
+                    || line.starts_with("[learned preference "),
             ))
         });
         let mut kept = Vec::new();
@@ -455,7 +520,12 @@ impl Project {
         let mut rows = self
             .notes
             .lines()
-            .filter(|s| !s.starts_with(&prefix))
+            .filter(|s| {
+                !s.starts_with(&prefix)
+                    && !tag
+                        .strip_prefix("preference ")
+                        .is_some_and(|k| preference_matches(s, k))
+            })
             .map(str::to_owned)
             .collect::<Vec<_>>();
         rows.push(line);
@@ -467,6 +537,10 @@ impl Project {
             rows.remove(i);
             next = rows.join("\n") + "\n";
         }
+        ensure!(
+            next.lines().any(|s| s.starts_with(&prefix)),
+            "Project memory is full. Remove an old note before saving."
+        );
         if next != self.notes {
             self.save(next)?
         }
@@ -504,13 +578,24 @@ pub fn command(prompt: &str) -> Result<bool> {
         };
         if !crate::remote::active() {
             let lower = prompt.to_ascii_lowercase();
-            if let Some(text) = prompt.trim_start_matches('/').strip_prefix("correction: ") {
+            let typed = prompt.trim_start_matches('/');
+            if let Some(text) = typed
+                .strip_prefix("correction: ")
+                .or_else(|| typed.strip_prefix("rettelse: "))
+            {
                 ensure!(
                     safe_note(text),
                     "Use a short correction without sensitive data"
                 );
-                p.learn("correction", text)?;
-                println!("Saved");
+                if let Some((key, value)) = convention(text) {
+                    p.learn(&format!("preference {key}"), value)?;
+                    println!(
+                        "Saved project preference {key}. Remove with /forget preference {key}."
+                    );
+                } else {
+                    p.learn("correction", text)?;
+                    println!("Saved");
+                }
                 return Ok(true);
             }
             if (lower.starts_with("prefer ") || lower.starts_with("always use "))
@@ -557,25 +642,25 @@ pub fn command(prompt: &str) -> Result<bool> {
                     valid_preference(key) && safe_note(value),
                     "Use a short preference name and a value without sensitive data"
                 );
-                let tag = format!("[preference {}] ", key.to_ascii_lowercase());
+                let key = key.to_ascii_lowercase();
                 let mut next = p
                     .notes
                     .lines()
-                    .filter(|l| !l.starts_with(&tag))
+                    .filter(|l| !preference_matches(l, &key))
                     .map(|l| format!("{l}\n"))
                     .collect::<String>();
-                next.push_str(&format!("{tag}{value}\n"));
+                next.push_str(&format!("[preference {key}] {value}\n"));
                 p.save(next)?;
                 println!("Preference saved");
             }
             "forget" if arg.starts_with("preference ") => {
                 let key = arg[11..].trim().to_ascii_lowercase();
                 ensure!(valid_preference(&key), "Use /forget preference NAME");
-                let tag = format!("[preference {key}] ");
+
                 let next = p
                     .notes
                     .lines()
-                    .filter(|l| !l.starts_with(&tag))
+                    .filter(|l| !preference_matches(l, &key))
                     .map(|l| format!("{l}\n"))
                     .collect::<String>();
                 ensure!(next != p.notes, "No matching preference");
@@ -1411,6 +1496,32 @@ mod tests {
         });
         command("/memory unlink api")?;
         PROJECT.with_borrow(|c| assert!(c.as_ref().unwrap().notes.is_empty()));
+        Ok(())
+    }
+    #[test]
+    fn corrected_conventions_are_scoped_and_reversible() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        open(root.path(), "")?;
+        let notes = || PROJECT.with_borrow(|s| s.as_ref().unwrap().notes.clone());
+        assert!(!command("use yarn instead of npm")?);
+        assert!(notes().is_empty());
+        command("/memory preference runner jest")?;
+        command("correction: use vitest instead of jest")?;
+        command("correction: prefer pnpm over npm")?;
+        command("/rettelse: bruk norsk i stedet for engelsk")?;
+        command("correction: indent: two spaces")?;
+        assert!(command("correction: runner: token hidden").is_err());
+        assert_eq!(notes(),"[learned preference runner] vitest\n[learned preference package-manager] pnpm\n[learned preference language] norsk\n[learned preference indent] two spaces\n");
+        command("/forget preference runner")?;
+        assert!(!notes().contains("runner"));
+        command("/memory preference LANGUAGE English")?;
+        assert!(!notes().contains("norsk"));
+        command("forget learned")?;
+        assert_eq!(notes(), "[preference language] English\n");
+        open(root.path(), "")?;
+        assert!(notes().is_empty());
+        assert!(convention("use npm instead of pytest").is_none());
+        assert!(convention("use pnpm instead of npm then deploy").is_none());
         Ok(())
     }
     #[test]
