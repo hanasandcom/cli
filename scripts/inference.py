@@ -103,6 +103,10 @@ assert 'recurring' in s and 'net_amount' in s and '14' in s and len(Path('billin
 
 
 register(test)
+# Keep the ten-case cap and each other group stable. Replace one text utility
+# with an interactive-style request in the same slot.
+cases = {("host_visibility" if k=="lines" else k): v for k,v in cases.items()}
+test("host_visibility", "u see the inspur server", "assert not list(Path('.').iterdir())")
 if len(cases)!=50: raise ValueError("Expected 50 distinct scenarios")
 digest=hashlib.sha256(binary.read_bytes()).hexdigest()
 host=Path(__file__).with_name('inference-host.mjs')
@@ -129,17 +133,24 @@ def run(name):
     cid=container or 'cli-check-'+token
     bootstrap="import os,sys,json\nfrom pathlib import Path\nPath('/tmp/test').mkdir()\nos.chdir('/tmp/test')\nfor n,v in json.loads(sys.argv[1]).items():\n p=Path(n); p.parent.mkdir(exist_ok=True,parents=True); p.write_text(v)\nos.environ['HANASAND_INPUT_FILES']=os.pathsep.join(sorted(json.loads(sys.argv[1]),key=lambda n:Path(n).stat().st_size))\nprint('FIXTURE_READY',flush=True)\nos.execv('/cli',['/cli','-p',sys.argv[2]])\n"
     launch=['docker','run','-i','--name',cid,'--platform','linux/'+arch,'--rm','--cap-drop=ALL','--security-opt=no-new-privileges','--pids-limit=96','--memory=512m','--cpus=1','--user=65534:65534','-e','HOME=/tmp/home','-e','HANASAND_AUTO_UPDATE=0','-v',str(binary)+':/cli:ro','-e','HANASAND_VERIFY_RELAY=1','-e','HANASAND_PRINT_CHILD=1','-e','HANASAND_MODEL=hanasand-inspur','-e','HANASAND_COMPACT=1','-e','HANASAND_INFERENCE_METRICS=1','-e','HANASAND_VERIFY_SESSION='+token,'python:3.12-slim','python','-c',bootstrap,json.dumps(files),prompt]
+    if name == "host_visibility":
+        launch[launch.index("HANASAND_COMPACT=1")] = "HANASAND_COMPACT=0"
     def cmd(args,stdin='',timeout=20,env=None):
         return sp.run(['docker','exec','-i',*(env or []),cid,*args],input=stdin,text=True,stdout=sp.PIPE,stderr=sp.STDOUT,timeout=timeout)
     relay=sp.Popen(['bun',str(host)],stdin=sp.PIPE,stdout=sp.PIPE)
     try:
         work=['-w','/tmp/test']
         raw=Path(name+'.raw')
+        replies=[]
         def verify(output,error):
             result=cmd(['python','-B','-'],'from pathlib import Path\n'+check,env=work)
             log=re.sub(r'\x1b\[[0-9;]*[A-Za-z]','',output)
 
             ok=not (error or result.returncode)
+            if name == "host_visibility":
+                answer = replies[-1] if replies else ""
+                ok = ok and len(replies)==1 and len(answer)>16 and not answer.startswith(("{","[")) and "No public source" not in answer and bool(re.search(r"(?i)inspur|ssh|server|connection|access",answer))
+                return ok,log,"Answer directly using only the available workspace facts."
             if name=='memory' and ok:
                 if not all(f'Read "/tmp/test/{filename}"' in log for filename in files):
                     return False,log,'Read every requested file with a separate read action'
@@ -192,6 +203,9 @@ print(digest.hexdigest())
                     answer=relay.stdout.readline()
                     if not answer:
                         raise RuntimeError("Authenticated inference disconnected")
+                    if name == "host_visibility":
+                        replies.append(json.loads(answer))
+                        print("Visibility reply",replies[-1][:400],flush=True)
                     authenticated_calls+=1
                     res.stdin.write(answer)
                     res.stdin.flush()
