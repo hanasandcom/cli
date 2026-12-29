@@ -230,7 +230,10 @@ fn choose(state: &Session, preferred: String, complex: bool) -> String {
                 let warm = state.warm[usize::from(complex)]
                     .as_ref()
                     .is_some_and(|(peer, at)| peer == *m && at.elapsed().as_secs() < 30);
-                (pending, latency.saturating_sub(if warm { 250 } else { 0 }))
+                // Bound the cache preference to a quarter of measured latency.
+                // A warmed fast peer should not tie an unsampled one.
+                let credit = if warm { (latency / 4).min(250) } else { 0 };
+                (pending, latency.saturating_sub(credit))
             })
             .cloned()
             .unwrap_or_default()
