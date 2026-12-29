@@ -22,8 +22,11 @@ socket.onmessage = ({data}) => {
     if (e.type === 'auth_error') stop('Sign in again with hanasand login')
     if (e.type === 'auth_ok') ready()
     if (!pending || e.conversationId !== conversationId || e.assistantMessageId !== pending.turn) return
-    if (e.type === 'prompt_error') stop('Authenticated inference error')
-    if (e.type === 'prompt_delta') pending.text += e.delta || ''
+    if (e.type === 'prompt_error') stop('Authenticated inference error: ' + String(e.error || 'unknown').slice(0,150))
+    if (e.type === 'prompt_delta') {
+        if (!pending.text) console.error('FIRST_DELTA',Math.round(performance.now()-pending.start))
+        pending.text += e.delta || ''
+    }
     if (e.type === 'prompt_complete') {
         const content = e.content || pending.text
         if (!content) stop('Empty completion')

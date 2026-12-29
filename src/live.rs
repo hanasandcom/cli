@@ -266,6 +266,13 @@ fn exchange(
             {
                 stream.send(String::new())?;
                 let mut request = json!({"type":"prompt_request","scene3d":scene,"messages":messages,"conversationId":id,"assistantMessageId":turn,"priority":"normal","temperature":0.25});
+                if !anonymous
+                    && !scene
+                    && crate::headless::active()
+                    && std::env::var("HANASAND_COMPACT").as_deref() == Ok("1")
+                {
+                    request["localActions"] = json!(true);
+                }
                 if !chosen.is_empty() {
                     request["clientName"] = json!(chosen);
                 }

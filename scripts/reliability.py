@@ -1,4 +1,4 @@
-"""Run missing live cases once. Failed cases require investigation before a rerun."""
+"""Run a rotating release group or an explicit full load test."""
 import hashlib
 import platform
 import re
@@ -35,9 +35,24 @@ def load():
 def passed(row):
     return row and row["passed"] and row["requests"] > 0 and not row["false_success"]
 
-missing = list(inference.cases)
+from rotation import release_cases
+full = "--all" in sys.argv
+missing = list(inference.cases) if full else release_cases(inference.cases, version)
+if full:
+    folder = folder / "full"
+    folder.mkdir(exist_ok=True)
+    metrics = folder / "metrics.jsonl"
+
+def load_window(phase):
+    subprocess.run(["ssh", "-o", "BatchMode=yes", "inspur", "sh", "hanasand/scripts/cli-load-window.sh", phase, batch],
+                   check=True, timeout=6)
+
 if "--verify" not in sys.argv:
     batch = uuid.uuid4().hex
+    if full:
+        import atexit
+        load_window("start")
+        atexit.register(load_window, "end")
     batch_start = time.monotonic()
     deadline = time.monotonic() + 60
     def run_case(name):
@@ -97,10 +112,10 @@ rows = load()
 batch = rows[-1].get("batch") if rows else None
 rows = [r for r in rows if batch and r.get("batch") == batch]
 latest = {r["case"]:r for r in rows if r["finished_at"] < 60}
-failed = [n for n in inference.cases if not passed(latest.get(n))]
+failed = [n for n in missing if not passed(latest.get(n))]
 retries = [r for r in rows if r["recovery_attempted"]]
-report = dict(batch=batch, elapsed=max((r["finished_at"] for r in rows), default=0), version=version, sha256=inference.digest, suite=key, total=len(inference.cases),
-              passed=len(inference.cases)-len(failed),failed=failed, attempts=len(rows),
+report = dict(batch=batch, elapsed=max((r["finished_at"] for r in rows), default=0), version=version, sha256=inference.digest, suite=key, cases=missing, total=len(missing),
+              passed=len(missing)-len(failed),failed=failed, attempts=len(rows),
               false_successes=sum(r["false_success"] for r in rows),
               recovery_attempts=len(retries),recoveries=sum(r["recovered"] for r in retries),
               seconds=round(sum(r["seconds"] for r in rows),2),
