@@ -393,7 +393,7 @@ fn coordinate(
                             {
                                 Some(text) => {
                                     board.note(index, &worker.name, "Finding", text);
-                                    Ok("Shared".into())
+                                    Ok("Shared once. Return a short plain text final report if your work is complete. Do not share again.".into())
                                 }
                                 None => Err(anyhow::anyhow!("Expected a short finding")),
                             },
