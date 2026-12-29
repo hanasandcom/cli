@@ -306,6 +306,47 @@ fn action_hint(text: &str) -> &'static str {
     {
         return "\nIf the previous subject was one specific host and the user asks how it is doing, gather fresh read-only health evidence for that host only, within current permissions. Never infer uptime from an SSH alias or reuse measurements for a different host. If the target is unclear ask which one.";
     }
+    if !includes(
+        &w,
+        &[
+            "fix",
+            "repair",
+            "resolve",
+            "fiks",
+            "rett",
+            "deploy",
+            "implement",
+            "change",
+            "endre",
+        ],
+    ) {
+        if matches!(
+            w.join(" ").as_str(),
+            "did it work"
+                | "did that work"
+                | "did it pass"
+                | "is it fixed"
+                | "fungerte det"
+                | "gikk det"
+                | "er det fikset"
+        ) {
+            return "\nCheck the latest relevant result against the original success condition. State what was verified and what is still unknown. Do not repeat the original action. If needed, use a permitted read-only check.";
+        }
+        if includes(
+            &w,
+            &[
+                "diagnose",
+                "investigate",
+                "debug",
+                "undersøk",
+                "feilsøk",
+                "why",
+                "hvorfor",
+            ],
+        ) {
+            return "\nSeparate observations from likely causes. Use the narrowest relevant read-only evidence if authorized. Explain a way to distinguish competing causes. Diagnosis alone does not authorize edits or a deployment.";
+        }
+    }
     if includes(&w, &["fix", "repair", "fiks", "rett", "resolve"]) && follow_up(text) {
         return "\nIdentify the particular verified failure the user refers to. If there are multiple plausible failures or targets, ask one focused question before changing anything. Otherwise diagnose the cause first, repair within scope, then verify.";
     }
@@ -318,6 +359,9 @@ fn scope_before_actions() {
     assert!(!answer_only("run the tests and explain failures"));
     assert!(action_hint("how's it doing?").contains("read-only"));
     assert!(action_hint("fix that").contains("multiple"));
+    assert!(action_hint("did it work?").contains("success condition"));
+    assert!(action_hint("investigate the timeout").contains("read-only"));
+    assert!(!action_hint("investigate and fix it").contains("Diagnosis alone"));
 }
 pub fn budget(text: &str) -> usize {
     if text.len() <= 280

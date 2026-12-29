@@ -1,4 +1,5 @@
 [
+  ["0.1.174", "Calibrate investigation and verification to the requested outcome."],
   ["0.1.173", "Cancel stale proposals when the user rejects or replaces a subject."],
   ["0.1.172", "Prioritize referenced files and unresolved checks across restarts."],
   ["0.1.171", "Keep version and visibility questions grounded in session evidence without host probes."],
