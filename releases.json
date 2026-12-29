@@ -1,4 +1,5 @@
 [
+  ["0.1.206", "Reconstruct symptom timelines and distinguish correlation from cause."],
   ["0.1.205", "Keep the preceding distinct tool outcome alongside the latest archived result."],
   ["0.1.204", "Reuse verified identity and avoid duplicate attachment intent scans."],
   ["0.1.203", "Retrieve related answers across topic changes in compressed chats."],

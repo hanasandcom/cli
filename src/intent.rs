@@ -1383,7 +1383,7 @@ pub fn response_mode(messages: &[crate::chat::Message]) -> &'static str {
         return scope;
     }
     if observation(text) {
-        return "\nThe user noticed a discrepancy. Resolve the metric and target from recent evidence. Compare like periods and units, investigate with scoped read-only checks when permitted, and distinguish observed facts from possible causes. No permission to modify state is implied.";
+        return "\nThe user noticed a discrepancy. Resolve the metric and target from recent evidence. Establish the last known good sample and first abnormal sample. Treat onset as a range when exact timing is unknown. Compare like periods and units, investigate with scoped read-only checks when permitted, and distinguish observed facts from possible causes. No permission to modify state is implied.";
     }
     let hint = action_hint(text);
     if !hint.is_empty() {
