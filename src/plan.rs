@@ -214,7 +214,7 @@ fn verification_step(step: &str) -> bool {
         })
 }
 
-fn verification_command(command: &str) -> bool {
+pub(crate) fn verification_command(command: &str) -> bool {
     let command = command.to_ascii_lowercase();
     let segments = command.split("&&").map(str::trim).collect::<Vec<_>>();
     if segments.iter().all(|segment| {

@@ -108,9 +108,11 @@ digest=hashlib.sha256(binary.read_bytes()).hexdigest()
 suite=hashlib.sha256(Path(__file__).read_bytes()+Path(__file__).with_name("cases115.py").read_bytes()).hexdigest()
 def record(name,ok,start,log='',false_success=False):
     attempts=re.findall(r'INFERENCE (\d+) (\d+)',log)
-    recovery=bool(re.search(r'(Failed:|Exit [1-9]|Retrying|Repeated action skipped|Check failed)',log))
+    events=re.findall(r"(?m)^HANASAND_CHECK_(FAILED|REPAIRED)$",log)
+    recovery="FAILED" in events
+    repaired=recovery and events[-1]=="REPAIRED"
     row=dict(case=name,suite=suite,sha256=digest,passed=ok,seconds=round(time.time()-start,2),
-             false_success=false_success,recovery_attempted=recovery,recovered=ok and recovery,
+             false_success=false_success,recovery_attempted=recovery,recovered=ok and repaired,
              requests=len(attempts),estimated_tokens=sum(int(a)+int(b) for a,b in attempts)//4)
     with Path(os.environ.get('HANASAND_CASE_METRICS','metrics.jsonl')).open('a') as f:
         f.write(json.dumps(row)+'\n')
