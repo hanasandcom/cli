@@ -51,6 +51,8 @@ with tempfile.TemporaryDirectory() as d:
         assert all(s not in context for s in ("unrelated-name","private-endpoint.invalid","private-user"))
     run("Public product information.",prompt="search the web for Inspur server specifications")
     assert "matches a literal Host alias" not in history[0][0]["content"]
+    run(create("should-not-exist"),"Explanation only.",prompt="Just explain why this failed.")
+    assert len(history)==2 and not Path("should-not-exist").exists()
     read=dict(action='read',path='source')
     assert 'three' in run("I'll read the file first.\n"+json.dumps(read))
     run(json.dumps(create('one'))+json.dumps(create('two')))

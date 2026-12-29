@@ -919,7 +919,10 @@ fn run() -> Result<()> {
                 .last()
                 .is_none_or(|m| !m.content.starts_with("deliver "))
         {
-            history.last().and_then(|m| agents::independent(&m.content))
+            history
+                .last()
+                .filter(|m| !intent::answer_only(&m.content))
+                .and_then(|m| agents::independent(&m.content))
         } else {
             None
         };

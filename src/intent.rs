@@ -208,7 +208,7 @@ pub fn local(messages: &Value) -> bool {
     }
     let mut turns = turn(messages);
     for text in turns.by_ref().take(4) {
-        if host_question(text) || (!public(text) && about_client(text)) {
+        if answer_only(text) || host_question(text) || (!public(text) && about_client(text)) {
             return true;
         }
         if public(text) || !follow_up(text) {
@@ -217,6 +217,69 @@ pub fn local(messages: &Value) -> bool {
     }
     false
 }
+pub fn answer_only(s: &str) -> bool {
+    let normalized = s.trim().to_lowercase().replace('’', "'");
+    [
+        "no tool calls",
+        "without using tools",
+        "do not use tools",
+        "don't use tools",
+        "don't run anything",
+        "do not run anything",
+        "advice only",
+        "just explain",
+        "explain only",
+        "bare forklar",
+        "ikke kjør noe",
+        "uten verktøy",
+    ]
+    .iter()
+    .any(|p| {
+        normalized
+            .split(['.', ',', ';', '\n', '!', ':', '?'])
+            .any(|clause| {
+                let clause = clause.trim().trim_start_matches("please ");
+                clause == *p
+                    || clause.strip_prefix(p).is_some_and(|r| r.starts_with(' '))
+                    || clause.strip_suffix(p).is_some_and(|r| r.ends_with(' '))
+            })
+    })
+}
+fn action_hint(text: &str) -> &'static str {
+    if answer_only(text) {
+        return "\nThe user requests an explanation only. Return plain text without invoking tools or delegating. State anything that cannot be verified from context.";
+    }
+    let w = words(text);
+    if includes(
+        &w,
+        &[
+            "health",
+            "uptime",
+            "status",
+            "doing",
+            "metrics",
+            "load",
+            "tilstand",
+            "belastning",
+            "går",
+        ],
+    ) && follow_up(text)
+    {
+        return "\nIf the previous subject was one specific host and the user asks how it is doing, gather fresh read-only health evidence for that host only, within current permissions. Never infer uptime from an SSH alias or reuse measurements for a different host. If the target is unclear ask which one.";
+    }
+    if includes(&w, &["fix", "repair", "fiks", "rett", "resolve"]) && follow_up(text) {
+        return "\nIdentify the particular verified failure the user refers to. If there are multiple plausible failures or targets, ask one focused question before changing anything. Otherwise diagnose the cause first, repair within scope, then verify.";
+    }
+    ""
+}
+#[test]
+fn scope_before_actions() {
+    assert!(answer_only("Please just explain why it failed"));
+    assert!(answer_only("don't run anything, explain the problem"));
+    assert!(!answer_only("run the tests and explain failures"));
+    assert!(action_hint("how's it doing?").contains("read-only"));
+    assert!(action_hint("fix that").contains("multiple"));
+}
 pub fn response_mode(messages: &[crate::chat::Message]) -> &'static str {
     let Some(last) = messages.last().filter(|m| m.role == "user") else {
         return "";
@@ -224,6 +287,10 @@ pub fn response_mode(messages: &[crate::chat::Message]) -> &'static str {
     let text = last.content.trim();
     if text.starts_with("Local result") {
         return "";
+    }
+    let hint = action_hint(text);
+    if !hint.is_empty() {
+        return hint;
     }
     if host_question(text) || (!public(text) && about_client(text)) {
         return "\nFor a question about current visibility or client identity, answer directly in plain text from verified session facts. A configured SSH alias does not prove connectivity. Avoid tool calls, planning and delegation for facts already available.";
