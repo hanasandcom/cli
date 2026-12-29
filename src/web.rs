@@ -409,6 +409,39 @@ fn blank(img: &image::RgbImage) -> bool {
     };
     img.pixels().all(|p| p == first)
 }
+fn visual_delta(url: &str, mobile: bool, img: &image::RgbImage) -> String {
+    type Sample = (String, image::RgbImage);
+    thread_local! {static LAST:std::cell::RefCell<[Option<Sample>;2]>=std::cell::RefCell::default();}
+    let sample = image::imageops::thumbnail(img, 144, 96);
+    LAST.with_borrow_mut(|last| {
+        let slot = &mut last[mobile as usize];
+        let mut result = String::new();
+        if let Some((prior, before)) = slot {
+            if prior == url {
+                let changed = before
+                    .pixels()
+                    .zip(sample.pixels())
+                    .filter(|(a, b)| a.0.iter().zip(b.0).any(|(x, y)| x.abs_diff(y) > 20))
+                    .count();
+                result = format!(
+                    " · {:.1}% visual change",
+                    100.0 * changed as f64 / (144. * 96.)
+                );
+            }
+        }
+        *slot = Some((url.to_owned(), sample));
+        result
+    })
+}
+#[test]
+fn visual_baselines() {
+    let mut a = image::RgbImage::new(144, 96);
+    assert_eq!(visual_delta("a", false, &a), "");
+    assert_eq!(visual_delta("a", true, &a), "");
+    a.fill(255);
+    assert!(visual_delta("a", false, &a).contains("100.0%"));
+    assert_eq!(visual_delta("b", false, &a), "");
+}
 pub fn audit(url: &str, expect: Option<&str>) -> Result<String> {
     ensure!(!crate::remote::active(), "Switch to local first");
     let mut page = Page::open(url)?;
@@ -427,7 +460,15 @@ pub fn audit(url: &str, expect: Option<&str>) -> Result<String> {
  const r=node.getBoundingClientRect();
  if(!r.width||!r.height)continue;
  const name=node.tagName+(node.id?'#'+node.id.slice(0,60):'');
- if(node.tagName==='IMG'&&node.complete&&node.currentSrc&&!node.naturalWidth)errors.push('broken '+name);
+ if(r.bottom>0&&r.top<innerHeight&&node.matches("button,[role=button],a[href]")&&!node.disabled&&getComputedStyle(node).visibility==="visible"){
+ const x=r.left+r.width/2,y=r.top+r.height/2;
+ if(x>0&&x<innerWidth&&y>0&&y<innerHeight){
+ const cover=document.elementFromPoint(x,y);
+ if(cover&&!node.contains(cover)&&!cover.contains(node)&&getComputedStyle(node).pointerEvents!=="none")
+ errors.push(name+" covered by "+cover.tagName+" at "+Math.round(x)+","+Math.round(y));
+ }
+ }
+ if(node.tagName==='IMG' &&node.complete&&node.currentSrc&&!node.naturalWidth)errors.push('broken '+name);
  if(node.clientWidth&&node.scrollWidth>node.clientWidth+2&&getComputedStyle(node).overflowX==='hidden'&&getComputedStyle(node).textOverflow!=='ellipsis')errors.push('clipped '+name);
  }
  return errors
@@ -451,7 +492,9 @@ pub fn audit(url: &str, expect: Option<&str>) -> Result<String> {
             }
         }
         let path = page.shot()?;
-        if blank(&image::open(&path)?.to_rgb8()) {
+        let image = image::open(&path)?.to_rgb8();
+        let delta = visual_delta(url, mobile, &image);
+        if blank(&image) {
             problems.push("blank".into())
         }
         failed |= !problems.is_empty();
@@ -460,7 +503,7 @@ pub fn audit(url: &str, expect: Option<&str>) -> Result<String> {
         } else {
             problems.join(", ")
         };
-        rows.push(format!("{label} · {summary} · {path}"));
+        rows.push(format!("{label} · {summary}{delta} · {path}"));
     }
     Ok(format!(
         "{}\n{}",
