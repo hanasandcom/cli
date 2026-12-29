@@ -358,6 +358,14 @@ fn dialogue(history: &[crate::chat::Message]) -> Option<&'static str> {
             | "cancel"
             | "stop"
             | "stop it"
+            | "not that one"
+            | "leave it alone"
+            | "leave that alone"
+            | "nah leave that alone"
+            | "nei la den være"
+            | "ikke den"
+            | "not that"
+            | "no leave it"
             | "never mind"
             | "nevermind"
             | "don t"
@@ -379,6 +387,28 @@ fn dialogue(history: &[crate::chat::Message]) -> Option<&'static str> {
             | "hva er neste steg"
     ) {
         return Some("\nRecommend the next step based on progress and unresolved work. This is a request for advice. Do not execute, delegate or repeat completed work.");
+    }
+    if [
+        "no i meant ",
+        "nah i meant ",
+        "i meant ",
+        "nei jeg mente ",
+        "jeg mente ",
+        "actually just ",
+        "no just ",
+    ]
+    .iter()
+    .any(|p| t.starts_with(p))
+        && !includes(
+            &words(&t),
+            &[
+                "run", "test", "check", "fix", "deploy", "update", "send", "open", "read",
+                "search", "build", "delete", "change", "kjør", "sjekk", "fiks", "oppdater", "bygg",
+                "slett", "endre",
+            ],
+        )
+    {
+        return Some("\nThe user corrected the subject. Answer about the replacement using available evidence. Discard the rejected interpretation and pending proposals. No tool use was authorized by this correction.");
     }
     if !matches!(
         t.as_str(),
@@ -1016,4 +1046,7 @@ fn advice_and_assent() {
     assert!(ask("Test or deploy?", "go for it"));
     assert!(!ask("Skal jeg teste?", "kjør på"));
     assert!(ask("Done.", "pls do"));
+    assert!(ask("Deploy?", "not that one"));
+    assert!(ask("Probe host?", "nei jeg mente CLI versjon"));
+    assert!(!ask("Deploy?", "no just run tests"));
 }
