@@ -89,6 +89,10 @@ with tempfile.TemporaryDirectory() as d:
     assert Path('empty').read_text()=='filled'
     run(read,read,read,create('alternate'))
     assert Path('alternate').exists() and any('Repeated action skipped' in m[-1]['content'] for m in history)
+    once=dict(action="run",command="echo once >> once.log",timeout=4)
+    run(once,read,dict(once,timeout=8),"Completed once.")
+    assert Path("once.log").read_text().splitlines()==["once"]
+    assert "already took effect" in history[-1][-1]["content"]
     run("I created a file",create('evidence'))
     assert Path('evidence').exists()
     import signal

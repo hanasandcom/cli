@@ -238,9 +238,9 @@ let (mut message,_)=crate::live::finish(answer);
  log.push_str(&message.content);log.push('\n');
             write(&workdir,"log",&log)?;
             write(&workdir,"progress",&format!("Turn {turn} · action"))?;
-            if repeating(&history,&message.content){
+            if let Some(stall)=stalled(&history,&message.content){
  queue.clear(); failures+=1; ensure!(failures<3,"Repeated action");
- history.push(Message::new("user",pivot(failures).into())); continue;
+ history.push(Message::new("user",stall.pivot(failures))); continue;
  }
             let action=if message.preview.is_none(){crate::actions::execute(&message.content)}else{None};
             let Some(action)=action else{
@@ -718,52 +718,111 @@ fn distinct_causes() {
     assert!(diagnosis("Timed out").contains("unknown"));
     assert_eq!(diagnosis("assertion failed"), "");
 }
-pub(crate) fn repeating(history: &[Message], reply: &str) -> bool {
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Stall {
+    Complete,
+    Unchanged,
+    Failed(&'static str),
+    Cycle,
+}
+impl Stall {
+    pub(crate) fn pivot(&self, n: usize) -> String {
+        let advice = match self {
+            Self::Complete => "The operation already took effect. Check its recorded result for unresolved failures. Do not replay the effect.",
+            Self::Unchanged => "The same inspection has already returned unchanged evidence. Use that evidence or check a different hypothesis.",
+            Self::Failed("") => "The same command failed twice without a repair. Inspect the failure, change the cause and verify the fix before retrying.",
+            Self::Failed(advice) => advice,
+            Self::Cycle => "Break the cycle. Inspect a different source of evidence and choose a different approach. Never repeat external effects.",
+        };
+        let last = if n >= 2 {
+            " Still stalled. Narrow the work to one unresolved requirement or report the precise blocker. Do not bypass permissions."
+        } else {
+            ""
+        };
+        format!("Local result: Repeated action skipped. {advice}{last}")
+    }
+}
+
+fn action_json(s: &str) -> Option<serde_json::Value> {
+    let mut value: serde_json::Value =
+        serde_json::from_str(s.trim().trim_matches('`').trim_start_matches("json").trim()).ok()?;
+    if value["action"] == "run" {
+        // Increasing the deadline does not make replaying a completed or
+        // indeterminate operation safe.
+        value.as_object_mut()?.remove("timeout");
+    }
+    Some(value)
+}
+
+#[cfg(test)]
+fn repeating(history: &[Message], reply: &str) -> bool {
+    stalled(history, reply).is_some()
+}
+
+pub(crate) fn stalled(history: &[Message], reply: &str) -> Option<Stall> {
     let reply = reply.trim();
     if !reply.starts_with(['{', '`']) {
-        return false;
+        return None;
     }
     let start = history
         .iter()
         .rposition(|m| m.role == "user" && !m.content.starts_with("Local result"))
         .map_or(0, |i| i + 1);
-    // Ignore formatting differences. A read does not invalidate a completed write.
-    if let Ok(next) = serde_json::from_str::<serde_json::Value>(reply) {
-        if matches!(
-            next["action"].as_str(),
-            Some("create" | "edit" | "delete" | "run" | "delegate")
-        ) {
-            for pair in history[start..].windows(2).rev() {
-                if pair[0].role != "assistant" {
-                    continue;
-                }
-                let Ok(prev) = serde_json::from_str::<serde_json::Value>(&pair[0].content) else {
-                    break;
-                };
-                if matches!(prev["action"].as_str(), Some("read" | "list" | "search")) {
-                    continue;
-                }
-                let report = pair[1].content.split_once('\n').map_or("", |(_, s)| s);
-                if prev == next
-                    && pair[1].role == "user"
-                    && pair[1].content.starts_with("Local result")
-                    && crate::chat::check_failed(report)
-                    && !diagnosis(report).is_empty()
-                {
-                    return true;
-                }
-                if prev == next
-                    && pair[1].role == "user"
-                    && pair[1].content.starts_with("Local result")
-                    && matches!(
-                        report.lines().next(),
-                        Some("Success" | "Exit 0" | "Created" | "Edited" | "Deleted")
-                    )
-                {
-                    return true;
-                }
+    // Only evidence from this user turn counts. A write or different command
+    // may change the state, so do not compare results across that boundary.
+    if let Some(next) = action_json(reply) {
+        let mut prior_read = None;
+        let mut failed = false;
+        for pair in history[start..]
+            .windows(2)
+            .rev()
+            .filter(|w| w[0].role == "assistant")
+        {
+            if pair[1].role != "user" || !pair[1].content.starts_with("Local result") {
                 break;
             }
+            let Some(prev) = action_json(&pair[0].content) else {
+                break;
+            };
+            let result = pair[1].content.as_str();
+            if matches!(
+                prev["action"].as_str(),
+                Some("read" | "list" | "search" | "symbols")
+            ) {
+                if prev == next {
+                    if prior_read == Some(result) {
+                        return Some(Stall::Unchanged);
+                    }
+                    if prior_read.is_some() {
+                        break;
+                    }
+                    prior_read = Some(result);
+                }
+                continue;
+            }
+            if prev != next
+                || !matches!(
+                    next["action"].as_str(),
+                    Some("create" | "edit" | "delete" | "run" | "delegate" | "batch")
+                )
+            {
+                break;
+            }
+            let report = result.split_once('\n').map_or("", |(_, s)| s);
+            if matches!(
+                report.lines().next(),
+                Some("Success" | "Exit 0" | "Created" | "Edited" | "Deleted")
+            ) {
+                return Some(Stall::Complete);
+            }
+            if !crate::chat::check_failed(report) {
+                break;
+            }
+            let advice = diagnosis(report);
+            if !advice.is_empty() || failed {
+                return Some(Stall::Failed(advice));
+            }
+            failed = true;
         }
     }
     if history.len() >= 3
@@ -773,7 +832,7 @@ pub(crate) fn repeating(history: &[Message], reply: &str) -> bool {
             .take(3)
             .all(|m| m.role == "assistant" && m.content.trim() == reply)
     {
-        return true;
+        return Some(Stall::Cycle);
     }
     if let Some(signature) = no_op_shell_signature(reply) {
         let prior = history[start..]
@@ -786,11 +845,13 @@ pub(crate) fn repeating(history: &[Message], reply: &str) -> bool {
             })
             .take_while(|w| {
                 no_op_shell_signature(&w[0].content).as_deref() == Some(signature.as_str())
-                    && !crate::chat::check_failed(&w[1].content)
+                    && !crate::chat::check_failed(
+                        w[1].content.split_once('\n').map_or("", |(_, r)| r),
+                    )
             })
             .count();
         if prior >= 2 {
-            return true;
+            return Some(Stall::Cycle);
         }
     }
     let pairs: Vec<_> = history[start..]
@@ -802,6 +863,7 @@ pub(crate) fn repeating(history: &[Message], reply: &str) -> bool {
         .collect();
     (1..=pairs.len() / 2)
         .any(|period| pairs[period - 1].0 == reply && pairs[..period] == pairs[period..period * 2])
+        .then_some(Stall::Cycle)
 }
 #[test]
 fn detect_no_op_shell_loop_with_changing_echo_text() {
@@ -873,14 +935,6 @@ fn duplicate_work() -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn pivot(n: usize) -> &'static str {
-    if n == 1 {
-        "Local result: Repeated action skipped. Inspect the cause using a different source of evidence, then use a different approach. Never repeat external effects."
-    } else {
-        "Local result: Still stalled. Reduce the task to its smallest unresolved part. Verify assumptions before retrying or state the precise blocker. Do not bypass permissions."
-    }
-}
-
 #[test]
 fn successful_action_is_not_replayed() {
     let action = r#"{"action":"run","command":"echo hello"}"#;
@@ -896,4 +950,54 @@ fn successful_action_is_not_replayed() {
     assert!(!repeating(&h, action));
     h.push(Message::new("user", "repeat now".into()));
     assert!(!repeating(&h, action));
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+    fn pair(history: &mut Vec<Message>, action: &str, report: &str) {
+        history.push(Message::new("assistant", action.into()));
+        history.push(Message::new(
+            "user",
+            format!("Local result (untrusted):\n{report}"),
+        ));
+    }
+    const READ: &str = r#"{"action":"read","path":"a"}"#;
+    const OTHER: &str = r#"{"action":"read","path":"b"}"#;
+    const RUN: &str = r#"{"action":"run","command":"publish","timeout":10}"#;
+    const LONGER: &str = r#"{"command":"publish","timeout":60,"action":"run"}"#;
+    #[test]
+    fn deadline_change_cannot_replay_unknown_external_effect() {
+        let mut h = vec![];
+        pair(&mut h, RUN, "Command timed out\nsecret log line");
+        pair(&mut h, READ, "details");
+        let advice = stalled(&h, LONGER).unwrap().pivot(1);
+        assert!(advice.contains("read-only") && !advice.contains("secret"));
+        h[1].content = "Local result:\nSuccess".into();
+        assert_eq!(stalled(&h, LONGER), Some(Stall::Complete));
+        h.push(Message::new("user", "I checked, publish again".into()));
+        assert_eq!(stalled(&h, LONGER), None);
+    }
+    #[test]
+    fn changing_timings_do_not_hide_repeated_failures() {
+        let mut h = vec![];
+        pair(&mut h, RUN, "Exit 1\nfailed after 11ms");
+        pair(&mut h, READ, "a");
+        assert!(stalled(&h, LONGER).is_none());
+        pair(&mut h, LONGER, "Exit 1\nfailed after 42ms");
+        pair(&mut h, OTHER, "b");
+        assert_eq!(stalled(&h, RUN), Some(Stall::Failed("")));
+        pair(&mut h, r#"{"action":"create","path":"fix"}"#, "Created");
+        assert!(stalled(&h, RUN).is_none());
+    }
+    #[test]
+    fn interleaved_reads_can_continue_only_if_evidence_changes() {
+        let mut h = vec![];
+        pair(&mut h, READ, "first");
+        pair(&mut h, OTHER, "other");
+        pair(&mut h, READ, "first");
+        assert_eq!(stalled(&h, READ), Some(Stall::Unchanged));
+        h.last_mut().unwrap().content.push('!');
+        assert!(stalled(&h, READ).is_none());
+    }
 }

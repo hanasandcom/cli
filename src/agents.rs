@@ -472,14 +472,13 @@ fn coordinate(
                             .trim(),
                     )
                     .unwrap_or_default();
-                    if crate::tasks::repeating(&worker.history, &reply) {
+                    if let Some(stall) = crate::tasks::stalled(&worker.history, &reply) {
                         if worker.pivots < 2 {
                             worker.pivots += 1;
                             worker.queue.clear();
-                            worker.history.push(Message::new(
-                                "user",
-                                crate::tasks::pivot(worker.pivots).into(),
-                            ));
+                            worker
+                                .history
+                                .push(Message::new("user", stall.pivot(worker.pivots)));
                             turns[index] = worker.turns;
                             board.status(index, "changing approach");
                             let _ = resume.send(worker);

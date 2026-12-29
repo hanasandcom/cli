@@ -669,11 +669,16 @@ pub fn respond(
                 }
             }
         }
-        if message.preview.is_none() && crate::tasks::repeating(history, &message.content) {
+        if let Some(stall) = message
+            .preview
+            .is_none()
+            .then(|| crate::tasks::stalled(history, &message.content))
+            .flatten()
+        {
             ensure!(pivots < 2, "Repeated actions without progress");
             pivots += 1;
             queued.clear();
-            history.push(Message::new("user", crate::tasks::pivot(pivots).into()));
+            history.push(Message::new("user", stall.pivot(pivots)));
             save(history)?;
             continue;
         }
