@@ -805,3 +805,28 @@ fn web_previews_round_trip() {
     assert_eq!(m.preview, imported.preview);
     assert_eq!(m.targets, imported.targets);
 }
+
+impl Cloud {
+    pub fn start_monitor(&self, id: &str) -> Result<()> {
+        let created: serde_json::Value = self
+            .send(|c| {
+                c.post(BASE)
+                    .json(&json!({"id":id,"title":"CLI terminal progress","modelStrategy":"auto"}))
+                    .timeout(Duration::from_secs(6))
+            })?
+            .json()?;
+        ensure!(created["id"] == id, "Unexpected progress conversation");
+        Ok(())
+    }
+    pub fn event(&self, id: &str, text: &str) -> Result<()> {
+        let mut url = endpoint(id)?;
+        url.path_segments_mut().unwrap().push("messages");
+        let body = json!({"id":Uuid::new_v4().to_string(),"role":"assistant","content":text,"metadata":{},"pending":false,"error":false});
+        self.send(|c| {
+            c.put(url.clone())
+                .json(&body)
+                .timeout(Duration::from_secs(4))
+        })?;
+        Ok(())
+    }
+}

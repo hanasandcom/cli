@@ -34,6 +34,7 @@ mod live;
 mod lsp;
 mod mesh;
 mod model_export;
+mod monitor;
 mod nav;
 mod notify;
 mod offline;
@@ -389,6 +390,18 @@ fn run() -> Result<()> {
             continue;
         }
         let mut prompt = commands::route(&prompt);
+        match monitor::command(
+            &prompt,
+            sync::Cloud(client.clone()),
+            !guest && !offline::active(),
+        ) {
+            Ok(true) => continue,
+            Err(e) => {
+                eprintln!("{}", printable(&e.to_string()));
+                continue;
+            }
+            _ => {}
+        }
         if policy::configure(&prompt) {
             continue;
         }
@@ -1045,6 +1058,7 @@ Tab completes commands, paths, models and agent names. Up/Down recall prompts. A
 /queue run        Run in order
 /summary          Last turn · steps and explanations
 /handoff task ID  Pause and sync worker progress
+/monitor on|off   Share terminal status in a dedicated account chat
 /handoff [NOTE]   Sync workspace progress and show link
 /takeover URL     Open synced chat · continue URL resumes work
 /doctor           Check local tools

@@ -143,8 +143,11 @@ pub fn execute(reply: &str) -> Option<Result<String>> {
         return Some(Err(e));
     }
 
+    Some(crate::monitor::track(action, execute_checked))
+}
+fn execute_checked(action: Action) -> Result<String> {
     if let Some(result) = crate::remote::execute(&action) {
-        return Some(result);
+        return result;
     }
     let path = match &action {
         Action::Create { path, .. } | Action::Edit { path, .. } | Action::Delete { path } => {
@@ -152,10 +155,10 @@ pub fn execute(reply: &str) -> Option<Result<String>> {
         }
         _ => None,
     };
-    Some(apply(action).map(|output| match path {
+    apply(action).map(|output| match path {
         Some(path) => crate::project::after_change(&path, output),
         None => output,
-    }))
+    })
 }
 fn apply(action: Action) -> Result<String> {
     let (verb, raw) = match &action {
