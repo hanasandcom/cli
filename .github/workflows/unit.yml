@@ -2,7 +2,12 @@ name: CLI regression tests
 on:
   push:
     branches: [main]
+    paths: ['src/**', 'Cargo.*', 'build.rs', 'scripts/**', 'tests/**', '.github/workflows/unit.yml']
   pull_request:
+    paths: ['src/**', 'Cargo.*', 'build.rs', 'scripts/**', 'tests/**', '.github/workflows/unit.yml']
+concurrency:
+  group: unit-${{ github.ref }}
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:

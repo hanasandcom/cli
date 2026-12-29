@@ -2,7 +2,11 @@ name: Windows release
 on:
   push:
     branches: [main]
+    paths: ['Cargo.toml', 'install.ps1', 'scripts/test-windows.ps1', '.github/workflows/windows.yml']
   workflow_dispatch:
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
