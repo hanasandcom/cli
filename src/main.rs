@@ -39,6 +39,7 @@ mod monitor;
 mod nav;
 mod notify;
 mod offline;
+mod personal;
 mod picture;
 mod plan;
 mod policy;
@@ -391,6 +392,18 @@ fn run() -> Result<()> {
             continue;
         }
         let mut prompt = commands::route(&prompt);
+        match personal::command(
+            &prompt,
+            &sync::Cloud(client.clone()),
+            !guest && !offline::active(),
+        ) {
+            Ok(true) => continue,
+            Err(e) => {
+                eprintln!("{}", printable(&e.to_string()));
+                continue;
+            }
+            Ok(false) => {}
+        }
         match monitor::command(
             &prompt,
             sync::Cloud(client.clone()),
@@ -963,13 +976,14 @@ fn run() -> Result<()> {
         {
             history
                 .last()
-                .filter(|m| !intent::answer_only(&m.content))
+                .filter(|m| !intent::answer_only(&m.content) && !personal::asks(&m.content))
                 .and_then(|m| agents::independent(&m.content))
         } else {
             None
         };
         let original = history.last().unwrap().content.clone();
         let lease = if !guest
+            && !personal::asks(&original)
             && !remote::active()
             && attachment.is_none()
             && !original.trim_start_matches('/').starts_with("deliver ")
@@ -987,6 +1001,21 @@ fn run() -> Result<()> {
             None
         };
         ui::begin();
+        let recall = if !guest
+            && !offline::active()
+            && attachment.is_none()
+            && library.synced()
+            && personal::asks(&original)
+        {
+            personal::recall(
+                &sync::Cloud(client.clone()),
+                library.chat_id(),
+                &account,
+                &original,
+            )
+        } else {
+            None
+        };
         live::conversation(library.chat_id());
         if let Err(e) = chat::respond(
             &mut history,
@@ -994,6 +1023,20 @@ fn run() -> Result<()> {
                 if let Some(tasks) = split.take() {
                     return Ok(serde_json::json!({"action":"delegate","tasks":tasks}).to_string());
                 }
+                // Keep retrieved facts out of journals, transcripts and detached tasks.
+                let enriched = recall
+                    .as_ref()
+                    .filter(|_| {
+                        turns
+                            .last()
+                            .is_some_and(|m| m.role == "user" && m.content == original)
+                    })
+                    .map(|fact| {
+                        let mut copy = turns.to_vec();
+                        copy.insert(copy.len() - 1, fact.clone());
+                        copy
+                    });
+                let turns = enriched.as_deref().unwrap_or(turns);
                 let current_attachment = attachment.take();
                 let body = current_attachment.as_ref().filter(|_| {
                     turns
@@ -1134,6 +1177,7 @@ Tab completes commands, paths, models and agent names. Up/Down recall prompts. A
 /cancel ID        Stop a job
 /correction: TEXT  Save a correction · forget learned to reset
 /remember NOTE    Save a local project note included in model context
+/memory personal  Account memory · save FACT, find TOPIC
 /memory           Project notes · set KEY TEXT, get KEY, drop KEY
 /forget           Clear notes for this project
 /index [text]     Refresh and filter project source paths

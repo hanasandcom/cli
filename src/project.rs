@@ -294,7 +294,7 @@ fn valid_preference(key: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
 }
-fn safe_note(text: &str) -> bool {
+pub(crate) fn safe_note(text: &str) -> bool {
     let s = text.to_ascii_lowercase();
     !text.is_empty()
         && text.len() <= 180

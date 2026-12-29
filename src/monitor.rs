@@ -109,7 +109,7 @@ fn decision(m: &serde_json::Value, owner: &str, code: &str) -> Option<bool> {
         None
     }
 }
-fn private_chat(chat: &serde_json::Value, id: &str, owner: &str) -> bool {
+pub(crate) fn private_chat(chat: &serde_json::Value, id: &str, owner: &str) -> bool {
     chat["id"] == id
         && chat["ownerId"] == owner
         && chat["isGroup"] == false

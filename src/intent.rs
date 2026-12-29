@@ -742,7 +742,7 @@ fn assent_binds_to_single_offer() {
 pub fn forbid_actions(history: &[crate::chat::Message]) -> bool {
     conversational_turns(history)
         .next()
-        .is_some_and(|q| answer_only(q) || factual_scope(q).is_some())
+        .is_some_and(|q| answer_only(q) || factual_scope(q).is_some() || crate::personal::asks(q))
         || dialogue(history).is_some()
 }
 pub fn response_mode(messages: &[crate::chat::Message]) -> &'static str {

@@ -420,7 +420,7 @@ fn expired_sync_retries_once() -> Result<()> {
 }
 
 impl Cloud {
-    fn send(
+    pub(crate) fn send(
         &self,
         make: impl Fn(&Client) -> RequestBuilder,
     ) -> Result<reqwest::blocking::Response> {
