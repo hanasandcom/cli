@@ -872,6 +872,9 @@ pub fn respond(
                     repeats = 1;
                     last_failure = signature
                 }
+                if command.contains("assert") && result.contains("AssertionError") {
+                    result.push_str("\nInspect actual and expected values separately. Check the assumptions in any self-generated assertions against the requirements. Preserve the project's tests. Avoid retrying an unchanged assertion.");
+                }
                 if repeats > 1 {
                     queued.clear();
                     result.push_str("\nRepeated failure. Stop retrying this action. Read the failing source or configuration and choose a different repair before rechecking.");
