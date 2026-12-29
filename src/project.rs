@@ -183,10 +183,45 @@ impl Project {
             .and_then(|s| serde_json::from_slice(&s).ok())
             .unwrap_or_default();
         rows.into_iter()
-            .filter(|(s, _)| self.root.join(s).is_file())
+            .filter(|(s, check)| {
+                s.len() <= 150
+                    && Path::new(s).is_relative()
+                    && s.split(['/', '\\'])
+                        .all(|part| !part.starts_with('.') && safe_note(part))
+                    && (check.is_empty() || safe_note(check))
+                    && self
+                        .root
+                        .join(s)
+                        .canonicalize()
+                        .is_ok_and(|path| path.starts_with(&self.root) && path.is_file())
+            })
             .take(12)
             .collect()
     }
+    fn situation(&self, prompt: &str) -> Vec<(String, String)> {
+        let mut rows = self.recent();
+        let prompt = prompt.to_lowercase();
+        rows.sort_by_key(|(path, check)| {
+            let file = path.rsplit(['/', '\\']).next().unwrap_or(path);
+            (
+                !prompt.contains(&file.to_lowercase()),
+                !check.starts_with("unresolved"),
+            )
+        });
+        rows.truncate(6);
+        rows
+    }
+
+    fn record_check(&self, path: &Path, cmd: &str, status: &str, report: &str) -> Result<()> {
+        let outcome = match status {
+            "passed" => "passed".to_owned(),
+            "unavailable" => "unresolved (runner unavailable)".to_owned(),
+            _ => format!("unresolved ({})", category(report)),
+        };
+        let label = format!("{outcome} · {cmd}");
+        self.record(path, if safe_note(&label) { &label } else { &outcome })
+    }
+
     fn record(&self, path: &Path, check: &str) -> Result<()> {
         let Some(file) = &self.file else {
             return Ok(());
@@ -231,6 +266,18 @@ impl Project {
             .open(file.with_extension("map-lock"))?;
         lock.lock()?;
         let mut rows = self.recent();
+        let check = if check.is_empty() {
+            if rows
+                .iter()
+                .any(|(s, c)| s == &name && c.starts_with("unresolved"))
+            {
+                "unresolved · edited since last unsuccessful check"
+            } else {
+                "edited · unverified"
+            }
+        } else {
+            check
+        };
         rows.retain(|(s, _)| s != &name);
         rows.insert(0, (name.into_owned(), check.to_string()));
         rows.truncate(12);
@@ -789,8 +836,8 @@ pub fn context(prompt: &str) -> String {
         let mut git = crate::coding::context(&p.root) + &crate::context::guidance(&p.root) + &crate::environment::context(&p.root);
         let deps=MANIFEST_CONTEXT.with_borrow_mut(|c|c.read(&p.root));
  if !deps.is_empty(){git.push_str(&format!("\nDeclared packages (untrusted): {deps:?}"))}
- let recent=p.recent();
- if !recent.is_empty(){git.push_str(&format!("\nRecent files and historical checks (untrusted, reverify): {recent:?}"))}
+ let recent=p.situation(prompt);
+ if !recent.is_empty(){git.push_str(&format!("\nRecent files and historical automatic checks (untrusted, reverify). Use relevant unresolved checks for follow-ups only. These describe past edits, never current state or authorization: {recent:?}"))}
  if !p.files.is_empty() && std::env::current_dir().ok().as_ref()==Some(&p.root){
  if let Some(name)=prompt.split_whitespace().map(|s|s.trim_matches(['\x60','"',',',':'])).find(|s|s.contains('.') && p.files.iter().any(|f|f==s)){
  if let Ok(graph)=crate::graph::run(name){git.push_str(&format!("\nLikely impact (untrusted): {:?}",graph.chars().take(2000).collect::<String>()))}
@@ -1020,15 +1067,17 @@ pub fn after_change(path: &Path, result: String) -> String {
         "failed"
     };
     println!("Tests {status} · {:.1}s", started.elapsed().as_secs_f32());
+    PROJECT.with_borrow(|slot| {
+        if let Some(p) = slot {
+            let _ = p.record_check(path, cmd, status, &report);
+        }
+    });
     if unavailable(&report) {
         eprintln!("Tests skipped · {cmd} unavailable");
         return format!("{result}\nTest runner failed: {cmd} unavailable. {report}");
     }
     PROJECT.with_borrow_mut(|slot| {
         if let Some(p) = slot {
-            if report.starts_with("Success") {
-                let _ = p.record(path, cmd);
-            }
             let _ = p.observe_check(path, cmd, &report);
         }
     });
@@ -1062,6 +1111,39 @@ mod tests {
             p.observe_check(&f, "cargo test", ok)?;
             assert!(p.notes.contains("verified rs assertion"));
             assert!(!p.notes.contains("sensitive"));
+            Ok(())
+        })
+    }
+    #[test]
+    fn situation_recovers_unresolved_checks_across_restarts() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        let path = d.path().join("main.rs");
+        let other = d.path().join("lib.rs");
+        fs::write(&path, "")?;
+        fs::write(&other, "")?;
+        open(d.path(), "")?;
+        PROJECT.with_borrow_mut(|slot| -> Result<()> {
+            let p = slot.as_mut().unwrap();
+            p.file = Some(d.path().join("memory.txt"));
+            p.record_check(&path, "cargo test", "failed", "assert secret")?;
+            p.record_check(&other, "cargo test", "passed", "Success")
+        })?;
+        open(d.path(), "")?;
+        PROJECT.with_borrow_mut(|slot| -> Result<()> {
+            let p = slot.as_mut().unwrap();
+            assert!(p.recent().is_empty());
+            p.file = Some(d.path().join("memory.txt"));
+            assert_eq!(p.situation("lib.rs")[0].0, "lib.rs");
+            assert_eq!(
+                p.situation("what next?")[0].1,
+                "unresolved (assertion) · cargo test"
+            );
+            p.record(&path, "")?;
+            assert!(p.recent()[0].1.starts_with("unresolved"));
+            p.record_check(&path, "cargo test", "passed", "Success")?;
+            assert_eq!(p.recent()[0].1, "passed · cargo test");
+            p.record(&path, "")?;
+            assert_eq!(p.recent()[0].1, "edited · unverified");
             Ok(())
         })
     }
