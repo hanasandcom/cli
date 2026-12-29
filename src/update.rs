@@ -270,12 +270,98 @@ fn check(path: &Path, started: Option<&same_file::Handle>) -> Result<Option<Stri
     let file = stage(dir, asset, response)?;
     ensure!(fs::read(path)? == original, "CLI changed during download");
     replace(file, path)?;
+    *READY.lock().unwrap() = Some((path.to_owned(), asset.sha256.clone()));
     Ok(Some(manifest.version))
 }
 
+static READY: std::sync::Mutex<Option<(PathBuf, String)>> = std::sync::Mutex::new(None);
+const HANDOFF: &str = "HANASAND_UPDATE_CHANNEL";
+#[derive(serde::Serialize, Deserialize)]
+pub struct Resume {
+    pub account: String,
+    pub file: Option<String>,
+    pub turns: Vec<crate::chat::Message>,
+    pub destination: String,
+    pub model: String,
+    pub plan: String,
+}
+pub fn receive() -> Result<Option<Resume>> {
+    let Ok(channel) = env::var(HANDOFF) else {
+        return Ok(None);
+    };
+    env::remove_var(HANDOFF);
+    let (port, key) = channel.split_once(':').context("Invalid update channel")?;
+    let mut stream =
+        std::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port.parse::<u16>()?))?;
+    stream.set_read_timeout(Some(Duration::from_secs(20)))?;
+    stream.write_all(key.as_bytes())?;
+    let resume = serde_json::from_reader(stream)?;
+    Ok(Some(resume))
+}
+pub fn switch(
+    account: &str,
+    library: &crate::history::Library,
+    history: &[crate::chat::Message],
+) -> Result<Option<(std::process::Child, std::net::TcpStream)>> {
+    let Some((path, hash)) = READY.lock().unwrap().take() else {
+        return Ok(None);
+    };
+    ensure!(
+        format!("{:x}", Sha256::digest(fs::read(&path)?)) == hash,
+        "Updated executable changed"
+    );
+    let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
+    listener.set_nonblocking(true)?;
+    let key = uuid::Uuid::new_v4().simple().to_string();
+    let mut cmd = std::process::Command::new(path);
+    if account.is_empty() {
+        cmd.arg("guest");
+    }
+    let mut child = cmd
+        .env(HANDOFF, format!("{}:{key}", listener.local_addr()?.port()))
+        .env("HANASAND_APPROVALS", crate::policy::mode())
+        .spawn()?;
+    let start = std::time::Instant::now();
+    loop {
+        ensure!(child.try_wait()?.is_none(), "Updated CLI exited");
+        if start.elapsed() > Duration::from_secs(15) {
+            let _ = child.kill();
+            let _ = child.wait();
+            anyhow::bail!("Update handoff timed out")
+        }
+        match listener.accept() {
+            Ok((mut stream, _)) => {
+                stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+                stream.set_write_timeout(Some(Duration::from_secs(15)))?;
+                let mut proof = [0; 32];
+                if stream.read_exact(&mut proof).is_err() || proof != key.as_bytes() {
+                    continue;
+                }
+                let data = serde_json::to_vec(&Resume {
+                    account: account.into(),
+                    file: library.current_file(),
+                    turns: if account.is_empty() {
+                        history[1..].to_vec()
+                    } else {
+                        vec![]
+                    },
+                    plan: crate::plan::snapshot()?,
+                    model: crate::usage::selected(),
+                    destination: crate::remote::destination(),
+                })?;
+                stream.write_all(&data)?;
+                return Ok(Some((child, stream)));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(30))
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+}
 pub fn manual() -> Result<()> {
     match check(&installation()?, None)? {
-        Some(v) => println!("Installed Hanasand CLI {v}. Start a new session to use it."),
+        Some(v) => println!("Installed Hanasand CLI {v}."),
         None => println!("Hanasand CLI {} is up to date.", crate::VERSION),
     }
     Ok(())

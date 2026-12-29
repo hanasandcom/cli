@@ -1,4 +1,5 @@
 [
+  ["0.1.128", "Hand off the current chat to verified updates between turns and redirect repeated failures."],
   ["0.1.127", "Adapt worker inference concurrency to available models while keeping interactive calls independent."],
   ["0.1.126", "Reduce retries, preserve task progress, balance model requests, discover dependencies, protect Git undo and improve worker, diff and test reporting."],
   ["0.1.116", "Recover restart-time 401s, verify plan completion, continue fixes autonomously, and compact reply status."],

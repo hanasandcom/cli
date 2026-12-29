@@ -6,7 +6,16 @@ use std::{
     collections::VecDeque,
     io::{stdout, Write},
 };
-#[derive(Default)]
+pub fn snapshot() -> Result<String> {
+    STATE.with_borrow(|s| Ok(serde_json::to_string(s)?))
+}
+pub fn restore(data: &str) -> Result<()> {
+    let s: State = serde_json::from_str(data)?;
+    ensure!(!s.busy && s.done <= s.steps.len(), "Invalid plan handoff");
+    STATE.with_borrow_mut(|current| *current = s);
+    Ok(())
+}
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 struct State {
     busy: bool,
     steer: Option<String>,

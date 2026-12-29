@@ -247,6 +247,7 @@ fn run() -> Result<()> {
         io::stdin().is_terminal(),
         "Use an interactive terminal for chat"
     );
+    let resume_update = update::receive()?;
     let executable = env::current_exe()?;
     productivity::load();
     if !offline::active() {
@@ -294,13 +295,26 @@ fn run() -> Result<()> {
             cwd
         ),
     )];
+    let upgraded = resume_update.is_some();
+    if let Some(state) = resume_update {
+        ensure!(state.account == account, "Account changed while updating");
+        if guest {
+            history.extend(state.turns)
+        } else if let Some(file) = state.file {
+            library.reopen(&file, &mut history)?;
+        }
+        plan::restore(&state.plan)?;
+        usage::restore_model(state.model);
+        remote::reconnect(&state.destination)?;
+        println!("Updated to {VERSION} · chat resumed");
+    }
     if let Err(e) = tasks::recovery::goals(&account) {
         eprintln!("Goals · {e}")
     }
     if let Err(e) = tasks::schedule::resume(&account) {
         eprintln!("Schedules · {}", printable(&e.to_string()));
     }
-    if !guest && initial.is_none() {
+    if !upgraded && !guest && initial.is_none() {
         if let Err(e) = tasks::detach::reconnect(&account) {
             eprintln!("{e}")
         }
@@ -308,7 +322,7 @@ fn run() -> Result<()> {
     let mut fullscreen = None;
     let base_system = history[0].content.clone();
     let mut recovered = None;
-    if !guest && initial.is_none() && !remote::active() && !offline::active() {
+    if !upgraded && !guest && initial.is_none() && !remote::active() && !offline::active() {
         recovered = library.recover_crash(&mut history)?;
         if recovered.is_some() {
             initial = Some("continue interrupted request".into());
@@ -316,6 +330,20 @@ fn run() -> Result<()> {
         }
     }
     loop {
+        if initial.is_none() && !offline::active() && !plan::pending() {
+            match update::switch(&account, &library, &history) {
+                Ok(Some((mut child, stream))) => {
+                    drop(library);
+                    drop(guest_lock);
+                    drop(recovered);
+                    drop(stream);
+                    ensure!(child.wait()?.success(), "Updated CLI stopped");
+                    return Ok(());
+                }
+                Err(e) => eprintln!("Update handoff: {}", printable(&e.to_string())),
+                _ => {}
+            }
+        }
         for message in tasks::notices(&account) {
             println!("{message}");
         }

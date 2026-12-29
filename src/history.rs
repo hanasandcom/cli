@@ -132,6 +132,26 @@ impl Library {
         })
     }
 
+    pub fn current_file(&self) -> Option<String> {
+        self.active
+            .as_ref()?
+            .path
+            .file_name()?
+            .to_str()
+            .map(String::from)
+    }
+    pub fn reopen(&mut self, name: &str, history: &mut Vec<Message>) -> Result<()> {
+        ensure!(
+            !self.root.as_os_str().is_empty()
+                && Path::new(name).file_name().and_then(|n| n.to_str()) == Some(name)
+                && name.ends_with(".jsonl"),
+            "Invalid chat"
+        );
+        let path = self.root.join(name);
+        ensure!(path.symlink_metadata()?.is_file(), "Missing chat");
+        self.listed = vec![path];
+        self.resume(0, history)
+    }
     pub fn chat_id(&self) -> &str {
         self.active
             .as_ref()

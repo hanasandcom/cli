@@ -149,6 +149,9 @@ pub fn choices() -> Vec<String> {
     items.extend(SESSION.lock().unwrap().models.iter().cloned());
     items
 }
+pub fn restore_model(model: String) {
+    SESSION.lock().unwrap().selected = model;
+}
 pub fn selected() -> String {
     SESSION.lock().unwrap().selected.clone()
 }

@@ -6,6 +6,9 @@ use std::sync::{
 };
 static MODE: AtomicU8 = AtomicU8::new(0);
 static ALLOW: Mutex<Vec<String>> = Mutex::new(Vec::new());
+pub fn mode() -> &'static str {
+    ["off", "on", "readonly"][MODE.load(Ordering::Relaxed) as usize]
+}
 pub fn direct() -> bool {
     MODE.load(Ordering::Relaxed) == 0
 }

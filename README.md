@@ -76,7 +76,7 @@ Up to four workers can request model replies in parallel. Each gets a separate a
 
 ## Updates
 
-Installer-managed copies check for a newer release in the background when a chat opens and every six hours while it stays open. Downloads come from hanasand.com over HTTPS. Starting with 0.1.106, the CLI requires a valid Ed25519 release signature under its pinned public key, then checks the binary size and SHA-256 before replacement. Older clients and a first download still trust the installer source. The current chat continues on its original version. Restart to use the new one.
+Installer-managed copies check for a newer release in the background when a chat opens and every six hours while it stays open. Downloads come from hanasand.com over HTTPS. Starting with 0.1.106, the CLI requires a valid Ed25519 release signature under its pinned public key, then checks the binary size and SHA-256 before replacement. Older clients and a first download still trust the installer source. Starting with 0.1.128 the CLI hands the chat to the verified executable between turns. Guest messages transfer in memory over an authenticated loopback connection. The working directory, selected model, SSH destination and approval mode carry over. Session allowlists and undo stacks reset. Older versions require one last restart.
 
 Run `hanasand update` to check now or `hanasand --version` to see the installed version. Set `HANASAND_AUTO_UPDATE=0` to disable automatic checks. Versions before 0.1.2 need one installer rerun to gain the updater.
 

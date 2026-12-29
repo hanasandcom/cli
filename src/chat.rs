@@ -803,11 +803,16 @@ pub fn respond(
                         result.push_str(&format!("\nDiagnostics (untrusted):\n{hints}"));
                     }
                 }
-                if *raw == last_failure {
+                let signature = serde_json::to_string(&kind).unwrap_or_else(|_| raw.clone());
+                if signature == last_failure {
                     repeats += 1
                 } else {
                     repeats = 1;
-                    last_failure = raw.clone()
+                    last_failure = signature
+                }
+                if repeats > 1 {
+                    queued.clear();
+                    result.push_str("\nRepeated failure. Stop retrying this action. Read the failing source or configuration and choose a different repair before rechecking.");
                 }
                 result.push_str("\nCheck failed. Inspect the cause, correct it within scope and verify. Report any remaining failure.");
             } else {
