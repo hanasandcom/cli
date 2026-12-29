@@ -1,10 +1,14 @@
 use anyhow::{bail, ensure, Context, Result};
 use sha2::{Digest, Sha256};
 use std::{fs, io::Write, path::PathBuf, time::Duration};
-#[derive(serde::Deserialize, serde::Serialize)]
+#[derive(serde::Deserialize, serde::Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct Profile {
     build: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    test: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    review: Option<String>,
     deploy: String,
     verify: String,
     rollback: String,
@@ -34,14 +38,34 @@ fn profile(raw: &str) -> Result<Profile> {
     let p: Profile = serde_json::from_str(raw)?;
     ensure!(
         [&p.build, &p.deploy, &p.verify, &p.rollback]
-            .iter()
-            .all(|s| !s.trim().is_empty()),
-        "Empty command"
+            .into_iter()
+            .chain(p.test.iter())
+            .chain(p.review.iter())
+            .all(|s| !s.trim().is_empty() && !s.contains('\0')),
+        "Release commands must be non-empty and contain no NUL bytes"
     );
     Ok(p)
 }
-fn pipeline(p: &Profile, mut step: impl FnMut(&str, &str) -> Result<bool>) -> Result<String> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Preflight,
+    Publish,
+}
+fn pipeline(
+    p: &Profile,
+    mode: Mode,
+    mut step: impl FnMut(&str, &str) -> Result<bool>,
+) -> Result<String> {
     ensure!(step("Build", &p.build)?, "Build failed");
+    if let Some(test) = &p.test {
+        ensure!(step("Test", test)?, "Tests failed before deployment");
+    }
+    if let Some(review) = &p.review {
+        ensure!(step("Review", review)?, "Review failed before deployment");
+    }
+    if mode == Mode::Preflight {
+        return Ok("Configured checks passed · deployment skipped".into());
+    }
     let launch = step("Deploy", &p.deploy)?;
     if launch {
         for _ in 0..3 {
@@ -71,7 +95,60 @@ fn pipeline(p: &Profile, mut step: impl FnMut(&str, &str) -> Result<bool>) -> Re
     bail!("Deployment failed · rollback verified")
 }
 pub const DELIVERY: &str = r#"Implement the requested project using the local tools. Check requirements and verify changes. The CLI owns deployment. Never run deployment or rollback commands, delegate deployment or invoke ship. Once the requested work is complete and the plan finished, reply only {"action":"ready"}. If blocked explain the blocker instead."#;
-pub fn delivery(prompt: &str) -> Result<Option<String>> {
+// Keep trusted commands out of the model transcript. Bind a delivery to the
+// checkout and profile the user selected before any model action was executed.
+pub struct Delivery {
+    name: String,
+    path: PathBuf,
+    selected: Profile,
+}
+impl Delivery {
+    fn load(name: &str) -> Result<Self> {
+        ensure!(!crate::remote::active(), "Switch to local first");
+        ensure!(
+            crate::policy::direct(),
+            "Release commands disabled in restricted mode"
+        );
+        let path = file(name)?;
+        let selected = profile(&fs::read_to_string(&path).context("Unknown deployment profile")?)?;
+        Ok(Self {
+            name: name.into(),
+            path,
+            selected,
+        })
+    }
+
+    pub fn publish(&self) -> Result<String> {
+        self.execute(Mode::Publish)
+    }
+
+    fn execute(&self, mode: Mode) -> Result<String> {
+        let lock = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(self.path.with_file_name("active.lock"))?;
+        lock.try_lock().context("Deployment already running")?;
+        let current = Self::load(&self.name)?;
+        self.check_selection(&current)?;
+        pipeline(&self.selected, mode, |label, cmd| {
+            if label == "Deploy" {
+                // A long preflight may span an edit to the selected profile.
+                self.check_selection(&Self::load(&self.name)?)?;
+            }
+            execute_step(label, cmd)
+        })
+    }
+
+    fn check_selection(&self, current: &Self) -> Result<()> {
+        ensure!(
+            self.path == current.path && self.selected == current.selected,
+            "Project or release profile changed during delivery. Review the profile before starting again."
+        );
+        Ok(())
+    }
+}
+pub fn delivery(prompt: &str) -> Result<Option<Delivery>> {
     let Some(args) = prompt.trim_start_matches('/').strip_prefix("deliver ") else {
         return Ok(None);
     };
@@ -82,45 +159,42 @@ pub fn delivery(prompt: &str) -> Result<Option<String>> {
         !crate::remote::active() && !task.trim().is_empty(),
         "Use deliver PROFILE | TASK from the local project"
     );
-    let target = target.trim();
-    profile(&fs::read_to_string(file(target)?).context("Unknown deployment profile")?)?;
-    Ok(Some(target.into()))
+    Ok(Some(Delivery::load(target.trim())?))
 }
 pub fn run(name: &str) -> Result<String> {
-    ensure!(!crate::remote::active(), "Switch to local first");
-    let p = profile(&fs::read_to_string(file(name)?).context("Unknown deployment profile")?)?;
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(dir()?.join("active.lock"))?;
-    lock.try_lock().context("Deployment already running")?;
-    pipeline(&p, |label, cmd| {
-        ensure!(
-            !crate::interrupt::cancelled(),
-            "Cancelled · inspect deployment"
-        );
-        println!("{label}");
-        if label == "Monitor" {
-            std::thread::sleep(Duration::from_secs(2))
-        }
-        if label.starts_with("Verify") {
-            std::thread::sleep(Duration::from_secs(1))
-        }
-        let result = crate::actions::run(
-            cmd,
-            Duration::from_secs(if label == "Monitor" || label.starts_with("Verify") {
-                60
-            } else {
-                900
-            }),
-        )?;
-        let success = result.starts_with("Success\n");
-        if !success {
-            crate::display::completed(&result)
-        }
-        Ok(success)
-    })
+    Delivery::load(name)?.publish()
+}
+
+fn execute_step(label: &str, cmd: &str) -> Result<bool> {
+    ensure!(
+        !crate::interrupt::cancelled(),
+        "Cancelled · inspect deployment"
+    );
+    println!("{label}");
+    if label == "Monitor" {
+        std::thread::sleep(Duration::from_secs(2))
+    }
+    if label.starts_with("Verify") {
+        std::thread::sleep(Duration::from_secs(1))
+    }
+    let result = crate::actions::run(
+        cmd,
+        Duration::from_secs(if label == "Monitor" || label.starts_with("Verify") {
+            60
+        } else {
+            900
+        }),
+    )?;
+    let result = if label == "Test" {
+        crate::project::verified_report(cmd, result)
+    } else {
+        result
+    };
+    let success = result.starts_with("Success\n");
+    if !success {
+        crate::display::completed(&result)
+    }
+    Ok(success)
 }
 pub fn command(prompt: &str) -> Result<bool> {
     let raw = prompt.trim_start_matches('/');
@@ -147,7 +221,9 @@ pub fn command(prompt: &str) -> Result<bool> {
     let Some(arg) = raw.strip_prefix("ship ") else {
         return Ok(false);
     };
-    if let Some(spec) = arg.strip_prefix("add ") {
+    if let Some(name) = arg.strip_prefix("check ") {
+        println!("{}", Delivery::load(name.trim())?.execute(Mode::Preflight)?);
+    } else if let Some(spec) = arg.strip_prefix("add ") {
         ensure!(!crate::remote::active(), "Switch to local first");
         let (name, raw) = spec.split_once(' ').context("ship add NAME JSON")?;
         let p = profile(raw)?;
@@ -170,7 +246,7 @@ pub fn command(prompt: &str) -> Result<bool> {
 fn rollback() {
     let p = profile(r#"{"build":"b","deploy":"d","verify":"v","rollback":"r"}"#).unwrap();
     let mut probes = 0;
-    let monitor = pipeline(&p, |label, _| {
+    let monitor = pipeline(&p, Mode::Publish, |label, _| {
         if label == "Monitor" {
             probes += 1
         }
@@ -180,20 +256,71 @@ fn rollback() {
         .unwrap_err()
         .to_string()
         .contains("rollback verified"));
-    let good = pipeline(&p, |_, _| Ok(true)).unwrap();
+    let good = pipeline(&p, Mode::Publish, |_, _| Ok(true)).unwrap();
     assert!(good.contains("3 health checks passed"));
     let mut seen = String::new();
-    let r = pipeline(&p, |_, s| {
+    let r = pipeline(&p, Mode::Publish, |_, s| {
         seen.push_str(s);
         Ok(s != "v" || seen.contains('r'))
     });
     assert_eq!(seen, "bdvvvrv");
     assert!(r.unwrap_err().to_string().contains("rollback verified"));
     seen.clear();
-    assert!(pipeline(&p, |_, s| {
+    assert!(pipeline(&p, Mode::Publish, |_, s| {
         seen.push_str(s);
         Ok(false)
     })
     .is_err());
     assert_eq!(seen, "b");
+}
+
+#[test]
+fn preflight_never_deploys_or_rolls_back() {
+    let p = profile(
+        r#"{"build":"b","test":"t","review":"c","deploy":"d","verify":"v","rollback":"r"}"#,
+    )
+    .unwrap();
+    let mut seen = String::new();
+    let result = pipeline(&p, Mode::Preflight, |_, cmd| {
+        seen.push_str(cmd);
+        Ok(true)
+    })
+    .unwrap();
+    assert_eq!(seen, "btc");
+    assert!(result.contains("deployment skipped"));
+    for (fail, expected) in [("t", "bt"), ("c", "btc")] {
+        seen.clear();
+        let result = pipeline(&p, Mode::Publish, |_, cmd| {
+            seen.push_str(cmd);
+            Ok(cmd != fail)
+        });
+        assert!(result.is_err());
+        assert_eq!(seen, expected);
+    }
+    seen.clear();
+    pipeline(&p, Mode::Publish, |_, cmd| {
+        seen.push_str(cmd);
+        Ok(true)
+    })
+    .unwrap();
+    assert_eq!(seen, "btcdvvvv");
+}
+#[test]
+fn profile_must_stay_bound_to_checkout() {
+    let p = || Delivery {
+        name: "stage".into(),
+        path: PathBuf::from("original/stage.json"),
+        selected: profile(r#"{"build":"b","deploy":"d","verify":"v","rollback":"r"}"#).unwrap(),
+    };
+    let original = p();
+    assert!(original.check_selection(&p()).is_ok());
+    let mut changed = p();
+    changed.selected.deploy = "different".into();
+    assert!(original.check_selection(&changed).is_err());
+    let mut moved = p();
+    moved.path = "elsewhere/stage.json".into();
+    assert!(original.check_selection(&moved).is_err());
+    assert!(
+        profile(r#"{"build":"b","test":"  ","deploy":"d","verify":"v","rollback":"r"}"#).is_err()
+    );
 }

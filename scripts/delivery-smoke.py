@@ -102,12 +102,18 @@ with tempfile.TemporaryDirectory() as d:
         send('web close', 'Closed')
         send('/attach "doc file.docx" ; notes.odt | inspect', 'received')
         assert all((x in str(requests[-1][-1]) for x in ('DocExample', 'OpenExample'))), requests[-1][-1]
-        send('ship add staging ' + json.dumps(dict(build='test -f one.ts && test -f two.ts', deploy='echo released > release-status', verify='echo probe >> checks && grep -q released release-status', rollback='echo rollback > release-status')), 'Saved')
+        send('ship add staging ' + json.dumps(dict(build='test -f one.ts && test -f two.ts', test='echo test >> gates', review='echo review >> gates', deploy='echo released > release-status', verify='echo probe >> checks && grep -q released release-status', rollback='echo rollback > release-status')), 'Saved')
         send('deliver staging | implement the two modules', '3 health checks passed')
         assert Path('checks').read_text().count('probe') == 4
         assert Path('release-status').read_text().strip() == 'released'
         assert any(('Independently review' in req[0]['content'] for req in requests))
-        print('Independent review, delivery and monitoring passed')
+        assert Path('gates').read_text().splitlines()==['test','review']
+        Path('release-status').unlink()
+        send('ship check staging','deployment skipped')
+        assert not Path('release-status').exists()
+        assert Path('gates').read_text().splitlines()==['test','review']*2
+        assert Path('checks').read_text().count('probe')==4
+        print('Independent review, delivery, monitoring and local preflight passed')
     finally:
         os.write(fd, b'/exit\r')
         time.sleep(0.5)

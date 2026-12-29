@@ -770,17 +770,18 @@ pub fn respond(
             save(history)?;
             continue;
         }
-        if let Some(name) = delivery.as_deref().filter(|_| action.is_none()) {
+        if let Some(release) = delivery.as_ref().filter(|_| action.is_none()) {
             ensure!(ready, "Delivery stopped before deployment");
             ensure!(
                 worked
+                    && !unresolved
                     && !failed
                     && !repair_pending
                     && !crate::plan::unfinished()
                     && !crate::interrupt::cancelled(),
                 "Delivery incomplete"
             );
-            message.content = crate::ship::run(name)?;
+            message.content = release.publish()?;
             println!("{}", message.content);
             history.push(message);
             save(history)?;

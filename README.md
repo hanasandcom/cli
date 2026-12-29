@@ -428,7 +428,7 @@ Workers can publish a short finding to the team or wait for a numbered peer. Dep
 
 After `remote ALIAS /project`, use `inspect resources`, `inspect services`, `inspect service NAME`, `inspect logs NAME` or `inspect health 3000 /health`. Service checks use systemd and journalctl on the VM without elevation. HTTP checks contact loopback only. Logs can contain sensitive data.
 
-`ship add NAME JSON` stores trusted shell commands for this checkout in the user configuration directory. Provide four strings named `build`, `deploy`, `verify` and `rollback`. Each must exit zero on success. `ship NAME` runs them locally, retries verification three times, and rolls back and rechecks a failed deployment. Build failures stop before deployment. Use `ship` to list profiles. Keep credentials outside commands. The existing `deploy to VM` uses Hanasand staging separately.
+`ship add NAME JSON` stores trusted shell commands for this checkout in the user configuration directory. Provide four command strings named `build`, `deploy`, `verify` and `rollback`. Add optional `test` and `review` commands to run after the build in that order. Each must exit zero on success. Use `ship check NAME` to run only the configured build, tests and review. These are trusted shell commands, so keep publishing and rollback effects out of them. Failed checks stop before deployment. Release execution requires autonomous mode. `ship NAME` runs them locally, retries verification three times, and rolls back and rechecks a failed deployment. Use `ship` to list profiles. Keep credentials outside commands. The existing `deploy to VM` uses Hanasand staging separately.
 
 `correction: TEXT` records a short project correction. Leading `prefer …` and `always use …` preferences are learned from typed prompts. After an automatic check fails then passes, the CLI saves the failure category, file type and successful check command. `memory` shows learned entries and `forget learned` clears them. No raw logs are stored in these entries. Keep sensitive content out of notes.
 
@@ -478,7 +478,7 @@ Paste a screenshot with Ctrl+V when the terminal forwards that key, or use `/pas
 
 Use `timings` to rank tool time from the last prompt. `bench COMMAND` executes a repeatable local workload five times and shows median, range and elapsed-time change from its previous run in this session. Use read-only commands.
 
-Use `deliver PROFILE | TASK` with an existing `ship add` profile. The agent implements and verifies first. The CLI requires a completed plan, a successful work action and an explicit ready signal from the agent before running the profile. After deployment it checks health three more times at two-second intervals. A failed probe triggers rollback and verification. This is a bounded monitoring window.
+Use `deliver PROFILE | TASK` with an existing `ship add` profile. The agent implements and verifies first. Delivery stops if the selected profile or project changes during the task. The CLI requires a completed plan, a successful work action and an explicit ready signal from the agent before running the profile. After deployment it checks health three more times at two-second intervals. A failed probe triggers rollback and verification. This is a bounded monitoring window.
 
 ### Guest device signing
 
