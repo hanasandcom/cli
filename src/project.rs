@@ -240,6 +240,13 @@ impl Project {
         Ok(())
     }
 }
+fn valid_preference(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= 32
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
 fn safe_note(text: &str) -> bool {
     let s = text.to_ascii_lowercase();
     !text.is_empty()
@@ -290,7 +297,7 @@ impl Project {
             let low = line.to_lowercase();
             std::cmp::Reverse((
                 words.iter().filter(|w| low.contains(*w)).count(),
-                line.starts_with("[preferences]"),
+                line.starts_with("[preferences]") || line.starts_with("[preference "),
             ))
         });
         rows.join("\n")
@@ -366,6 +373,41 @@ pub fn command(prompt: &str) -> Result<bool> {
             }
         }
         match cmd.trim_start_matches('/') {
+            "memory" if arg.starts_with("preference ") => {
+                let (key, value) = arg[11..]
+                    .trim()
+                    .split_once(' ')
+                    .context("Use /memory preference NAME VALUE")?;
+                let value = value.trim();
+                ensure!(
+                    valid_preference(key) && safe_note(value),
+                    "Use a short preference name and a value without sensitive data"
+                );
+                let tag = format!("[preference {}] ", key.to_ascii_lowercase());
+                let mut next = p
+                    .notes
+                    .lines()
+                    .filter(|l| !l.starts_with(&tag))
+                    .map(|l| format!("{l}\n"))
+                    .collect::<String>();
+                next.push_str(&format!("{tag}{value}\n"));
+                p.save(next)?;
+                println!("Preference saved");
+            }
+            "forget" if arg.starts_with("preference ") => {
+                let key = arg[11..].trim().to_ascii_lowercase();
+                ensure!(valid_preference(&key), "Use /forget preference NAME");
+                let tag = format!("[preference {key}] ");
+                let next = p
+                    .notes
+                    .lines()
+                    .filter(|l| !l.starts_with(&tag))
+                    .map(|l| format!("{l}\n"))
+                    .collect::<String>();
+                ensure!(next != p.notes, "No matching preference");
+                p.save(next)?;
+                println!("Preference removed");
+            }
             "memory" if arg.starts_with("find ") => {
                 let query = arg[5..].trim().to_lowercase();
                 for line in p
@@ -808,6 +850,23 @@ mod tests {
             let notes = slot.as_ref().unwrap().recall("offline");
             assert_eq!(notes.lines().count(), 2);
             assert!(notes.starts_with("[fix]"));
+        });
+        Ok(())
+    }
+    #[test]
+    fn named_preferences() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        open(dir.path(), "")?;
+        command("/memory preference language English")?;
+        command("/memory preference runner cargo")?;
+        command("/memory preference LANGUAGE Norwegian")?;
+        assert!(command("/memory preference runner api_key secret").is_err());
+        command("/forget preference runner")?;
+        PROJECT.with_borrow(|slot| {
+            assert_eq!(
+                slot.as_ref().unwrap().notes,
+                "[preference language] Norwegian\n"
+            )
         });
         Ok(())
     }

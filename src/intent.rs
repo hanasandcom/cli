@@ -169,6 +169,66 @@ fn conversation_scope() {
     assert!(about_client("hvilken versjon er dette"));
     assert!(!about_client("what version of python am I running?"));
 }
+fn alias_in_prompt<'a>(text: &'a str, config: &str) -> Option<&'a str> {
+    let candidates = text
+        .split_whitespace()
+        .map(|s| s.trim_matches(['?', ',', '!', '"', '\x60']))
+        .filter(|s| {
+            s.len() >= 2
+                && s.len() <= 120
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+        })
+        .collect::<Vec<_>>();
+    for line in config.lines() {
+        let mut fields = line.split('#').next()?.split_whitespace();
+        if fields
+            .next()
+            .is_some_and(|k| k.eq_ignore_ascii_case("host"))
+        {
+            for name in fields {
+                if let Some(found) = candidates.iter().find(|c| c.eq_ignore_ascii_case(name)) {
+                    return Some(found);
+                }
+            }
+        }
+    }
+    None
+}
+pub fn alias_evidence(text: &str) -> Option<String> {
+    use std::io::Read;
+    if !host_question(text)
+        || crate::remote::active()
+        || text.starts_with("Local result")
+        || text.len() > 512
+    {
+        return None;
+    }
+    let path = dirs::home_dir()?.join(".ssh/config");
+    let meta = path.symlink_metadata().ok()?;
+    if !meta.is_file() || meta.len() > 262144 {
+        return None;
+    }
+    let mut config = String::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(262144)
+        .read_to_string(&mut config)
+        .ok()?;
+    let name = alias_in_prompt(text, &config)?;
+    Some(format!("\nThe user's exact term {name:?} matches a literal Host alias in this client's SSH config. This confirms configuration only. No network connection, login or uptime check has occurred. Answer the visibility question directly. Do not request credentials."))
+}
+#[test]
+fn only_explicit_alias() {
+    let config = "Host other Inspur\n HostName hidden.example.org\n User private\nHost *\n";
+    assert_eq!(
+        alias_in_prompt("u see the inspur server?", config),
+        Some("inspur")
+    );
+    for prompt in ["see hidden.example.org", "see private", "see beta"] {
+        assert_eq!(alias_in_prompt(prompt, config), None)
+    }
+}
 pub fn guidance() -> String {
     let scope = crate::remote::scope();
     format!("\nCurrent SSH workspace: {:?} (None means no active remote workspace). A named server in an access question is a private target unless the user asks for public information. Distinguish a configured alias, a selected workspace, and verified reachability. For visibility questions answer from available facts first. Never assume a connection or inspect unrelated hosts. If a live check is requested, use only a scoped read-only check for that target. Do not search the web for private identifiers. Interpret informal language and follow-ups in the language of the user.",scope)
