@@ -1,4 +1,5 @@
 [
+  ["0.1.179", "Interpret informal confirmations and pauses consistently across English and Norwegian."],
   ["0.1.178", "Prefer recently warmed inference peers within a bounded latency margin."],
   ["0.1.177", "Resolve short confirmations across languages and omit unused tool instructions."],
   ["0.1.176", "Route interactive requests by first streamed content and complex tasks by completion time."],

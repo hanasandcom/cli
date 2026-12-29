@@ -384,6 +384,43 @@ fn output_allowance() {
 }
 // Use the last real exchange, even when a rejected model proposal added a
 // synthetic result after it. Assistant output never confers authorization.
+fn assent(text: &str) -> bool {
+    matches!(
+        text,
+        "yes"
+            | "yeah"
+            | "yep"
+            | "yup"
+            | "sure"
+            | "ja"
+            | "ok"
+            | "okay"
+            | "yes please"
+            | "yes pls"
+            | "yep pls"
+            | "sure thing"
+            | "go for it"
+            | "go ahead"
+            | "do it"
+            | "please do"
+            | "pls do"
+            | "ja takk"
+            | "kjør på"
+            | "gjør det"
+            | "gjerne"
+            | "ja gjerne"
+            | "gjør gjerne det"
+    )
+}
+#[test]
+fn informal_assent_is_bounded() {
+    for q in ["yes pls", "ja gjerne", "sure thing"] {
+        assert!(assent(q))
+    }
+    for q in ["sure about that", "ok but wait", "ja men nei"] {
+        assert!(!assent(q))
+    }
+}
 fn dialogue(history: &[crate::chat::Message]) -> Option<&'static str> {
     let (index, last) = history.iter().enumerate().rev().find(|(_, m)| {
         m.role == "user"
@@ -410,6 +447,13 @@ fn dialogue(history: &[crate::chat::Message]) -> Option<&'static str> {
             | "ikke den"
             | "not that"
             | "no leave it"
+            | "hold up"
+            | "wait"
+            | "pause"
+            | "vent litt"
+            | "vent"
+            | "not yet"
+            | "ikke ennå"
             | "never mind"
             | "nevermind"
             | "don t"
@@ -454,26 +498,7 @@ fn dialogue(history: &[crate::chat::Message]) -> Option<&'static str> {
     {
         return Some("\nThe user corrected the subject. Answer about the replacement using available evidence. Discard the rejected interpretation and pending proposals. No tool use was authorized by this correction.");
     }
-    if !matches!(
-        t.as_str(),
-        "yes"
-            | "go for it"
-            | "pls do"
-            | "please do"
-            | "kjør på"
-            | "gjerne"
-            | "yes please"
-            | "yeah"
-            | "yep"
-            | "yep pls"
-            | "ja"
-            | "ja takk"
-            | "ok"
-            | "okay"
-            | "go ahead"
-            | "do it"
-            | "gjør det"
-    ) {
+    if !assent(&t) {
         return None;
     }
     let prior = history[..index].last().filter(|m| m.role == "assistant");
@@ -635,22 +660,7 @@ fn accepted_offer(messages: &[crate::chat::Message]) -> bool {
     };
     last.role == "user"
         && last.content.len() <= 100
-        && matches!(
-            words(&last.content).join(" ").as_str(),
-            "yes"
-                | "yes please"
-                | "ja"
-                | "ja takk"
-                | "yep pls"
-                | "go ahead"
-                | "go for it"
-                | "kjør på"
-                | "gjerne"
-                | "please do"
-                | "pls do"
-                | "do it"
-                | "gjør det"
-        )
+        && assent(&words(&last.content).join(" "))
         && earlier
             .last()
             .is_some_and(|m| m.role == "assistant" && m.content.trim_end().ends_with('?'))
