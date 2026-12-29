@@ -1,4 +1,5 @@
 [
+  ["0.1.136", "Report inference and tool latency percentiles, buffer update transfers and streamline worker completion."],
   ["0.1.135", "Keep relevant lines in long outputs and reuse complete source chunks from partial indexes."],
   ["0.1.134", "Run persistent missions with ordered milestones, status, recovery and completion notices."],
   ["0.1.133", "Compare viewport captures across repairs and identify covered controls."],

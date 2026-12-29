@@ -295,7 +295,14 @@ pub fn receive() -> Result<Option<Resume>> {
         std::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port.parse::<u16>()?))?;
     stream.set_read_timeout(Some(Duration::from_secs(20)))?;
     stream.write_all(key.as_bytes())?;
-    let resume = serde_json::from_reader(stream)?;
+    let resume: Resume = serde_json::from_reader(std::io::BufReader::new(stream))?;
+    ensure!(
+        resume
+            .turns
+            .iter()
+            .all(|m| matches!(m.role.as_str(), "user" | "assistant")),
+        "Unexpected chat role"
+    );
     Ok(Some(resume))
 }
 pub fn switch(

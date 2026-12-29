@@ -487,3 +487,14 @@ Guest requests automatically use the macOS Secure Enclave, Windows Platform Cryp
 ### Optional guest hardware verification
 
 Set `HANASAND_GUEST_PIV_TOOL` to the absolute path of `yubico-piv-tool` to use a YubiKey with a factory F9 certificate and an on-card ECCP256 key in slot 9e configured for PIN-free signing. Each guest request sends the card and slot certificates (which can identify the card) and a signature over a fresh server challenge. The CLI never provisions keys. Unset the variable for ordinary guest access.
+
+## CLI 0.1.136
+
+Ask questions naturally in your language. The model receives the running client version and platform. Use `version` for an offline answer. Use `update` in chat to switch verified binaries between turns. Applications older than 0.1.128 must be relaunched once.
+
+- Save a project decision with `memory decision TEXT`, save a repair with `memory fix TEXT`, or look it up with `memory find WORD`. Keep secrets out of notes.
+- `impact PATH` reports likely references in importing files. These use source tokens and import names, so aliases and dynamic imports may be missed.
+- `/agents TASK | TASK` accepts up to eight assignments. In-process workers share model slots and can switch to diagnostic or integration roles. Explicit parallel Git jobs remain limited to four.
+- `/mission STEP | STEP` runs two to sixteen ordered milestones as one persistent signed-in goal. The model reports milestone completion. Use `/goals` to monitor. Existing turn limits and safe recovery boundaries apply.
+- Repeated visual audits report approximate screenshot changes for the same URL and viewport within a session. An image change does not itself prove correctness.
+- `timings` shows accumulated time and the 95th percentile of up to 256 samples per operation.

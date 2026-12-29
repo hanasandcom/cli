@@ -260,6 +260,7 @@ pub fn request_attached(
         return Ok(Some(text));
     }
     let latest = clean.last().context("No prompt")?.content.clone();
+    let inference_start = std::time::Instant::now();
     let answer = crate::guest::wait(move |stream| {
         if let Some(subject) = latest.strip_prefix("/3d ") {
             return scene_request(id, subject, &stream);
@@ -297,6 +298,7 @@ pub fn request_attached(
             Err(error) => Err(error),
         }
     })?;
+    crate::bench::record("inference", inference_start.elapsed());
     if let (Some(size), Some(reply)) = (measure, &answer.0) {
         let record = format!("INFERENCE {} {}\n", size, reply.content.len());
         std::io::Write::write_all(&mut std::io::stderr(), record.as_bytes())?;
