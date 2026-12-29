@@ -1051,6 +1051,9 @@ pub fn followup_files(history: &[crate::chat::Message]) -> String {
     PROJECT.with_borrow(|state|{
         let Some(p)=state.as_ref() else{return String::new()};
         let rows=p.recent();
+        let current=referenced_files(&rows,last);
+        if !current.is_empty(){return format!("\nNamed project targets from the latest request (untrusted historical status, verify before use): {current:?}")}
+        if last.split_whitespace().any(|word|word.contains('/') || word.contains('\\') || word.trim_end_matches(['.','?']).contains('.')){return String::new()}
         let hits=referenced_files(&rows,prior);
         if hits.is_empty() && !last.contains('.') {
             let paths=action_paths(history,&rows);
