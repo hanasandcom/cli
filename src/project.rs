@@ -157,6 +157,9 @@ pub fn open(root: &Path, account: &str) -> Result<()> {
         .as_ref()
         .and_then(|f| fs::read_to_string(f).ok())
         .unwrap_or_default();
+    if !crate::headless::active() && project_root(&root) {
+        MANIFEST_CONTEXT.with_borrow_mut(|cache| cache.prefetch(&root));
+    }
     PROJECT.with(|cell| {
         cell.replace(Some(Project {
             root,
@@ -698,7 +701,7 @@ pub fn command(prompt: &str) -> Result<bool> {
                 println!("Project notes cleared.");
             }
             "index" => {
-                MANIFEST_CONTEXT.with_borrow_mut(|c| c.prior = None);
+                MANIFEST_CONTEXT.with_borrow_mut(|c| *c = ManifestContext::default());
                 p.files = scan(&p.root);
                 p.matches = None;
                 p.indexed = true;
@@ -732,9 +735,32 @@ type Stamp = Option<(u64, std::time::SystemTime)>;
 #[derive(Default)]
 struct ManifestContext {
     prior: Option<(PathBuf, [Stamp; 3], Vec<String>)>,
+    pending: Option<std::sync::mpsc::Receiver<ManifestContext>>,
 }
 impl ManifestContext {
+    fn prefetch(&mut self, root: &Path) {
+        if self.pending.is_some() || self.prior.as_ref().is_some_and(|(path, _, _)| path == root) {
+            return;
+        }
+        let dir = root.to_owned();
+        let (tx, rx) = std::sync::mpsc::channel();
+        if std::thread::Builder::new()
+            .name("manifest-prefetch".into())
+            .spawn(move || {
+                let mut result = Self::default();
+                result.read(&dir);
+                let _ = tx.send(result);
+            })
+            .is_ok()
+        {
+            self.pending = Some(rx)
+        }
+    }
     fn read(&mut self, root: &Path) -> Vec<String> {
+        // Never wait on speculation. Recheck the root and stamps even on a hit.
+        if let Some(warm) = self.pending.take().and_then(|rx| rx.try_recv().ok()) {
+            self.prior = warm.prior;
+        }
         let stamps = MANIFESTS.map(|file| {
             let meta = root.join(file).symlink_metadata().ok()?;
             if !meta.is_file() {
@@ -751,6 +777,26 @@ impl ManifestContext {
         self.prior = Some((root.to_owned(), stamps, values.clone()));
         values
     }
+}
+#[test]
+fn stale_prefetch_is_rejected() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("requirements.txt");
+    fs::write(&path, "alpha")?;
+    let mut cache = ManifestContext::default();
+    cache.prefetch(dir.path());
+    let warm = cache
+        .pending
+        .take()
+        .unwrap()
+        .recv_timeout(std::time::Duration::from_secs(5))?;
+    assert_eq!(warm.prior.as_ref().unwrap().2, ["alpha"]);
+    let (tx, rx) = std::sync::mpsc::channel();
+    tx.send(warm).unwrap();
+    cache.pending = Some(rx);
+    fs::write(&path, "longer")?;
+    assert_eq!(cache.read(dir.path()), ["longer"]);
+    Ok(())
 }
 thread_local! {static MANIFEST_CONTEXT:RefCell<ManifestContext>=RefCell::default();}
 #[test]
@@ -1140,7 +1186,7 @@ pub fn after_change(path: &Path, result: String) -> String {
     let cmd = PROJECT.with(|cell| {
         let mut guard = cell.borrow_mut();
         let p = guard.as_mut()?;
-        MANIFEST_CONTEXT.with_borrow_mut(|c| c.prior = None);
+        MANIFEST_CONTEXT.with_borrow_mut(|c| *c = ManifestContext::default());
         p.indexed = false;
         p.matches = None;
         let _ = p.record(path, "");
