@@ -350,7 +350,7 @@ impl Project {
         let mut kept = Vec::new();
         let mut budget = 2048;
         for row in rows {
-            if row.len() + 1 <= budget {
+            if row.len() < budget {
                 budget -= row.len() + 1;
                 kept.push(row);
             }

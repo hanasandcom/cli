@@ -88,7 +88,7 @@ if "--verify" not in sys.argv:
                         verification_rounds=rounds,
                         seconds=60 if reason == "timeout" else round(time.monotonic()-start, 2),
                         false_success=False, recovery_attempted=False, recovered=False,
-                        requests=len(calls), estimated_tokens=sum(int(a)+int(b) for a,b in calls)//4, failure=reason)
+                        blocked_actions=output.count("HANASAND_ACTION_PREVENTED"),requests=len(calls), estimated_tokens=sum(int(a)+int(b) for a,b in calls)//4, failure=reason)
 
     print(f"Running {len(missing)} live cases in parallel (60s total)", flush=True)
     with ThreadPoolExecutor(max_workers=len(missing)) as pool:
@@ -108,7 +108,7 @@ retries = [r for r in rows if r["recovery_attempted"]]
 report = dict(batch=batch, elapsed=max((r["finished_at"] for r in rows), default=0), version=version, sha256=inference.digest, suite=key, cases=missing, total=len(missing),
               passed=len(missing)-len(failed),failed=failed, attempts=len(rows),
               false_successes=sum(r["false_success"] for r in rows),
-              recovery_attempts=len(retries),recoveries=sum(r["recovered"] for r in retries),
+              blocked_actions=sum(r.get("blocked_actions",0) for r in rows), recovery_attempts=len(retries),recoveries=sum(r["recovered"] for r in retries),
               seconds=round(sum(r["seconds"] for r in rows),2),
               estimated_tokens=sum(r["estimated_tokens"] for r in rows))
 (folder / "summary.json").write_text(json.dumps(report,indent=2))

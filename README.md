@@ -518,3 +518,9 @@ Name an SSH alias in a visibility question, then ask a follow-up such as “how 
 - Say “just explain” or “ikke kjør noe” to request an explanation without running a local model proposal.
 - Context compression ranks relevant past constraints and file references. Automatic repair notes require a changed source file and a passing rerun of the same check. Use `/forget learned` to clear learned notes.
 - Run `/agents Inspect API | Review UI | [after 1,2] Summarize findings`. Each dependency references an earlier assignment by number, starting at 1. Tasks start as soon as their prerequisites succeed and inference slots are available. Blocked dependents stop while independent work continues. Dependency batches share a workspace with serialized file claims so successors can see previous edits.
+
+### Context and inference limits
+
+The CLI supplies recent conversation context and matching literal SSH aliases to inference. An alias confirms local configuration only. A new target needs its own evidence. The CLI does not infer connectivity or permission to make changes from an earlier check. Explicit explanation-only requests block proposed actions. Release metrics count these blocked proposals under `blocked_actions`, which covers only this guard.
+
+Dependency context is cached between turns. Use `/index` to refresh after external project changes. Short client and host questions use smaller response budgets, and the local llama.cpp path requests prompt reuse. Cache hits and response times depend on the model server.

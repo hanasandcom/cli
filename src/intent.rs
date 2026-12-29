@@ -331,15 +331,43 @@ fn conversation_scope() {
     assert!(about_client("hvilken versjon er dette"));
     assert!(!about_client("what version of python am I running?"));
 }
-fn alias_in_prompt<'a>(text: &'a str, config: &str) -> Option<&'a str> {
-    let candidates = text
-        .split_whitespace()
+fn aliases(config: &str) -> std::collections::HashSet<String> {
+    let mut names = std::collections::HashSet::new();
+    for line in config.lines() {
+        let mut fields = line
+            .split('#')
+            .next()
+            .unwrap_or_default()
+            .split_whitespace();
+        if fields
+            .next()
+            .is_some_and(|k| k.eq_ignore_ascii_case("host"))
+        {
+            names.extend(fields.map(str::to_ascii_lowercase));
+        }
+    }
+    names
+}
+fn alias_in_prompt<'a>(
+    text: &'a str,
+    names: &std::collections::HashSet<String>,
+) -> Option<&'a str> {
+    text.split_whitespace()
         .map(|s| s.trim_matches(['?', ',', '!', '"', '\x60']))
         .filter(|s| {
             s.len() >= 2
                 && !matches!(
                     s.to_ascii_lowercase().as_str(),
                     "my" | "the"
+                        | "it"
+                        | "is"
+                        | "how"
+                        | "about"
+                        | "what"
+                        | "doing"
+                        | "that"
+                        | "and"
+                        | "check"
                         | "you"
                         | "can"
                         | "see"
@@ -356,21 +384,7 @@ fn alias_in_prompt<'a>(text: &'a str, config: &str) -> Option<&'a str> {
                 && s.bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
         })
-        .collect::<Vec<_>>();
-    for line in config.lines() {
-        let mut fields = line.split('#').next()?.split_whitespace();
-        if fields
-            .next()
-            .is_some_and(|k| k.eq_ignore_ascii_case("host"))
-        {
-            for name in fields {
-                if let Some(found) = candidates.iter().find(|c| c.eq_ignore_ascii_case(name)) {
-                    return Some(found);
-                }
-            }
-        }
-    }
-    None
+        .find(|s| names.contains(&s.to_ascii_lowercase()))
 }
 fn implicit_host(text: &str) -> bool {
     let t = words(text);
@@ -412,14 +426,26 @@ fn focus(turns: &[&str], config: &str) -> Option<String> {
     if !implicit_host(subject) && !host_question(subject) {
         return None;
     }
+    let names = aliases(config);
     let mut matches = Vec::new();
     for text in turns {
         for word in text.split_whitespace() {
-            if let Some(name) = alias_in_prompt(word, config) {
+            if let Some(name) = alias_in_prompt(word, &names) {
                 if !matches.iter().any(|s: &&str| s.eq_ignore_ascii_case(name)) {
                     matches.push(name)
                 }
             }
+        }
+        if matches.is_empty()
+            && ["what about ", "how about ", "hva med "]
+                .iter()
+                .any(|p| text.to_lowercase().starts_with(p))
+            && !matches!(
+                words(text).get(2).map(String::as_str),
+                Some("it" | "that" | "den" | "det")
+            )
+        {
+            return None;
         }
         if !matches.is_empty() {
             break;
@@ -443,6 +469,7 @@ fn implicit_subject_and_switch() {
     assert!(evidence("what about ovh?").unwrap().contains("[\"ovh\"]"));
     assert!(evidence("check it").unwrap().contains("inspur"));
     assert!(evidence("find public news").is_none());
+    assert!(evidence("what about unknown?").is_none());
     assert!(evidence("write a poem").is_none());
     assert!(focus(&["u see inspur and ovh?"], config)
         .unwrap()
@@ -477,11 +504,11 @@ pub fn alias_evidence(history: &[crate::chat::Message]) -> Option<String> {
 fn only_explicit_alias() {
     let config = "Host other Inspur\n HostName hidden.example.org\n User private\nHost *\n";
     assert_eq!(
-        alias_in_prompt("u see the inspur server?", config),
+        alias_in_prompt("u see the inspur server?", &aliases(config)),
         Some("inspur")
     );
     for prompt in ["see hidden.example.org", "see private", "see beta"] {
-        assert_eq!(alias_in_prompt(prompt, config), None)
+        assert_eq!(alias_in_prompt(prompt, &aliases(config)), None)
     }
 }
 pub fn guidance() -> String {

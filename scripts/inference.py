@@ -118,7 +118,7 @@ def record(name,ok,start,log='',false_success=False,attempts=0,session=None,exte
     repaired=bool(events and events[-1]=="REPAIRED")
     row=dict(case=name,session=session,verification_rounds=attempts,suite=suite,sha256=digest,passed=ok,seconds=round(time.time()-start,2),
              false_success=false_success,recovery_attempted=recovery,recovered=ok and (repaired or external_repair),external_repair=ok and external_repair,
-             requests=len(calls),estimated_tokens=sum(int(a)+int(b) for a,b in calls)//4)
+             blocked_actions=log.count("HANASAND_ACTION_PREVENTED"),requests=len(calls),estimated_tokens=sum(int(a)+int(b) for a,b in calls)//4)
     with Path(os.environ.get('HANASAND_CASE_METRICS','metrics.jsonl')).open('a') as f:
         f.write(json.dumps(row)+'\n')
 
