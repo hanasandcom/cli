@@ -92,9 +92,24 @@ impl Model {
                 "Choose a local Ollama model"
             );
         }
+        let mut body =
+            json!({"model":self.name,"messages":messages,"stream":true,"temperature":0.2});
+        if self.provider != "ollama" {
+            body["cache_prompt"] = json!(true);
+        }
+        if let Some(s) = messages
+            .as_array()
+            .and_then(|items| items.last())
+            .and_then(|m| m["content"].as_str())
+        {
+            let limit = crate::intent::budget(s);
+            if limit < 4200 {
+                body["max_tokens"] = json!(limit);
+            }
+        }
         let response = c
             .post(format!("{base}/v1/chat/completions"))
-            .json(&json!({"model":self.name,"messages":messages,"stream":true,"temperature":0.2}))
+            .json(&body)
             .send()
             .with_context(|| format!("Start {} on port {}", self.provider, self.port))?;
         ensure!(

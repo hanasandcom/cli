@@ -280,6 +280,25 @@ fn scope_before_actions() {
     assert!(action_hint("how's it doing?").contains("read-only"));
     assert!(action_hint("fix that").contains("multiple"));
 }
+pub fn budget(text: &str) -> usize {
+    if text.len() <= 280
+        && !text.contains('\n')
+        && (about_client(text) || host_question(text))
+        && !public(text)
+    {
+        1024
+    } else if text.len() <= 400 && answer_only(text) {
+        2048
+    } else {
+        4200
+    }
+}
+#[test]
+fn output_allowance() {
+    assert_eq!(budget("hvilken versjon er dette"), 1024);
+    assert_eq!(budget("Just explain the error"), 2048);
+    assert_eq!(budget("build a command line app"), 4200);
+}
 pub fn response_mode(messages: &[crate::chat::Message]) -> &'static str {
     let Some(last) = messages.last().filter(|m| m.role == "user") else {
         return "";

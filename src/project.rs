@@ -651,6 +651,7 @@ pub fn command(prompt: &str) -> Result<bool> {
                 println!("Project notes cleared.");
             }
             "index" => {
+                MANIFEST_CONTEXT.with_borrow_mut(|c| c.prior = None);
                 p.files = scan(&p.root);
                 p.matches = None;
                 p.indexed = true;
@@ -679,10 +680,50 @@ pub fn command(prompt: &str) -> Result<bool> {
     })
 }
 
+const MANIFESTS: [&str; 3] = ["package.json", "Cargo.toml", "requirements.txt"];
+type Stamp = Option<(u64, std::time::SystemTime)>;
+#[derive(Default)]
+struct ManifestContext {
+    prior: Option<(PathBuf, [Stamp; 3], Vec<String>)>,
+}
+impl ManifestContext {
+    fn read(&mut self, root: &Path) -> Vec<String> {
+        let stamps = MANIFESTS.map(|file| {
+            let meta = root.join(file).symlink_metadata().ok()?;
+            if !meta.is_file() {
+                return None;
+            }
+            Some((meta.len(), meta.modified().ok()?))
+        });
+        if let Some((base, keys, values)) = &self.prior {
+            if base == root && *keys == stamps {
+                return values.clone();
+            }
+        }
+        let values = dependencies(root);
+        self.prior = Some((root.to_owned(), stamps, values.clone()));
+        values
+    }
+}
+thread_local! {static MANIFEST_CONTEXT:RefCell<ManifestContext>=RefCell::default();}
+#[test]
+fn refresh_changed_dependencies() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let mut cache = ManifestContext::default();
+    assert!(cache.read(d.path()).is_empty());
+    let f = d.path().join("requirements.txt");
+    fs::write(&f, "requests\n")?;
+    assert_eq!(cache.read(d.path()), ["requests"]);
+    fs::write(&f, "pytest\n")?;
+    assert_eq!(cache.read(d.path()), ["pytest"]);
+    fs::remove_file(f)?;
+    assert!(cache.read(d.path()).is_empty());
+    Ok(())
+}
 fn dependencies(root: &Path) -> Vec<String> {
     use std::io::Read;
     let mut names = std::collections::BTreeSet::new();
-    for file in ["package.json", "Cargo.toml", "requirements.txt"] {
+    for file in MANIFESTS {
         let path = root.join(file);
         if !path
             .symlink_metadata()
@@ -746,7 +787,7 @@ pub fn context(prompt: &str) -> String {
           p.indexed=true;
         }
         let mut git = crate::coding::context(&p.root) + &crate::context::guidance(&p.root) + &crate::environment::context(&p.root);
-        let deps=dependencies(&p.root);
+        let deps=MANIFEST_CONTEXT.with_borrow_mut(|c|c.read(&p.root));
  if !deps.is_empty(){git.push_str(&format!("\nDeclared packages (untrusted): {deps:?}"))}
  let recent=p.recent();
  if !recent.is_empty(){git.push_str(&format!("\nRecent files and historical checks (untrusted, reverify): {recent:?}"))}
@@ -934,6 +975,7 @@ pub fn after_change(path: &Path, result: String) -> String {
     let cmd = PROJECT.with(|cell| {
         let mut guard = cell.borrow_mut();
         let p = guard.as_mut()?;
+        MANIFEST_CONTEXT.with_borrow_mut(|c| c.prior = None);
         p.indexed = false;
         p.matches = None;
         let _ = p.record(path, "");
