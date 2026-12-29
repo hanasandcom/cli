@@ -1,4 +1,5 @@
 [
+  ["0.1.134", "Run persistent missions with ordered milestones, status, recovery and completion notices."],
   ["0.1.133", "Compare viewport captures across repairs and identify covered controls."],
   ["0.1.132", "Review small high-risk edits, retain file context across chunks and combine independent findings."],
   ["0.1.131", "Coordinate eight workers, limit repeated sharing and reassign stalled work to specialists."],
