@@ -530,3 +530,13 @@ Dependency context is cached between turns. Use `/index` to refresh after extern
 Sign in with the same account and open the same conversation on each device. A new conversation has its own shared draft. The interactive CLI polls for changes about every two seconds while idle. It saves edits locally and syncs after a short pause. Ctrl+G opens a separate file prompt. Enter confirms the upload. Use /draft-clear to remove the shared text and files. If another device changes the draft during editing, the CLI keeps the local copy and warns before a further edit replaces the remote version.
 
 Guest, offline and remote-shell sessions do not sync drafts. A restored draft requires confirmation before submission. Slash commands and attachment paths are excluded from draft uploads. The CLI can stage six files of up to 3 MiB each. Sending from the CLI uses the existing image and document limits. Other file types can remain attached for another device.
+
+### Working across devices
+
+Use `/handoff NEXT STEP` in a signed-in conversation, then open the link on another device. In a terminal, use `/takeover URL` to review the latest exchange or `continue URL` to ask inference to resume. Conversation history travels with the chat. Files, credentials, shell state and running processes stay on the original host.
+
+* `/monitor on` creates a dedicated account chat for foreground tool events. Open its link on another device and refresh the conversation to see progress. The CLI posts action categories, status and durations, without raw command output. Stop with `/monitor off`.
+* `/approvals phone` asks for local consent to publish exact proposed commands, file edits and deployment profiles in the monitor chat. Keep the chat private. Never use it with secrets. Send the exact one-time Approve or Deny reply from your own account within two minutes. Unsent drafts cannot approve anything. A disconnect fails closed. Return to local review with `/approvals on`. Remote approval covers supported interactive local actions only.
+* `/background TASK` starts a local worker. `recovery on` enables login recovery from checkpoints. Keep the execution host available. Interrupted actions with uncertain effects require review.
+* `/memory share` previews decisions, fixes and service links for a private snapshot. Use `/memory import URL` in another local project to preview and merge. Imports leave existing decisions in place and reject conflicting service links.
+* `/agents [resource gpu] train | [resource gpu] test | [after 1,2] report` reserves a named resource within one team and waits for dependencies. Parallelism also respects model capacity.

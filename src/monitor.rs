@@ -101,6 +101,25 @@ fn decision(m: &serde_json::Value, owner: &str, code: &str) -> Option<bool> {
         None
     }
 }
+fn private_chat(chat: &serde_json::Value, id: &str, owner: &str) -> bool {
+    chat["id"] == id
+        && chat["ownerId"] == owner
+        && chat["isGroup"] == false
+        && chat["collaboration"]["role"] == "owner"
+        && chat["collaboration"]["seatCount"] == 0
+        && chat["archivedAt"].is_null()
+}
+#[test]
+fn reject_shared_or_archived() {
+    let mut chat = serde_json::json!({"id":"one","ownerId":"owner","isGroup":false,"collaboration":{"role":"owner","seatCount":0}});
+    assert!(private_chat(&chat, "one", "owner"));
+    assert!(!private_chat(&chat, "one", "other"));
+    chat["isGroup"] = true.into();
+    assert!(!private_chat(&chat, "one", "owner"));
+    chat["isGroup"] = false.into();
+    chat["archivedAt"] = "now".into();
+    assert!(!private_chat(&chat, "one", "owner"));
+}
 pub fn review(details: &str) -> Result<()> {
     ensure!(
         !crate::headless::active() && !crate::remote::active() && !crate::offline::active(),
@@ -108,19 +127,21 @@ pub fn review(details: &str) -> Result<()> {
     );
     ensure!(details.len() <= 6000, "Action too large to review remotely");
     let code = Uuid::new_v4().simple().to_string()[..12].to_string();
-    CHANNEL.with_borrow(|slot|->Result<()>{
+    CHANNEL.with_borrow(|slot| -> Result<()> {
  let c=slot.as_ref().ok_or_else(||anyhow::anyhow!("Monitor disconnected"))?;
  let path=std::env::current_dir()?;
  let request=format!("Requested in {path:?}\n{details}\nSend exactly Approve {code} or Deny {code} within 120 seconds.");
  ensure!(request==crate::printable(&request),"Unsafe display characters");
+ ensure!(private_chat(&c.cloud.review_chat(&c.id)?,&c.id,&c.account),"Approval requires a private, active owner chat");
  c.cloud.event(&c.id,&request)?;
  println!("Waiting for owner · https://hanasand.com/ai/{}",c.id);
  let start=Instant::now();
  loop{
  ensure!(!crate::interrupt::cancelled()&&start.elapsed().as_secs()<120,"Approval expired or cancelled");
  let chat=c.cloud.review_chat(&c.id)?;
- ensure!(chat["collaboration"]["role"]=="owner"&&chat["id"]==c.id,"Monitor ownership changed");
- if let Some(answer)=chat["messages"].as_array().and_then(|a|a.iter().rev().find_map(|m|decision(m,&c.account,&code))){
+ ensure!(private_chat(&chat,&c.id,&c.account),"Monitor ownership changed");
+ let latest=chat["messages"].as_array().and_then(|a|a.iter().rev().find(|m|m["role"]=="user"));
+ if let Some(answer)=latest.and_then(|m|decision(m,&c.account,&code)){
  ensure!(answer&&!crate::interrupt::cancelled()&&start.elapsed().as_secs()<120&&std::env::current_dir()?==path,"Approval declined, expired or workspace changed");
  return Ok(())
  }

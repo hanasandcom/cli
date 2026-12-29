@@ -10,7 +10,7 @@ from rotation import release_cases
 class RotationTests(unittest.TestCase):
     def test_stable_ten_case_groups(self):
         cases = list(range(50))
-        groups = [release_cases(cases, f"0.1.{v}") for v in range(147, 157)]
+        groups = [release_cases(cases, f"0.1.{v}") for v in range(158, 168)]
         self.assertEqual(groups[:5], groups[5:])
         self.assertTrue(all(len(group) == 10 for group in groups))
         self.assertEqual(sorted(sum(groups[:5], [])), cases)

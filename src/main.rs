@@ -1067,6 +1067,8 @@ Tab completes commands, paths, models and agent names. Up/Down recall prompts. A
 /queue run        Run in order
 /summary          Last turn · steps and explanations
 /handoff task ID  Pause and sync worker progress
+/approvals phone   Request one-time approvals in your private monitor chat
+/memory share      Export reviewed decisions, fixes and links · /memory import URL
 /monitor on|off   Share terminal status in a dedicated account chat
 /handoff [NOTE]   Sync workspace progress and show link
 /takeover URL     Open synced chat · continue URL resumes work
