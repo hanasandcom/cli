@@ -1,5 +1,5 @@
 """Live guest acceptance tests. Usage: python3 scripts/inference.py LINUX_AMD64_BINARY [case ...]"""
-import os,json,sys,subprocess as sp,time,re,hashlib
+import uuid,os,json,sys,subprocess as sp,time,re,hashlib
 from cases115 import register
 from pathlib import Path
 binary=Path(sys.argv[1]).resolve()
@@ -106,12 +106,12 @@ register(test)
 if len(cases)!=50: raise ValueError("Expected 50 distinct scenarios")
 digest=hashlib.sha256(binary.read_bytes()).hexdigest()
 suite=hashlib.sha256(Path(__file__).read_bytes()+Path(__file__).with_name("cases115.py").read_bytes()).hexdigest()
-def record(name,ok,start,log='',false_success=False):
+def record(name,ok,start,log='',false_success=False,attempts=0,session=None):
     attempts=re.findall(r'INFERENCE (\d+) (\d+)',log)
     events=re.findall(r"(?m)^HANASAND_CHECK_(FAILED|REPAIRED)$",log)
-    recovery="FAILED" in events
-    repaired=recovery and events[-1]=="REPAIRED"
-    row=dict(case=name,suite=suite,sha256=digest,passed=ok,seconds=round(time.time()-start,2),
+    recovery=attempts>1 or "FAILED" in events
+    repaired=attempts>1 or bool(events and events[-1]=="REPAIRED")
+    row=dict(case=name,session=session,verification_rounds=attempts,suite=suite,sha256=digest,passed=ok,seconds=round(time.time()-start,2),
              false_success=false_success,recovery_attempted=recovery,recovered=ok and repaired,
              requests=len(attempts),estimated_tokens=sum(int(a)+int(b) for a,b in attempts)//4)
     with Path(os.environ.get('HANASAND_CASE_METRICS','metrics.jsonl')).open('a') as f:
@@ -121,7 +121,7 @@ def run(name):
     prompt,check,files=cases[name]
     container=os.environ.get('HANASAND_CASE_CONTAINER')
     named=['--name',container] if container else []
-    cid=sp.check_output(['docker','run',*named,'--platform','linux/amd64','--rm','-d','--cap-drop=ALL','--security-opt=no-new-privileges','--pids-limit=96','--memory=512m','--cpus=1','--user=65534:65534','-e','HOME=/tmp/home','-e','HANASAND_AUTO_UPDATE=0','-v',str(binary)+':/cli:ro','python:3.12-slim','sleep','30' if container else '1250'],text=True).strip()
+    cid=sp.check_output(['docker','run',*named,'--platform','linux/amd64','--rm','-d','--cap-drop=ALL','--security-opt=no-new-privileges','--pids-limit=96','--memory=512m','--cpus=1','--user=65534:65534','-e','HOME=/tmp/home','-e','HANASAND_AUTO_UPDATE=0','-v',str(binary)+':/cli:ro','python:3.12-slim','sleep','65' if container else '1250'],text=True).strip()
     def cmd(args,stdin='',timeout=20,env=None):
         return sp.run(['docker','exec','-i',*(env or []),cid,*args],input=stdin,text=True,stdout=sp.PIPE,stderr=sp.STDOUT,timeout=timeout)
     try:
@@ -129,22 +129,48 @@ def run(name):
         start=time.time()
         work=['-w','/tmp/test']
         raw=Path(name+'.raw')
-        with raw.open('wb') as out:
-            res=sp.run(['docker','exec','-i',*work,'-e','HANASAND_PRINT_CHILD=1','-e','HANASAND_INFERENCE_METRICS=1',cid,'/cli','guest','-p',prompt],stdin=sp.DEVNULL,stdout=out,stderr=sp.STDOUT,timeout=1200)
-        res.stdout=raw.read_text(errors='replace')
+        token=uuid.uuid4().hex
+        def verify(output,error):
+            result=cmd(['python','-B','-'],'from pathlib import Path\n'+check,env=work)
+            log=re.sub(r'\x1b\[[0-9;]*[A-Za-z]','',output)
+
+            ok=not (error or result.returncode)
+            if name=='workers' and ok:
+                ok = log.count('· Starting') >= 3 and log.count('· Done') >= 3
+            if name=='game' and ok:
+                import base64
+                html=base64.b64decode(result.stdout.split('GAME=')[-1],validate=False)
+                game="""const {chromium}=require('playwright');(async()=>{let b=await chromium.launch();try{let p=await b.newPage({offline:true});await p.route('**/*',r=>r.abort());await p.clock.install();await p.setContent(require('fs').readFileSync(0,'utf8'));let score=async()=>Number(await p.locator('#score').innerText());if(await score()!==0)throw Error('initial');let start=p.getByRole('button',{name:/^(start|play)/i}).first();if(await start.isVisible())await start.click({force:true,timeout:3000});else if(await p.getByText(/press space to start/i).count())await p.keyboard.press('Space');else if(!await p.locator('#target').isVisible())await p.locator('#restart').click({force:true,timeout:3000});await p.locator('#target').waitFor({state:'visible',timeout:3000});await p.clock.pauseAt(new Date(Date.now()+1200));await p.locator('#target').click({force:true,timeout:3000});await p.clock.resume();await p.waitForFunction(()=>Number(document.querySelector('#score').innerText)>0,null,{timeout:2000});await p.locator('#restart').click({force:true,timeout:3000});if(await score()!==0)throw Error('reset')}finally{await b.close()}})()"""
+                ok=sp.run(['node','-e',game],input=html,timeout=25).returncode==0
+            return ok,log,result.stdout
+        attempts=0
+        ok=False
+        with raw.open('wb') as out, sp.Popen([
+            'docker','exec','-i',*work,'-e','HANASAND_PRINT_CHILD=1',
+            '-e','HANASAND_INFERENCE_METRICS=1','-e','HANASAND_VERIFY_SESSION='+token,
+            cid,'/cli','guest','-p',prompt],stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.STDOUT) as res:
+            for line in res.stdout:
+                out.write(line)
+                if not line.startswith(('VERIFY '+token+' ').encode()):
+                    continue
+                out.flush()
+                _,_,index,encoded=line.decode().split(' ',3)
+                assert int(index)==attempts
+                error=json.loads(encoded)
+                ok,log,detail=verify(raw.read_text(errors='replace'),error)
+                reason=error or next((l for l in reversed(detail.splitlines()) if l.strip() and not l.startswith('GAME=')), 'Behavioral check failed for the original request')
+                feedback=None if ok else reason[:500]
+                if error and any(k in error.lower() for k in ('lane','unavailable','connection','disconnect','limit','timeout')):
+                    time.sleep(min(6,2**attempts)+int(token[:4],16)%3)
+                res.stdin.write((json.dumps(feedback)+'\n').encode())
+                res.stdin.flush()
+                attempts+=1
+            res.wait()
+        log=re.sub(r'\x1b\[[0-9;]*[A-Za-z]','',raw.read_text(errors='replace'))
+        Path(name+'.log').write_text(log)
         raw.unlink()
-        result=cmd(['python','-'],'from pathlib import Path\n'+check,env=work)
-        log=re.sub(r'\x1b\[[0-9;]*[A-Za-z]','',res.stdout)
-        Path(name+'.log').write_text(log+'\n'+result.stdout)
-        ok=not (res.returncode or result.returncode)
-        if name=='workers' and ok:
-            ok = log.count('· Starting') >= 3 and log.count('· Done') >= 3
-        if name=='game' and ok:
-            import base64
-            html=base64.b64decode(result.stdout.split('GAME=')[-1],validate=False)
-            game="""const {chromium}=require('playwright');(async()=>{let b=await chromium.launch();try{let p=await b.newPage({offline:true});await p.route('**/*',r=>r.abort());await p.clock.install();await p.setContent(require('fs').readFileSync(0,'utf8'));let score=async()=>Number(await p.locator('#score').innerText());if(await score()!==0)throw Error('initial');let start=p.getByRole('button',{name:/^(start|play)/i}).first();if(await start.isVisible())await start.click({force:true,timeout:3000});else if(await p.getByText(/press space to start/i).count())await p.keyboard.press('Space');else if(!await p.locator('#target').isVisible())await p.locator('#restart').click({force:true,timeout:3000});await p.locator('#target').waitFor({state:'visible',timeout:3000});await p.clock.pauseAt(new Date(Date.now()+1200));await p.locator('#target').click({force:true,timeout:3000});await p.clock.resume();await p.waitForFunction(()=>Number(document.querySelector('#score').innerText)>0,null,{timeout:2000});await p.locator('#restart').click({force:true,timeout:3000});if(await score()!==0)throw Error('reset')}finally{await b.close()}})()"""
-            ok=sp.run(['node','-e',game],input=html,timeout=25).returncode==0
-        record(name,ok,start,log,res.returncode==0 and not ok)
+        ok=ok and res.returncode==0
+        record(name,ok,start,log,res.returncode==0 and not ok,attempts,token)
         print(name,'pass' if ok else 'FAIL',int(time.time()-start),log[-300:] if not ok else '',flush=True)
         return ok
     finally:

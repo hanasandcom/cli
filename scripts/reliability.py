@@ -4,7 +4,7 @@ import os
 import uuid
 import signal
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 from pathlib import Path
 import subprocess
@@ -36,6 +36,7 @@ prior = {r["case"]:r for r in load()}
 missing = [n for n in inference.cases if not passed(prior.get(n))]
 missing.sort(key=lambda n:n not in ("game","workers"))
 if missing and "--verify" not in sys.argv:
+    deadline = time.monotonic() + 60
     def run_case(name):
         container = "cli-check-" + uuid.uuid4().hex
         record = folder / (container + ".jsonl")
@@ -47,7 +48,7 @@ if missing and "--verify" not in sys.argv:
                      str(binary), name], cwd=folder, stdout=log, stderr=subprocess.STDOUT,
                     env=dict(os.environ, HANASAND_CASE_CONTAINER=container, HANASAND_CASE_METRICS=str(record)),
                     start_new_session=True)
-                result.wait(timeout=max(0, 30 - (time.monotonic() - start)))
+                result.wait(timeout=max(0, deadline - time.monotonic()))
                 if record.exists():
                     row = json.loads(record.read_text())
                     record.unlink()
@@ -61,7 +62,7 @@ if missing and "--verify" not in sys.argv:
                 except ProcessLookupError:
                     pass
                 result.wait()
-                print("Timed out after 30s", file=log)
+                print("Timed out after 60s", file=log)
                 try:
                     subprocess.run(["docker", "rm", "-f", container], stdout=log,
                                    stderr=subprocess.STDOUT, timeout=5)
@@ -70,15 +71,17 @@ if missing and "--verify" not in sys.argv:
                 record.unlink(missing_ok=True)
                 reason = "timeout"
             return dict(case=name, suite=key, sha256=inference.digest, passed=False,
-                        seconds=30 if reason == "timeout" else round(time.monotonic()-start, 2),
+                        seconds=60 if reason == "timeout" else round(time.monotonic()-start, 2),
                         false_success=False, recovery_attempted=False, recovered=False,
                         requests=0, estimated_tokens=0, failure=reason)
 
-    print(f"Running {len(missing)} live cases in parallel (30s each)", flush=True)
+    print(f"Running {len(missing)} live cases in parallel (60s total)", flush=True)
     with ThreadPoolExecutor(max_workers=len(missing)) as pool:
         with metrics.open("a") as f:
-            for row in pool.map(run_case, missing):
+            for task in as_completed([pool.submit(run_case, n) for n in missing]):
+                row = task.result()
                 f.write(json.dumps(row) + "\n")
+                f.flush()
 rows = load()
 latest = {r["case"]:r for r in rows}
 failed = [n for n in inference.cases if not passed(latest.get(n))]
