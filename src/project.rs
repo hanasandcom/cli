@@ -1102,8 +1102,38 @@ pub(crate) fn test_command(root: &Path, path: &Path) -> Option<&'static str> {
 }
 
 pub(crate) fn verified_report(cmd: &str, report: String) -> String {
-    if !report.starts_with("Success\n") {
+    if !(report.starts_with("Success\n") || report.starts_with("Exit 0\n"))
+        || cmd.contains([';', '|', '&', '\n'])
+    {
         return report;
+    }
+    let cmd = cmd.trim();
+    let runner = cmd.split_whitespace().next().unwrap_or_default();
+    let summary = report.lines().rev().take(12).map(str::trim);
+    let contradicted = if cmd.starts_with("cargo test") {
+        summary
+            .clone()
+            .any(|line| line.starts_with("test result: FAILED."))
+    } else if runner == "pytest"
+        || cmd.starts_with("python -m pytest")
+        || cmd.starts_with("python3 -m pytest")
+    {
+        summary.clone().any(|line| {
+            line.trim_matches(['=', ' '])
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .windows(2)
+                .any(|pair| {
+                    pair[0].parse::<usize>().is_ok_and(|n| n > 0)
+                        && pair[1].trim_end_matches(',') == "failed"
+                        && line.contains(" in ")
+                })
+        })
+    } else {
+        false
+    };
+    if contradicted {
+        return format!("Test runner failed: zero exit status conflicts with the failure summary. Inspect the failing assertion and runner configuration, repair within scope and verify before reporting success.\n{report}");
     }
     let empty = if cmd.contains("unittest discover") {
         report.contains("Ran 0 tests in ")
@@ -1124,6 +1154,13 @@ pub(crate) fn verified_report(cmd: &str, report: String) -> String {
             && !report
                 .lines()
                 .any(|s| s.starts_with("ok\t") || s.starts_with("ok "))
+    } else if runner == "pytest"
+        || cmd.starts_with("python -m pytest")
+        || cmd.starts_with("python3 -m pytest")
+    {
+        summary
+            .clone()
+            .any(|s| s.trim_matches(['=', ' ']).starts_with("no tests ran in "))
     } else if cmd.ends_with(" test") {
         report
             .lines()
@@ -1139,6 +1176,20 @@ pub(crate) fn verified_report(cmd: &str, report: String) -> String {
 }
 #[test]
 fn reject_empty_suites_but_allow_empty_subtargets() {
+    for (cmd, body) in [
+        ("cargo test", "test result: FAILED. 2 passed"),
+        ("pytest -q", "1 failed, 2 passed in 0.25s"),
+        ("python3 -m pytest", "no tests ran in 0.2s"),
+    ] {
+        assert!(crate::chat::check_failed(&verified_report(
+            cmd,
+            format!("Exit 0\n{body}")
+        )))
+    }
+    assert_eq!(
+        verified_report("echo example", "Exit 0\n1 failed in 1s".into()),
+        "Exit 0\n1 failed in 1s"
+    );
     for (cmd, out) in [
         ("go test ./...", "? foo [no test files]"),
         ("cargo test --offline --quiet", "running 0 tests"),

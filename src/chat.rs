@@ -908,6 +908,12 @@ pub fn respond(
                 .trim(),
         )
         .unwrap_or_default();
+        if !tool_failed && kind["action"] == "run" {
+            result = crate::project::verified_report(
+                kind["command"].as_str().unwrap_or_default(),
+                result,
+            );
+        }
         if !tool_failed && !check_failed(&result) && kind["action"] != "plan" {
             crate::plan::record(
                 kind["action"].as_str().unwrap_or_default(),
