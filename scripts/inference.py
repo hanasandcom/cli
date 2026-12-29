@@ -1,4 +1,4 @@
-"""Live authenticated acceptance tests. Usage: python3 scripts/inference.py LINUX_AMD64_BINARY [case ...]"""
+"""Live authenticated acceptance tests. Usage: python3 scripts/inference.py RELEASE_DIR/LINUX_BINARY [case ...]"""
 import uuid,os,json,sys,subprocess as sp,time,re,hashlib
 from cases115 import register
 from pathlib import Path
@@ -238,7 +238,15 @@ print(digest.hexdigest())
         sp.run(['docker','stop','-t','0',cid],stdout=sp.DEVNULL)
 if __name__=='__main__':
     results=[]
-    for name in sys.argv[2:] or cases:
+    from rotation import release_cases
+    version = binary.parent.name
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        raise SystemExit("Use a binary in its versioned release directory")
+    allowed = release_cases(cases, version)
+    selected = sys.argv[2:] or allowed
+    if len(selected) > 10 or not set(selected).issubset(allowed):
+        raise SystemExit("Only this release's 10 assigned cases are allowed")
+    for name in selected:
         start=time.time()
         try: results.append(run(name))
         except Exception as e:

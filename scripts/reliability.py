@@ -1,4 +1,4 @@
-"""Run a rotating release group or an explicit full load test."""
+"""Run only the ten cases assigned to this release."""
 import hashlib
 import platform
 import re
@@ -12,6 +12,8 @@ from pathlib import Path
 import subprocess
 import sys
 
+if len(sys.argv) < 3 or sys.argv[3:] not in ([], ["--verify"]):
+    raise SystemExit("Only the 10-case release rotation is allowed. Usage: reliability.py PUBLIC_DIR VERSION [--verify]")
 root = Path(sys.argv[1]).resolve()
 version = sys.argv[2]
 arch = "arm64" if platform.machine().lower() in ("arm64", "aarch64") else "amd64"
@@ -36,23 +38,12 @@ def passed(row):
     return row and row["passed"] and row["requests"] > 0 and not row["false_success"]
 
 from rotation import release_cases
-full = "--all" in sys.argv
-missing = list(inference.cases) if full else release_cases(inference.cases, version)
-if full:
-    folder = folder / "full"
-    folder.mkdir(exist_ok=True)
-    metrics = folder / "metrics.jsonl"
-
-def load_window(phase):
-    subprocess.run(["ssh", "-o", "BatchMode=yes", "inspur", "sh", "hanasand/scripts/cli-load-window.sh", phase, batch],
-                   check=True, timeout=6)
+missing = release_cases(inference.cases, version)
+if len(missing) != 10:
+    raise SystemExit("Expected exactly 10 release cases")
 
 if "--verify" not in sys.argv:
     batch = uuid.uuid4().hex
-    if full:
-        import atexit
-        load_window("start")
-        atexit.register(load_window, "end")
     batch_start = time.monotonic()
     deadline = time.monotonic() + 60
     def run_case(name):
