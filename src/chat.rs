@@ -392,16 +392,60 @@ fn request_body(
     )
 }
 
+// Recognize a final Python runner after file creation or a directory change.
+// Never execute, rewrite or replay any part of the submitted command here.
+fn python_runner(command: &str) -> &str {
+    let last = command
+        .trim()
+        .lines()
+        .next_back()
+        .unwrap_or_default()
+        .trim();
+    let runner = match last.split_once("&&") {
+        Some((directory, runner))
+            if directory.trim().strip_prefix("cd ").is_some_and(|p| {
+                !p.is_empty()
+                    && p.bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || b"./_-".contains(&c))
+            }) =>
+        {
+            runner.trim()
+        }
+        Some(_) => return "",
+        None => last,
+    };
+    if runner.contains([';', '|', '&', '>', '<', '$', '\x60']) {
+        return "";
+    }
+    runner
+}
 fn missing_pytest(command: &str, report: &str) -> bool {
-    let last = command.trim().lines().last().unwrap_or_default().trim();
-    let mut words = last.split_whitespace();
+    let mut words = python_runner(command).split_whitespace();
     matches!(words.next(), Some("python" | "python3"))
         && words.next() == Some("-m")
         && words.next() == Some("pytest")
         && report.trim_end().ends_with(": No module named pytest")
 }
+#[test]
+fn runner_after_workspace_setup() {
+    let ok = "Success\nRan 4 tests in 0.003s\n\nOK";
+    assert!(passed_python_suite(
+        "cd /tmp/test && python -m unittest tests.test_ledger -v",
+        ok
+    ));
+    assert!(passed_python_suite(
+        "set -e\ncat > a <<'EOF'\nx\nEOF\npython3 -m unittest",
+        ok
+    ));
+    assert!(!passed_python_suite("echo ok && python -m unittest", ok));
+    assert!(!passed_python_suite("python -m unittest || echo OK", ok));
+    assert!(!passed_python_suite(
+        "cd a && python -m unittest",
+        "Success\nRan 0 tests in 0s\n\nOK"
+    ));
+}
 fn passed_python_suite(command: &str, report: &str) -> bool {
-    let mut words = command.split_whitespace();
+    let mut words = python_runner(command).split_whitespace();
     if !matches!(words.next(), Some("python" | "python3")) || words.next() != Some("-m") {
         return false;
     }
