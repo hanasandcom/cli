@@ -463,7 +463,7 @@ fn coordinate(
                                     };
                                 let previous = worker.name.clone();
                                 worker.name = format!("{} · {specialist}", names[index]);
-                                worker.history[0].content.push_str(&format!("\\nTake over {previous}'s unresolved assignment as {specialist}. Retain its original scope and file ownership. Use peer evidence to change approach, never repeat side effects. Report a blocker if ownership is disputed."));
+                                worker.history[0].content.push_str(&format!("\nTake over {previous}'s unresolved assignment as {specialist}. Retain its original scope and file ownership. Use peer evidence to change approach, never repeat side effects. Report a blocker if ownership is disputed."));
                                 worker.log("Reassigned", specialist);
                                 board.note(index, &previous, "Handoff", specialist);
                             }
