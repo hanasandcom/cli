@@ -18,7 +18,7 @@ struct Project {
     matches: Option<(Vec<String>, String)>,
     automatic: bool,
     attempts: usize,
-    failed_check: Option<(&'static str, &'static str)>,
+    failed_checks: std::collections::BTreeMap<(PathBuf, String), (String, [u8; 32])>,
 }
 
 thread_local! {
@@ -167,7 +167,7 @@ pub fn open(root: &Path, account: &str) -> Result<()> {
             matches: None,
             automatic: true,
             attempts: 0,
-            failed_check: None,
+            failed_checks: Default::default(),
         }))
     });
     Ok(())
@@ -356,6 +356,48 @@ impl Project {
             }
         }
         kept.join("\n")
+    }
+    fn observe_check(&mut self, path: &Path, cmd: &str, report: &str) -> Result<()> {
+        let path = path.canonicalize()?;
+        let local = path.strip_prefix(&self.root)?;
+        if !path.is_file() || path.metadata()?.len() > 2_097_152 || !safe_note(cmd) {
+            return Ok(());
+        }
+        let Some(ext) = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .filter(|s| s.len() <= 12 && s.chars().all(char::is_alphanumeric))
+        else {
+            return Ok(());
+        };
+        let key = (local.to_owned(), cmd.to_owned());
+        if crate::chat::check_failed(report) && !unavailable(report) {
+            if self.failed_checks.len() >= 32 {
+                self.failed_checks.pop_first();
+            }
+            self.failed_checks.insert(
+                key,
+                (
+                    category(report).to_string(),
+                    Sha256::digest(fs::read(&path)?).into(),
+                ),
+            );
+        } else if report.starts_with("Success\n") {
+            let Some((reason, prior)) = self.failed_checks.remove(&key) else {
+                return Ok(());
+            };
+            if Sha256::digest(fs::read(&path)?)[..] == prior {
+                return Ok(());
+            }
+            let hint = match reason.as_str() {
+                "assertion" => "compare expected and observed values against the contract",
+                "imports" => "check manifest and module resolution before editing imports",
+                "type mismatch" => "compare caller and callee types before changing the interface",
+                _ => "inspect the first failing diagnostic before editing",
+            };
+            self.learn(&format!("verified {ext} {reason}"),&format!("After {reason} in {ext}, a changed file passed {cmd}. Next time {hint}. Reverify."))?;
+        }
+        Ok(())
     }
     fn learn(&mut self, tag: &str, text: &str) -> Result<()> {
         let prefix = format!("[learned {tag}] ");
@@ -942,24 +984,10 @@ pub fn after_change(path: &Path, result: String) -> String {
     }
     PROJECT.with_borrow_mut(|slot| {
         if let Some(p) = slot {
-            if crate::chat::check_failed(&report) {
-                p.failed_check = Some((cmd, category(&report)))
-            } else if report.starts_with("Success") {
+            if report.starts_with("Success") {
                 let _ = p.record(path, cmd);
-                if let Some((prior, reason)) =
-                    p.failed_check.take().filter(|(prior, _)| *prior == cmd)
-                {
-                    let ext = path
-                        .extension()
-                        .and_then(|s| s.to_str())
-                        .filter(|s| s.len() <= 12 && s.chars().all(char::is_alphanumeric))
-                        .unwrap_or("source");
-                    let _ = p.learn(
-                        &format!("check {ext}"),
-                        &format!("After {reason} in {ext}, verified with {prior}"),
-                    );
-                }
             }
+            let _ = p.observe_check(path, cmd, &report);
         }
     });
     format!("{result}\n{report}")
@@ -972,6 +1000,29 @@ pub fn automatic() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn learn_only_verified_changes() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        open(d.path(), "")?;
+        let f = d.path().join("lib.rs");
+        fs::write(&f, "before")?;
+        PROJECT.with_borrow_mut(|s| -> Result<()> {
+            let p = s.as_mut().unwrap();
+            let fail = "exit status: 1\nassertion failed: sensitive details";
+            let ok = "Success\n1 passed";
+            p.observe_check(&f, "cargo test", fail)?;
+            p.observe_check(&f, "cargo test", ok)?;
+            assert!(p.notes.is_empty());
+            p.observe_check(&f, "cargo test", fail)?;
+            fs::write(&f, "after")?;
+            p.observe_check(&f, "cargo check", ok)?;
+            assert!(p.notes.is_empty());
+            p.observe_check(&f, "cargo test", ok)?;
+            assert!(p.notes.contains("verified rs assertion"));
+            assert!(!p.notes.contains("sensitive"));
+            Ok(())
+        })
+    }
     #[test]
     fn map_roundtrip() -> Result<()> {
         let d = tempfile::tempdir()?;

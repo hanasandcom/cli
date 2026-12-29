@@ -1,4 +1,5 @@
 [
+  ["0.1.151", "Learn scoped repair guidance only after the same check passes against changed source without storing raw logs."],
   ["0.1.150", "Rank earlier constraints, relevant file excerpts and project links within bounded context budgets."],
   ["0.1.149", "Separate explanations from actions and resolve ambiguous health and repair follow-ups before changes."],
   ["0.1.148", "Store project service, repository and server links with targeted recall and independent removal."],
