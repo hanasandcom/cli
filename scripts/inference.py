@@ -109,7 +109,7 @@ suite=hashlib.sha256(Path(__file__).read_bytes()+Path(__file__).with_name("cases
 def record(name,ok,start,log='',false_success=False,attempts=0,session=None):
     calls=re.findall(r'INFERENCE (\d+) (\d+)',log)
     events=re.findall(r"(?m)^HANASAND_CHECK_(FAILED|REPAIRED)$",log)
-    recovery=attempts>1 or "FAILED" in events
+    recovery="FAILED" in events
     repaired=bool(events and events[-1]=="REPAIRED")
     row=dict(case=name,session=session,verification_rounds=attempts,suite=suite,sha256=digest,passed=ok,seconds=round(time.time()-start,2),
              false_success=false_success,recovery_attempted=recovery,recovered=ok and repaired,
@@ -127,7 +127,7 @@ def run(name):
     token=uuid.uuid4().hex
     cid=container or 'cli-check-'+token
     bootstrap="import os,sys,json\nfrom pathlib import Path\nPath('/tmp/test').mkdir()\nos.chdir('/tmp/test')\nfor n,v in json.loads(sys.argv[1]).items():\n p=Path(n); p.parent.mkdir(exist_ok=True,parents=True); p.write_text(v)\nprint('FIXTURE_READY',flush=True)\nos.execv('/cli',['/cli','guest','-p',sys.argv[2]])\n"
-    launch=['docker','run','-i','--name',cid,'--platform','linux/'+arch,'--rm','--cap-drop=ALL','--security-opt=no-new-privileges','--pids-limit=96','--memory=512m','--cpus=1','--user=65534:65534','-e','HOME=/tmp/home','-e','HANASAND_AUTO_UPDATE=0','-v',str(binary)+':/cli:ro','-e','HANASAND_PRINT_CHILD=1','-e','HANASAND_INFERENCE_METRICS=1','-e','HANASAND_VERIFY_SESSION='+token,'python:3.12-slim','python','-c',bootstrap,json.dumps(files),prompt]
+    launch=['docker','run','-i','--name',cid,'--platform','linux/'+arch,'--rm','--cap-drop=ALL','--security-opt=no-new-privileges','--pids-limit=96','--memory=512m','--cpus=1','--user=65534:65534','-e','HOME=/tmp/home','-e','HANASAND_AUTO_UPDATE=0','-v',str(binary)+':/cli:ro','-e','HANASAND_PRINT_CHILD=1','-e','HANASAND_MODEL=hanasand-inspur','-e','HANASAND_COMPACT=1','-e','HANASAND_INFERENCE_METRICS=1','-e','HANASAND_VERIFY_SESSION='+token,'python:3.12-slim','python','-c',bootstrap,json.dumps(files),prompt]
     def cmd(args,stdin='',timeout=20,env=None):
         return sp.run(['docker','exec','-i',*(env or []),cid,*args],input=stdin,text=True,stdout=sp.PIPE,stderr=sp.STDOUT,timeout=timeout)
     try:
@@ -164,7 +164,7 @@ def run(name):
                 ok,log,detail=verify(raw.read_text(errors='replace'),error)
                 reason=error or next((l for l in reversed(detail.splitlines()) if l.strip() and not l.startswith('GAME=')), 'Behavioral check failed for the original request')
                 feedback=None if ok else reason[:500]
-                if error and any(k in error.lower() for k in ('lane','unavailable','connection','disconnect','limit','timeout')):
+                if error and any(k in error.lower() for k in ('lane','unavailable','connection','disconnect','limit','timeout','busy')):
                     time.sleep(min(6,2**attempts)+int(token[:4],16)%3)
                 res.stdin.write((json.dumps(feedback)+'\n').encode())
                 res.stdin.flush()

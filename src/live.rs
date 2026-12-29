@@ -180,7 +180,16 @@ fn exchange(
     let turn = Uuid::new_v4().to_string();
     let mut sent = false;
     let retry = alternate.is_none() && reconnect;
-    let chosen = alternate.unwrap_or_else(crate::usage::selected);
+    let chosen = alternate.unwrap_or_else(|| {
+        if crate::headless::active() && !scene {
+            if let Ok(model) = std::env::var("HANASAND_MODEL") {
+                if !model.trim().is_empty() && model != "auto" {
+                    return model;
+                }
+            }
+        }
+        crate::usage::selected()
+    });
     let estimate = crate::usage::estimate(&messages);
     let mut output = Message::new("assistant", String::new());
     let mut visible = None;
