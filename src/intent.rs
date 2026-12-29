@@ -368,9 +368,26 @@ fn dialogue(history: &[crate::chat::Message]) -> Option<&'static str> {
     ) {
         return Some("\nThe user declined or stopped the proposed work. Respond briefly in their language. Do not perform actions, continue an earlier task, plan or delegate.");
     }
+    if matches!(
+        t.as_str(),
+        "what s next"
+            | "whats next"
+            | "what next"
+            | "what should we do next"
+            | "hva nå"
+            | "hva blir neste"
+            | "hva er neste steg"
+    ) {
+        return Some("\nRecommend the next step based on progress and unresolved work. This is a request for advice. Do not execute, delegate or repeat completed work.");
+    }
     if !matches!(
         t.as_str(),
         "yes"
+            | "go for it"
+            | "pls do"
+            | "please do"
+            | "kjør på"
+            | "gjerne"
             | "yes please"
             | "yeah"
             | "yep"
@@ -911,4 +928,19 @@ fn scoped_pair_reference() {
     assert!(resolve("the latter").unwrap().contains("[\"beta\"]"));
     assert!(focus(&["the other one", "can u see alpha and beta?"], config).is_none());
     assert!(focus(&["the former", "can u see alpha beta gamma?"], config).is_none());
+}
+
+#[test]
+fn advice_and_assent() {
+    use crate::chat::Message;
+    let ask = |a: &str, q: &str| {
+        forbid_actions(&[
+            Message::new("assistant", a.into()),
+            Message::new("user", q.into()),
+        ])
+    };
+    assert!(ask("Done.", "what's next?"));
+    assert!(ask("Test or deploy?", "go for it"));
+    assert!(!ask("Skal jeg teste?", "kjør på"));
+    assert!(ask("Done.", "pls do"));
 }
