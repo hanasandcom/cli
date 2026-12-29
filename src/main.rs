@@ -69,6 +69,7 @@ fn show_preview(msg: &chat::Message) {
 }
 mod infra;
 mod input;
+mod intent;
 mod interrupt;
 mod inventory;
 mod sync;

@@ -130,7 +130,17 @@ fn continuation(messages: &mut Value, prefix: &str, visible: Option<bool>, effec
     items.push(json!({"role":"user","content":"Continue the interrupted answer exactly where it stopped. Only send remaining text. Do not repeat prior text, call tools or take any action."}));
     true
 }
+fn request_can_recover(messages: &Value) -> bool {
+    !crate::intent::local(messages)
+        && !(crate::headless::active() && std::env::var("HANASAND_COMPACT").as_deref() == Ok("1"))
+        && messages
+            .as_array()
+            .and_then(|m| m.last())
+            .and_then(|m| m["content"].as_str())
+            .is_some_and(|s| !crate::intent::public(s) && !s.starts_with("Local result"))
+}
 enum Route {
+    Local,
     Retry(String),
     Resume(String),
 }
@@ -289,8 +299,10 @@ fn exchange(
                 let mut request = json!({"type":"prompt_request","scene3d":scene,"messages":messages,"conversationId":id,"assistantMessageId":turn,"priority":"normal","temperature":0.25});
                 if !anonymous
                     && !scene
-                    && crate::headless::active()
-                    && std::env::var("HANASAND_COMPACT").as_deref() == Ok("1")
+                    && (matches!(alternate, Some(Route::Local))
+                        || crate::intent::local(&messages)
+                        || (crate::headless::active()
+                            && std::env::var("HANASAND_COMPACT").as_deref() == Ok("1")))
                 {
                     request["localActions"] = json!(true);
                 }
@@ -333,6 +345,19 @@ fn exchange(
                 let _ = ws.close(None);
                 stream.send(String::new())?;
                 return exchange(id, messages, scene, stream, false, Some(next));
+            }
+            "prompt_error" if e["error"] == crate::intent::NO_SOURCE => {
+                if retry
+                    && !effects
+                    && !anonymous
+                    && output.content.is_empty()
+                    && !crate::interrupt::cancelled()
+                    && request_can_recover(&messages)
+                {
+                    let _ = ws.close(None);
+                    return exchange(id, messages, false, stream, false, Some(Route::Local));
+                }
+                bail!("{}", crate::intent::SOURCE_HELP)
             }
             "prompt_error" => bail!(
                 "{}",
