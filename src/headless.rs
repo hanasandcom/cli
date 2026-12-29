@@ -81,7 +81,7 @@ New file: {"action":"create","path":"...","content":"..."}
 Changes or explicit tests: {"action":"run","command":"set -e; ..."}
 Inspect: {"action":"read","path":"..."}
 Requested workers: {"action":"delegate","tasks":["Role :: assignment","Role :: assignment"]}
-Use the fewest tokens possible. Aim for under 200 tokens. Use consistent return types for all collection entries including singleton groups. Write concise functional code, minify assets, avoid comments and blank lines. Combine writes and requested tests in one shell command with quoted heredocs. Use only installed dependencies. Every successful write or command is independently verified. If verification fails correct the cause in place. Never repeat a successful check."#.to_owned();
+Use the fewest tokens possible. Aim for under 200 tokens. Preserve the requested types and output shape across edge cases. For self-checks use small deterministic examples with independently known answers, not guessed constants or huge literal tables. Write concise functional code, minify assets, avoid comments and blank lines. Combine writes and requested tests in one shell command with quoted heredocs. Use only installed dependencies. Every successful write or command is independently verified. If verification fails correct the cause in place. Never repeat a successful check."#.to_owned();
     }
     if let Some(paths) = env::var_os("HANASAND_INPUT_FILES") {
         env::remove_var("HANASAND_INPUT_FILES");
