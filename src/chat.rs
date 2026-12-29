@@ -210,11 +210,7 @@ pub fn request_attached(
     }
     if let Some(system) = clean.first_mut().filter(|m| m.role == "system") {
         system.content.push_str(&crate::intent::guidance());
-        if let Some(fact) = original
-            .last()
-            .filter(|m| m.role == "user")
-            .and_then(|m| crate::intent::alias_evidence(&m.content))
-        {
+        if let Some(fact) = crate::intent::alias_evidence(original) {
             system.content.push_str(&fact);
         }
         system

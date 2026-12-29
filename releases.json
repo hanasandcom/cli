@@ -1,4 +1,5 @@
 [
+  ["0.1.147", "Resolve implicit SSH references and target switches across English and Norwegian follow-ups."],
   ["0.1.146", "Refine English and Norwegian follow-ups, localize lookup errors and test alias privacy and response recovery."],
   ["0.1.145", "Verify manifest and module edits and reject empty test suites before claiming completion."],
   ["0.1.144", "Remember named project preferences separately and distinguish configured SSH aliases from verified connections."],

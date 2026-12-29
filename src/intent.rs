@@ -159,7 +159,7 @@ fn follow_up(text: &str) -> bool {
         &terms,
         &[
             "it", "that", "this", "those", "same", "there", "den", "det", "denne", "der", "samme",
-            "igjen", "instead", "heller",
+            "igjen", "instead", "heller", "its", "that one", "han", "dennes",
         ],
     )
 }
@@ -194,6 +194,18 @@ fn turn(messages: &Value) -> impl Iterator<Item = &str> {
         })
 }
 pub fn local(messages: &Value) -> bool {
+    if messages
+        .as_array()
+        .and_then(|a| a.first())
+        .is_some_and(|m| {
+            m["role"] == "system"
+                && m["content"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("\nPrivate workspace context. Each term in "))
+        })
+    {
+        return true;
+    }
     let mut turns = turn(messages);
     for text in turns.by_ref().take(4) {
         if host_question(text) || (!public(text) && about_client(text)) {
@@ -274,12 +286,91 @@ fn alias_in_prompt<'a>(text: &'a str, config: &str) -> Option<&'a str> {
     }
     None
 }
-pub fn alias_evidence(text: &str) -> Option<String> {
+fn implicit_host(text: &str) -> bool {
+    let t = words(text);
+    t.len() <= 10
+        && !public(text)
+        && (host_question(text)
+            || includes(
+                &t,
+                &[
+                    "see", "reach", "ping", "access", "ser", "tilgang", "kontakt",
+                ],
+            ))
+}
+pub(crate) fn conversational_turns(history: &[crate::chat::Message]) -> impl Iterator<Item = &str> {
+    history
+        .iter()
+        .rev()
+        .filter(|m| m.role == "user")
+        .map(|m| m.content.trim())
+        .filter(|s| {
+            !s.starts_with("Local result") && !s.starts_with("Earlier excerpts (context only")
+        })
+}
+fn chain<'a>(turns: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
+    let mut selected = Vec::new();
+    for s in turns.take(6) {
+        if s.len() > 512 || public(s) {
+            break;
+        }
+        selected.push(s);
+        if !follow_up(s) || implicit_host(s) {
+            break;
+        }
+    }
+    selected
+}
+fn focus(turns: &[&str], config: &str) -> Option<String> {
+    let subject = turns.last()?;
+    if !implicit_host(subject) && !host_question(subject) {
+        return None;
+    }
+    let mut matches = Vec::new();
+    for text in turns {
+        for word in text.split_whitespace() {
+            if let Some(name) = alias_in_prompt(word, config) {
+                if !matches.iter().any(|s: &&str| s.eq_ignore_ascii_case(name)) {
+                    matches.push(name)
+                }
+            }
+        }
+        if !matches.is_empty() {
+            break;
+        }
+    }
+    if matches.is_empty() {
+        return None;
+    }
+    matches.truncate(4);
+    Some(format!("\nPrivate workspace context. Each term in {matches:?} matches a literal Host alias in this client's SSH config. This confirms configuration only, never connectivity. Resolve pronouns from recent turns. An explicit replacement target supersedes the previous target. For comparisons reuse the requested read-only measure, never a previous result or permission to change anything. Ask which target if ambiguous. Never request credentials."))
+}
+#[test]
+fn implicit_subject_and_switch() {
+    let config = "Host inspur ovh\n HostName private.invalid\n";
+    let evidence = |q| {
+        focus(
+            &chain([q, "how is it doing?", "u see inspur?"].into_iter()),
+            config,
+        )
+    };
+    assert!(evidence("what about ovh?").unwrap().contains("[\"ovh\"]"));
+    assert!(evidence("check it").unwrap().contains("inspur"));
+    assert!(evidence("find public news").is_none());
+    assert!(evidence("write a poem").is_none());
+    assert!(focus(&["u see inspur and ovh?"], config)
+        .unwrap()
+        .contains("\"inspur\", \"ovh\""));
+}
+pub fn alias_evidence(history: &[crate::chat::Message]) -> Option<String> {
     use std::io::Read;
-    if text.len() > 512
-        || text.starts_with("Local result")
+    let text = history.last()?.content.trim();
+    let turns = chain(conversational_turns(history));
+    if text.starts_with("Local result")
         || crate::remote::active()
-        || !host_question(text)
+        || !turns
+            .last()
+            .is_some_and(|s| implicit_host(s) || host_question(s))
     {
         return None;
     }
@@ -294,8 +385,7 @@ pub fn alias_evidence(text: &str) -> Option<String> {
         .take(262144)
         .read_to_string(&mut config)
         .ok()?;
-    let name = alias_in_prompt(text, &config)?;
-    Some(format!("\nThe user's exact term {name:?} matches a literal Host alias in this client's SSH config. This confirms configuration only. No network connection, login or uptime check has occurred. Answer the visibility question directly. Do not request credentials."))
+    focus(&turns, &config)
 }
 #[test]
 fn only_explicit_alias() {
