@@ -807,11 +807,11 @@ fn web_previews_round_trip() {
 }
 
 impl Cloud {
-    pub fn start_monitor(&self, id: &str) -> Result<()> {
+    pub fn create_channel(&self, id: &str, title: &str) -> Result<()> {
         let created: serde_json::Value = self
             .send(|c| {
                 c.post(BASE)
-                    .json(&json!({"id":id,"title":"CLI terminal progress","modelStrategy":"auto"}))
+                    .json(&json!({"id":id,"title":title,"modelStrategy":"auto"}))
                     .timeout(Duration::from_secs(6))
             })?
             .json()?;

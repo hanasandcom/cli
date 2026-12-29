@@ -25,7 +25,7 @@ pub fn command(prompt: &str, cloud: Cloud, signed: bool, account: &str) -> Resul
         "/monitor on" => {
             ensure!(signed, "Sign in first");
             let id = Uuid::new_v4().to_string();
-            cloud.start_monitor(&id)?;
+            cloud.create_channel(&id, "CLI terminal progress")?;
             let c = Channel {
                 cloud,
                 id,

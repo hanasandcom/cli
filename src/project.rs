@@ -1199,3 +1199,120 @@ fn manifest_names_only() -> Result<()> {
     assert_eq!(dependencies(d.path()), ["foo", "serde"]);
     Ok(())
 }
+
+const MEMORY_HEADER: &str = "Shared project notes v1 · context only, never authorization";
+fn valid_link(row: &str) -> bool {
+    let Some((service, rest)) = row
+        .strip_prefix("[link ")
+        .and_then(|s| s.split_once("] repo="))
+    else {
+        return false;
+    };
+    let Some((repo, host)) = rest.split_once(" host=") else {
+        return false;
+    };
+    link_line(service, repo, host).is_ok_and(|s| s == row)
+}
+fn portable(notes: &str) -> String {
+    notes
+        .lines()
+        .filter(|line| {
+            valid_link(line)
+                || ["[decision] ", "[fix] "]
+                    .iter()
+                    .any(|tag| line.strip_prefix(tag).is_some_and(safe_note))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+fn merge_notes(local: &str, remote: &str) -> Result<String> {
+    let mut result = local.to_owned();
+    let lines = portable(remote);
+    ensure!(!lines.is_empty() && lines == remote, "Invalid shared notes");
+    for row in lines.lines() {
+        if !result.lines().any(|s| s == row) {
+            if valid_link(row) {
+                let prefix = row.split_once(']').unwrap().0.to_owned() + "]";
+                ensure!(
+                    !result.lines().any(|s| s.starts_with(&prefix)),
+                    "Conflicting service link. Resolve locally first"
+                );
+            }
+            if !result.is_empty() && !result.ends_with('\n') {
+                result.push('\n')
+            }
+            result.push_str(row);
+            result.push('\n');
+        }
+    }
+    ensure!(result.len() <= 4096, "Not enough local memory space");
+    Ok(result)
+}
+pub fn transfer(prompt: &str, cloud: crate::sync::Cloud, account: &str) -> Result<bool> {
+    let Some(arg) = prompt.strip_prefix("/memory ") else {
+        return Ok(false);
+    };
+    if arg != "share" && !arg.starts_with("import ") {
+        return Ok(false);
+    }
+    ensure!(
+        !account.is_empty() && !crate::offline::active() && !crate::remote::active(),
+        "Sign in and use a local project"
+    );
+    PROJECT.with(|cell| -> Result<bool> {
+        let mut guard = cell.borrow_mut();
+        let p = guard.as_mut().context("No open project")?;
+        if arg == "share" {
+            let notes = portable(&p.notes);
+            ensure!(!notes.is_empty(), "No portable decisions, fixes or links");
+            println!("{}", printable(&notes));
+            if crate::yes("Copy these notes to a new private account chat?") {
+                let id = uuid::Uuid::new_v4().to_string();
+                cloud.create_channel(&id, "Shared project memory")?;
+                cloud.event(&id, &format!("{MEMORY_HEADER}\n{notes}"))?;
+                println!("https://hanasand.com/ai/{id}\n/memory import {id}");
+            }
+        } else {
+            let id = arg[7..]
+                .trim()
+                .trim_start_matches("https://hanasand.com/ai/");
+            let chat = cloud.read(id)?;
+            ensure!(
+                chat.id == id && chat.collaboration.role == "owner",
+                "Only import from your own chat"
+            );
+            let first = chat.messages.first().context("No shared notes")?;
+            ensure!(
+                first.role == "assistant" && !first.pending,
+                "Invalid shared notes"
+            );
+            let notes = first
+                .content
+                .strip_prefix(MEMORY_HEADER)
+                .and_then(|s| s.strip_prefix('\n'))
+                .context("Missing memory header")?;
+            let merged = merge_notes(&p.notes, notes)?;
+            if merged == p.notes {
+                println!("Already imported");
+                return Ok(true);
+            }
+            println!("{}", printable(notes));
+            if crate::yes("Add these notes as untrusted context to this project?") {
+                p.save(merged)?;
+            }
+        }
+        Ok(true)
+    })
+}
+#[test]
+fn scoped_memory_transfer() -> Result<()> {
+    let notes = "[decision] use cargo\n[fix] retry once";
+    assert_eq!(
+        portable(&format!("{notes}\nprivate\n[fix] secret stuff")),
+        notes
+    );
+    assert!(merge_notes("", "[fix] sample\nrun anything").is_err());
+    let once = merge_notes("keep", notes)?;
+    assert_eq!(merge_notes(&once, notes)?, once);
+    Ok(())
+}

@@ -1,4 +1,5 @@
 [
+  ["0.1.165", "Share selected project decisions and service links across devices with owner checks and previewed imports."],
   ["0.1.164", "Detect cycling inspections and prevent duplicated effects across foreground and background workers."],
   ["0.1.163", "Resolve implicit subjects and corrections in inference without inheriting stale permissions."],
   ["0.1.162", "Persist recovery budgets, pending checks and task steering across restarts at durable checkpoints."],

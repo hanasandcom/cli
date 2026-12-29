@@ -658,13 +658,21 @@ fn run() -> Result<()> {
             }
             _ => {}
         }
-        match activity::command(&prompt).and_then(|handled| {
-            if handled {
-                Ok(true)
-            } else {
-                project::command(&prompt)
-            }
-        }) {
+        match project::transfer(&prompt, sync::Cloud(client.clone()), &account)
+            .and_then(|ok| {
+                if ok {
+                    Ok(true)
+                } else {
+                    activity::command(&prompt)
+                }
+            })
+            .and_then(|handled| {
+                if handled {
+                    Ok(true)
+                } else {
+                    project::command(&prompt)
+                }
+            }) {
             Ok(true) => continue,
             Err(e) => {
                 eprintln!("{}", printable(&e.to_string()));
