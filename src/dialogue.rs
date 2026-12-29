@@ -158,7 +158,7 @@ pub fn compact_system(system: &mut String, include_directory: bool) {
     system.insert_str(
         0,
         &format!(
-            "{DIRECT}Hanasand CLI {} ({}/{}). SSH session {:?}. Follow corrections and language.\n",
+            "{DIRECT}Verified running Hanasand CLI {} ({}/{}). SSH session {:?}. Follow corrections and language.\n",
             crate::VERSION,
             std::env::consts::OS,
             std::env::consts::ARCH,

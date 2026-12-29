@@ -527,7 +527,7 @@ pub fn ground_confirmation(history: &[crate::chat::Message], clean: &mut [crate:
         return;
     };
     let instruction = if includes(&words(&offer.content), &["repeat", "restate", "gjenta"]) {
-        "Yes, repeat the information now."
+        "Yes, repeat the information you offered. Give only the requested value from the latest exchange."
     } else {
         "Yes, please provide the explanation or summary you just offered using our conversation."
     };
@@ -1223,6 +1223,20 @@ fn conversation_lookup(history: &[crate::chat::Message]) -> bool {
         )
 }
 #[test]
+fn corrected_client_uses_verified_session() {
+    use crate::chat::Message;
+    let h = [
+        Message::new("user", "What version is this?".into()),
+        Message::new("assistant", "The server runs Linux 6.8.".into()),
+        Message::new(
+            "user",
+            "ikke serveren. hvilken versjon av terminalklienten?".into(),
+        ),
+    ];
+    assert!(forbid_actions(&h));
+    assert!(response_mode(&h).contains("verified Hanasand CLI version"));
+}
+#[test]
 fn historical_switch() {
     use crate::chat::Message;
     let lookup = |q: &str| {
@@ -1317,7 +1331,27 @@ pub fn response_mode(messages: &[crate::chat::Message]) -> &'static str {
         return mode;
     }
     if conversation_lookup(messages) {
-        return "\nUse conversation evidence.";
+        let mut turns = conversational_turns(messages);
+        if let Some(q) = turns.next() {
+            let t = words(q);
+            if includes(&t, &["version", "versjon", "versjonen"])
+                && includes(
+                    &t,
+                    &[
+                        "cli",
+                        "terminalklient",
+                        "terminalklienten",
+                        "client",
+                        "klienten",
+                        "app",
+                    ],
+                )
+                && turns.next().is_some_and(about_client)
+            {
+                return "\nThe correction asks about the running terminal client. Use the verified Hanasand CLI version from the system header, ignoring previous server or OS replies. Answer only that question in the user's language.";
+            }
+        }
+        return "\nUse current session facts and relevant conversation evidence.";
     }
     if inherited_limit(messages) {
         return "\nAnswer only, including follow-ups.";
