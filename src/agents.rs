@@ -266,7 +266,7 @@ fn coordinate(
                 let mut nudged=false;
                 loop {
                     let mut answer=if let Some(item)=worker.queue.pop_front(){Ok(Some(item))}else{
-                    let response=ask(&worker.history);
+                    let response=crate::usage::worker_request(||ask(&worker.history));
                     match response{
                         Ok(Some(text))=>match crate::calls::decode(&text){
                             Ok(mut batch)=>{

@@ -41,6 +41,57 @@ pub fn discover(event: &Value) {
         }
     }
 }
+// Bound only inference. A worker waiting for a peer must never own a permit.
+static WORKERS: Mutex<usize> = Mutex::new(0);
+static READY: std::sync::Condvar = std::sync::Condvar::new();
+fn capacity(state: &Session) -> usize {
+    let available = state
+        .models
+        .iter()
+        .filter(|m| {
+            !state
+                .cooldown
+                .get(*m)
+                .is_some_and(|t| t.elapsed().as_secs() < 30)
+        })
+        .count();
+    if state.models.is_empty() {
+        2
+    } else {
+        (available * 2).clamp(1, 8)
+    }
+}
+pub fn worker_request<T>(ask: impl FnOnce() -> Result<T>) -> Result<T> {
+    struct Permit;
+    impl Drop for Permit {
+        fn drop(&mut self) {
+            *WORKERS.lock().unwrap() -= 1;
+            READY.notify_one();
+        }
+    }
+    let mut active = WORKERS.lock().unwrap();
+    while *active >= capacity(&SESSION.lock().unwrap()) {
+        ensure!(!crate::interrupt::cancelled(), "Cancelled");
+        active = READY
+            .wait_timeout(active, std::time::Duration::from_millis(200))
+            .unwrap()
+            .0;
+    }
+    *active += 1;
+    drop(active);
+    let _permit = Permit;
+    ask()
+}
+#[test]
+fn pressure() {
+    let mut s = Session::default();
+    s.models.extend(["a".into(), "b".into()]);
+    assert_eq!(capacity(&s), 4);
+    for k in ["a", "b"] {
+        s.cooldown.insert(k.into(), std::time::Instant::now());
+    }
+    assert_eq!(capacity(&s), 1);
+}
 pub struct Slot(pub String);
 impl Drop for Slot {
     fn drop(&mut self) {
