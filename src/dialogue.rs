@@ -90,6 +90,9 @@ pub fn hints(history: &[Message]) -> String {
     ) {
         hint.push_str(" Resume only unfinished work within the last authorized goal. Check recorded results before repeating steps. If finished, report completion, without starting another task.");
     }
+    if history.len() > 2 && contrast(text) {
+        hint.push_str(" A request for the other item explicitly excludes the most recently focused subject. Identify the established pair in prior turns, switch to the remaining member, then retrieve only that member's requested attribute. Preserve exact identifiers. If the pair or focus is unclear, ask which one.");
+    }
     if history.len() > 2 {
         hint.push_str(" Resolve comparisons and 'same for X' against the nearest relevant request. Carry over the operation and constraints only. Use the newly named target and reassess permission. Ask which target only if multiple plausible ones remain.");
     }
@@ -139,4 +142,35 @@ fn answer_retains_scope() {
     let mut custom = "custom".to_owned();
     answer_prompt(&mut custom);
     assert_eq!(custom, "custom");
+}
+
+fn contrast(text: &str) -> bool {
+    let parts = text
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|s| !s.is_empty())
+        .map(str::to_lowercase);
+    let mut prev = String::new();
+    for word in parts {
+        if matches!(
+            (prev.as_str(), word.as_str()),
+            ("the", "other") | ("den", "andre") | ("det", "andre")
+        ) {
+            return true;
+        }
+        prev = word;
+    }
+    false
+}
+#[test]
+fn switch_away_from_recent_focus() {
+    for q in [
+        "actually the other ticket number?",
+        "hva med den andre?",
+        "The OTHER one",
+    ] {
+        assert!(contrast(q))
+    }
+    for q in ["otherwise", "the former", "other services"] {
+        assert!(!contrast(q))
+    }
 }
