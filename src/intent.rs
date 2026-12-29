@@ -465,6 +465,7 @@ fn dialogue(history: &[crate::chat::Message]) -> Option<&'static str> {
             | "yes please"
             | "yeah"
             | "yep"
+            | "yep pls"
             | "ja"
             | "ja takk"
             | "ok"
@@ -488,7 +489,14 @@ fn dialogue(history: &[crate::chat::Message]) -> Option<&'static str> {
         let question = text.rsplit_once('?').map_or(text, |(q, _)| {
             q.rsplit(['.', '\n', '!']).next().unwrap_or(q)
         });
-        text.matches('?').count() > 1
+        let normalized = words(question).join(" ");
+        [
+            "what ", "which ", "who ", "when ", "where ", "how ", "why ", "hva ", "hvilken ",
+            "hvilke ", "hvem ", "hvor ", "hvordan ", "når ",
+        ]
+        .iter()
+        .any(|p| normalized.starts_with(p))
+            || text.matches('?').count() > 1
             || (!text.contains('?')
                 && !includes(
                     &words(text),
@@ -578,6 +586,47 @@ fn limit_probes() {
         assert!(factual_scope(q).is_none(), "{q}")
     }
 }
+fn accepted_offer(messages: &[crate::chat::Message]) -> bool {
+    let Some((last, earlier)) = messages.split_last() else {
+        return false;
+    };
+    last.role == "user"
+        && last.content.len() <= 100
+        && matches!(
+            words(&last.content).join(" ").as_str(),
+            "yes"
+                | "yes please"
+                | "ja"
+                | "ja takk"
+                | "yep pls"
+                | "go ahead"
+                | "go for it"
+                | "kjør på"
+                | "gjerne"
+                | "please do"
+                | "pls do"
+                | "do it"
+                | "gjør det"
+        )
+        && earlier
+            .last()
+            .is_some_and(|m| m.role == "assistant" && m.content.trim_end().ends_with('?'))
+        && dialogue(messages).is_none()
+}
+#[test]
+fn assent_binds_to_single_offer() {
+    use crate::chat::Message;
+    let check = |a: &str| {
+        accepted_offer(&[
+            Message::new("assistant", a.into()),
+            Message::new("user", "kjør på".into()),
+        ])
+    };
+    assert!(check("Would you like me to repeat the label?"));
+    assert!(!check("Should I build or deploy?"));
+    assert!(!check("Done."));
+    assert!(!check("Which folder should I open?"));
+}
 pub fn forbid_actions(history: &[crate::chat::Message]) -> bool {
     conversational_turns(history)
         .next()
@@ -587,6 +636,9 @@ pub fn forbid_actions(history: &[crate::chat::Message]) -> bool {
 pub fn response_mode(messages: &[crate::chat::Message]) -> &'static str {
     if let Some(mode) = dialogue(messages) {
         return mode;
+    }
+    if accepted_offer(messages) {
+        return "\nThis brief reply accepts the immediately preceding offer, even across a language switch. Fulfill that single offer now within existing permissions. For an offer to repeat, explain or summarize, give the requested information from the conversation directly. Do not ask again or merely acknowledge readiness.";
     }
     let Some(last) = messages.last().filter(|m| m.role == "user") else {
         return "";

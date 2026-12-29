@@ -1,12 +1,10 @@
 [
-  ["0.1.177", "Omit unused action instructions on answer-only turns and verify the conversation rotation."],
+  ["0.1.177", "Resolve short confirmations across languages and omit unused tool instructions."],
   ["0.1.176", "Route interactive requests by first streamed content and complex tasks by completion time."],
   ["0.1.175", "Distinguish proposals and historical results from confirmed current evidence."],
   ["0.1.174", "Calibrate investigation and verification to the requested outcome."],
   ["0.1.173", "Cancel stale proposals when the user rejects or replaces a subject."],
   ["0.1.172", "Prioritize referenced files and unresolved checks across restarts."],
-  ["0.1.171", "Keep version and visibility questions grounded in session evidence without host probes."],
-  ["0.1.170", "Distinguish requests for advice, confirmations and unfinished work."],
   ["0.1.169", "Resolve paired targets and carry constraints across elliptical follow-ups."],
   ["0.1.168", "Interpret mixed-language version questions and measure first-turn intent on rotating conversations."],
   ["0.1.167", "Fail closed on shared approval chats and validate the cross-device release rotation."],
