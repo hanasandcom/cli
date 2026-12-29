@@ -25,7 +25,31 @@ pub fn route(text: &str) -> String {
         "help" | "--help" | "-h" | "hjelp" | "commands" | "kommandoer" | "show commands"
         | "vis kommandoer" => "/help",
         "versions" | "--versions" | "versjoner" | "show versions" | "vis versjoner" => "/versions",
-        "version" | "--version" | "-v" | "versjon" | "show version" | "vis versjon" => "/version",
+        "version"
+        | "--version"
+        | "-v"
+        | "versjon"
+        | "show version"
+        | "vis versjon"
+        | "hvilken versjon er dette"
+        | "hvilken versjon er du"
+        | "hvilken versjon har jeg"
+        | "hvilken versjon kjører jeg"
+        | "hvilken versjon bruker jeg"
+        | "hvilken cli-versjon har jeg"
+        | "hvilken versjon av hanasand cli er dette"
+        | "hva er versjonen"
+        | "hva er versjonen din"
+        | "what version is this"
+        | "what version are you"
+        | "what version am i running"
+        | "what version am i using"
+        | "which version is this"
+        | "what version of hanasand cli am i running"
+        | "what is your version"
+        | "what's your version"
+        | "cli version"
+        | "hanasand version" => "/version",
         "update"
         | "oppdater"
         | "update cli"
@@ -253,6 +277,12 @@ mod tests {
             ("/versions", "/versions"),
             ("versjoner", "/versions"),
             ("versjon", "/version"),
+            ("Hvilken versjon er dette?", "/version"),
+            ("What version is this?", "/version"),
+            (
+                "hvilken versjon av python bruker jeg?",
+                "hvilken versjon av python bruker jeg?",
+            ),
         ] {
             assert_eq!(route(text), want, "{text}")
         }

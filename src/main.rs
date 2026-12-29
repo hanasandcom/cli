@@ -375,6 +375,10 @@ fn run() -> Result<()> {
             prompt = menu(&label)?
         }
         let mut prompt = commands::route(&prompt);
+        if prompt == "/version" {
+            println!("Hanasand CLI {VERSION}");
+            continue;
+        }
         if policy::configure(&prompt) {
             continue;
         }
@@ -806,10 +810,7 @@ fn run() -> Result<()> {
                 update::versions();
                 continue;
             }
-            "/version" => {
-                println!("{VERSION}");
-                continue;
-            }
+
             "/update" => {
                 if let Err(e) = update::manual() {
                     eprintln!("{}", printable(&e.to_string()))

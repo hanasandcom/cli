@@ -95,6 +95,52 @@ fn transitive() {
     ];
     assert_eq!(impact("db", &deps), ["  ← state.ts", "  ←2 view.ts"]);
 }
+fn symbols(code: &str) -> BTreeSet<&str> {
+    code.lines()
+        .filter_map(|line| {
+            let mut parts = line.split_whitespace().skip_while(|s| {
+                matches!(
+                    *s,
+                    "pub" | "export" | "async" | "default" | "public" | "static" | "pub(crate)"
+                )
+            });
+            if !matches!(
+                parts.next()?,
+                "fn" | "def"
+                    | "function"
+                    | "class"
+                    | "enum"
+                    | "struct"
+                    | "interface"
+                    | "type"
+                    | "const"
+                    | "func"
+            ) {
+                return None;
+            }
+            parts
+                .next()?
+                .split(|c: char| !c.is_alphanumeric() && c != '_')
+                .next()
+                .filter(|v| v.len() > 2)
+        })
+        .take(256)
+        .collect()
+}
+fn uses<'a>(code: &str, known: &BTreeSet<&'a str>) -> BTreeSet<&'a str> {
+    code.split(|c: char| !c.is_alphanumeric() && c != '_')
+        .filter_map(|s| known.get(s).copied())
+        .take(1000)
+        .collect()
+}
+#[test]
+fn symbol_boundaries() {
+    let names = symbols("pub async fn load_user() {}\nexport class Model {}");
+    assert_eq!(
+        uses("load_user(); ModelExtra", &names),
+        BTreeSet::from(["load_user"])
+    );
+}
 pub fn run(arg: &str) -> Result<String> {
     let root = std::env::current_dir()?.canonicalize()?;
     let path = root.join(arg.trim_matches('"')).canonicalize()?;
@@ -110,7 +156,10 @@ pub fn run(arg: &str) -> Result<String> {
         .and_then(|s| s.to_str())
         .context("Invalid filename")?;
     let mut out = vec![format!("{}", path.strip_prefix(&root)?.display())];
-    for dep in imports(&crate::actions::read_text(&path)?) {
+    let source = crate::actions::read_text(&path)?;
+    let known = symbols(&source);
+    let mut refs = Vec::new();
+    for dep in imports(&source) {
         out.push(format!("  → {dep}"))
     }
     let mut deps = Vec::new();
@@ -140,9 +189,17 @@ pub fn run(arg: &str) -> Result<String> {
         }
         remaining -= meta.len();
         if let Ok(s) = crate::actions::read_text(&p) {
-            deps.push((file, imports(&s)));
+            let imported = imports(&s);
+            if refs.len() < 24 && imported.iter().any(|d| refers(d, stem)) {
+                let used = uses(&s, &known).into_iter().take(8).collect::<Vec<_>>();
+                if !used.is_empty() {
+                    refs.push(format!("  {file} uses {}", used.join(", ")))
+                }
+            }
+            deps.push((file, imported));
         }
     }
+    out.extend(refs);
     out.extend(impact(stem, &deps));
     Ok(out.join("\n"))
 }
