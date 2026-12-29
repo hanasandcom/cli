@@ -22,6 +22,7 @@ struct Session {
     models: BTreeSet<String>,
     rows: BTreeMap<String, Stats>,
     rates: BTreeMap<String, (f64, f64)>,
+    latency: BTreeMap<String, [Option<u64>; 2]>,
 }
 static SESSION: LazyLock<Mutex<Session>> = LazyLock::new(|| Mutex::new(Session::default()));
 fn name(v: &Value) -> Option<&str> {
@@ -102,18 +103,36 @@ impl Drop for Slot {
         }
     }
 }
-pub fn reserve(preferred: String, failed: Option<&str>) -> Slot {
+pub fn reserve(preferred: String, failed: Option<&str>, complex: bool) -> Slot {
     let mut state = SESSION.lock().unwrap();
     if let Some(model) = failed.filter(|s| !s.is_empty()) {
         state
             .cooldown
             .insert(model.into(), std::time::Instant::now());
     }
-    let model = choose(&state, preferred);
+    let model = choose(&state, preferred, complex);
     *state.busy.entry(model.clone()).or_default() += 1;
     Slot(model)
 }
-fn choose(state: &Session, preferred: String) -> String {
+pub fn complex(messages: &Value, input: u64) -> bool {
+    let latest = messages
+        .as_array()
+        .and_then(|a| a.last())
+        .and_then(|m| m["content"].as_str());
+    input >= 4096
+        || latest
+            .is_none_or(|s| s.len() > 420 || s.starts_with("Local result") || s.contains("```"))
+}
+pub fn observe(client: &str, complex: bool, elapsed: std::time::Duration) {
+    let mut state = SESSION.lock().unwrap();
+    if !state.models.contains(client) {
+        return;
+    }
+    let slot = &mut state.latency.entry(client.into()).or_default()[usize::from(complex)];
+    let ms = elapsed.as_millis().clamp(1, 120000) as u64;
+    *slot = Some(slot.map_or(ms, |previous| (previous * 3 + ms) / 4));
+}
+fn choose(state: &Session, preferred: String, complex: bool) -> String {
     if preferred.is_empty() || preferred == "auto" {
         state
             .models
@@ -125,7 +144,16 @@ fn choose(state: &Session, preferred: String) -> String {
                         .get(*m)
                         .is_some_and(|t| t.elapsed().as_secs() < 30)
             })
-            .min_by_key(|m| state.busy.get(*m).copied().unwrap_or(0))
+            .min_by_key(|m| {
+                let pending = state.busy.get(*m).copied().unwrap_or(0);
+                // Try unmeasured peers once, then compare like-sized requests.
+                let latency = state
+                    .latency
+                    .get(*m)
+                    .and_then(|v| v[usize::from(complex)])
+                    .unwrap_or_default();
+                (pending, latency)
+            })
             .cloned()
             .unwrap_or_default()
     } else {
@@ -137,12 +165,23 @@ fn allocation() {
     let mut s = Session::default();
     s.models.extend(["a".into(), "b".into()]);
     s.busy.insert("a".into(), 1);
-    assert_eq!(choose(&s, String::new()), "b");
+    assert_eq!(choose(&s, String::new(), false), "b");
     s.cooldown.insert("b".into(), std::time::Instant::now());
-    assert_eq!(choose(&s, "auto".into()), "a");
-    assert_eq!(choose(&s, "b".into()), "b");
+    assert_eq!(choose(&s, "auto".into(), false), "a");
+    assert_eq!(choose(&s, "b".into(), false), "b");
     s.cooldown.insert("a".into(), std::time::Instant::now());
-    assert_eq!(choose(&s, String::new()), "");
+    assert_eq!(choose(&s, String::new(), false), "");
+}
+#[test]
+fn different_request_costs() {
+    let mut s = Session::default();
+    s.models.extend(["fast".into(), "deep".into()]);
+    s.latency.insert("fast".into(), [Some(200), Some(5000)]);
+    s.latency.insert("deep".into(), [Some(900), Some(1200)]);
+    assert_eq!(choose(&s, "auto".into(), false), "fast");
+    assert_eq!(choose(&s, "auto".into(), true), "deep");
+    assert_eq!(choose(&s, "fast".into(), true), "fast");
+    assert!(complex(&serde_json::json!([{"content":"hi"}]), 5000));
 }
 pub fn choices() -> Vec<String> {
     let mut items = vec!["auto".to_string()];

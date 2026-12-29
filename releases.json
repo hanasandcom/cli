@@ -1,4 +1,5 @@
 [
+  ["0.1.143", "Balance automatic model selection using observed latency for short and complex requests while respecting manual selection."],
   ["0.1.142", "Release dependent workers after repeated actions and keep assignment context concise."],
   ["0.1.141", "Serialize inference requests without redundant history copies and track time to first visible text."],
   ["0.1.140", "Diagnose permission, dependency and connection errors and block unchanged unsafe retries."],

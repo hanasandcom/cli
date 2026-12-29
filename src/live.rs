@@ -264,15 +264,18 @@ fn exchange(
             })
             .unwrap_or_else(crate::usage::selected)
     };
+    let estimate = crate::usage::estimate(messages);
+    let complex = crate::usage::complex(messages, estimate);
     let slot = crate::usage::reserve(
         preferred,
         match &alternate {
             Some(Route::Retry(model)) => Some(model.as_str()),
             _ => None,
         },
+        complex,
     );
     let chosen = slot.0.clone();
-    let estimate = crate::usage::estimate(messages);
+
     let mut output = Message::new("assistant", String::new());
     let mut visible = None;
     let mut last = Instant::now();
@@ -521,6 +524,13 @@ fn exchange(
                     !output.content.trim().is_empty(),
                     "The model returned no answer."
                 );
+                if let Some(start) = first_token {
+                    crate::usage::observe(
+                        e["clientName"].as_str().unwrap_or(&chosen),
+                        complex,
+                        start.elapsed(),
+                    );
+                }
                 crate::usage::record(&e, &chosen, estimate, &output.content);
                 let _ = ws.close(None);
                 return Ok(Some(output));
