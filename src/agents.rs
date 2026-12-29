@@ -239,11 +239,6 @@ fn coordinate(
     } else {
         system
     };
-    let system = if let Some(parent) = crate::goal::active() {
-        format!("{system}\nOriginal request for context only: {parent:?}. Stay within your own assignment.")
-    } else {
-        system
-    };
     let trees = if cfg!(test) {
         None
     } else {
@@ -351,7 +346,7 @@ fn coordinate(
             match answer {
                 Err(error) => worker.log("Failed", &error.to_string()),
                 Ok(None) => worker.log("Stopped", crate::sync::EXPIRED),
-                Ok(Some(reply)) => {
+                Ok(Some(reply)) => 'turn: {
                     worker.turns += 1;
                     println!("{} · Turn {}", worker.name, worker.turns);
                     worker.id = index;
@@ -371,12 +366,16 @@ fn coordinate(
                                 "user",
                                 crate::tasks::pivot(worker.pivots).into(),
                             ));
+                            turns[index] = worker.turns;
+                            board.status(index, "changing approach");
                             let _ = resume.send(worker);
                             continue;
                         }
-                        board.release(index);
+                        replies[index] =
+                            format!("{} · Stopped after repeated actions", worker.name);
                         worker.log("Stopped", "Repeated action");
-                        continue;
+                        // Complete normal cleanup so dependent workers receive the stop.
+                        break 'turn;
                     }
                     let action = if crate::plan::pending() {
                         Some(Err(anyhow::anyhow!("Redirected by user")))
@@ -499,7 +498,9 @@ fn coordinate(
                                     && (outcome.starts_with("Created")
                                         || outcome.starts_with("Edited"))
                                 {
-                                    worker.history[0].content.push_str("\nThe write succeeded. If your assigned files are complete, finish now with a short plain-text report. The coordinator performs integration checks. Do not share or rewrite completed work.");
+                                    if !worker.history[0].content.contains("The write succeeded.") {
+                                        worker.history[0].content.push_str("\nThe write succeeded. If your assigned files are complete, finish now with a short plain-text report. The coordinator performs integration checks. Do not share or rewrite completed work.");
+                                    }
                                 }
                                 worker.record(reply, &format!("{outcome}{context}"));
 
@@ -622,6 +623,32 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn waiting_peer_receives_exhausted_producer() -> Result<()> {
+        let r = coordinate(
+            vec!["producer".into(), "consumer".into()],
+            |h| {
+                Ok(Some(
+                    if h[1].content == "producer" {
+                        r#"{"action":"create","path":"only","content":"once"}"#
+                    } else if h.len() == 2 {
+                        r#"{"action":"wait","for":1}"#
+                    } else {
+                        assert!(h
+                            .last()
+                            .unwrap()
+                            .content
+                            .contains("Stopped after repeated actions"));
+                        "peer stopped"
+                    }
+                    .into(),
+                ))
+            },
+            |raw| raw.starts_with('{').then(|| Ok("Created".to_string())),
+        )?;
+        assert!(r.replies.contains("peer stopped"));
+        Ok(())
+    }
     #[test]
     fn dependency() -> Result<()> {
         let r = coordinate(
