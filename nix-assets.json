@@ -1,13 +1,13 @@
 {
-  "version": "0.1.189",
+  "version": "0.1.190",
   "assets": {
     "hanasand-linux-arm64": {
-      "sha256": "f0d2faf1d5eb5b749c35a1f326d450bda4c0a279d017810d07563f572ca44138",
-      "size": 7658528
+      "sha256": "f211108ca019abee5b2e792f221ed2c3bbcd8cf22c5e91710a784e74fbab0d78",
+      "size": 7663544
     },
     "hanasand-linux-amd64": {
-      "sha256": "e48571b0fe71a07a8896199115c038caae07a57f09527595f21fab077a3be4d3",
-      "size": 8645776
+      "sha256": "b04ef3583f11bacc262703c74e2601bae34566a1e37a8517f948f39ef301ec5c",
+      "size": 8658512
     }
   }
 }
