@@ -9,6 +9,14 @@ struct Channel {
 }
 thread_local! {static CHANNEL:RefCell<Option<Channel>>=const{RefCell::new(None)};}
 pub fn command(prompt: &str, cloud: Cloud, signed: bool, account: &str) -> Result<bool> {
+    if let Some(cmd) = prompt.strip_prefix("/monitor run ") {
+        ensure!(
+            signed && !crate::remote::active() && !crate::headless::active(),
+            "Use a local signed-in interactive session"
+        );
+        stream_command(cmd)?;
+        return Ok(true);
+    }
     match prompt.trim() {
         "/approvals phone" => {
             ensure!(
@@ -157,4 +165,82 @@ fn require_owner_and_exact_reply() {
     assert_eq!(decision(&m, "me", "old"), None);
     m["role"] = "assistant".into();
     assert_eq!(decision(&m, "me", "abc"), None);
+}
+
+fn stream_command(cmd: &str) -> Result<()> {
+    use std::{sync::mpsc, time::Duration};
+    ensure!(
+        !cmd.is_empty() && cmd.len() <= 2048 && crate::printable(cmd) == cmd,
+        "Invalid terminal command"
+    );
+    let (client, id, owner) = CHANNEL
+        .with_borrow(|slot| {
+            slot.as_ref()
+                .map(|c| (c.cloud.0.borrow().clone(), c.id.clone(), c.account.clone()))
+        })
+        .ok_or_else(|| anyhow::anyhow!("Use /monitor on first"))?;
+    ensure!(crate::yes(&format!("Run {cmd:?} and share the command and up to 8 KiB of unredacted output in your monitor chat?")), "Cancelled");
+    crate::policy::check(&Action::Run {
+        command: cmd.into(),
+        timeout: Some(300),
+        background: false,
+    })?;
+    let (sender, reader) = mpsc::sync_channel::<Vec<u8>>(32);
+    let (ready, started) = mpsc::channel();
+    let title = format!("Terminal started · {cmd:?}");
+    let worker = std::thread::spawn(move || -> Result<()> {
+        let cloud = Cloud(std::rc::Rc::new(RefCell::new(client)));
+        let post = |msg: &str| -> Result<()> {
+            ensure!(
+                private_chat(&cloud.review_chat(&id)?, &id, &owner),
+                "Monitor chat is no longer private"
+            );
+            cloud.event(&id, msg)
+        };
+        post(&title)?;
+        ready.send(())?;
+        let mut remaining = 8;
+        while let Ok(mut data) = reader.recv() {
+            if data.is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(350));
+            let mut done = false;
+            while let Ok(chunk) = reader.try_recv() {
+                if chunk.is_empty() {
+                    done = true;
+                    break;
+                }
+                data.extend(chunk)
+            }
+            let output = crate::printable(&String::from_utf8_lossy(&data));
+            post(&format!("Terminal output (untrusted)\n{output}"))?;
+            remaining -= 1;
+            if done || remaining == 0 {
+                break;
+            }
+        }
+        Ok(())
+    });
+    started
+        .recv()
+        .map_err(|_| anyhow::anyhow!("Cannot start private stream. No command ran."))?;
+    let result = crate::actions::run_stream(
+        cmd,
+        Duration::from_secs(300),
+        None,
+        None,
+        Some(sender.clone()),
+    );
+    let _ = sender.send(Vec::new());
+    if !matches!(worker.join(), Ok(Ok(()))) {
+        eprintln!("Output sharing interrupted. Check local output.")
+    }
+    publish(if result.is_ok() {
+        "Terminal finished"
+    } else {
+        "Terminal failed"
+    });
+    println!("{}", crate::printable(&result?));
+    Ok(())
 }

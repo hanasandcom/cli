@@ -477,6 +477,15 @@ fn run_at(
     root: Option<&Path>,
     cwd: Option<&Path>,
 ) -> Result<String> {
+    run_stream(command, timeout, root, cwd, None)
+}
+pub(crate) fn run_stream(
+    command: &str,
+    timeout: Duration,
+    root: Option<&Path>,
+    cwd: Option<&Path>,
+    stream: Option<mpsc::SyncSender<Vec<u8>>>,
+) -> Result<String> {
     #[cfg(windows)]
     let mut shell = {
         let mut c = std::process::Command::new("powershell.exe");
@@ -521,6 +530,11 @@ fn run_at(
             match reader.read(&mut buf) {
                 Ok(0) => break Ok(()),
                 Ok(n) => {
+                    if let Some(tx) = &stream {
+                        if total < 8192 {
+                            let _ = tx.try_send(buf[..n.min(8192 - total)].to_vec());
+                        }
+                    }
                     total += n;
                     if total > MAX_OUTPUT && log.is_none() {
                         log = tempfile::Builder::new()

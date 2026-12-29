@@ -540,3 +540,5 @@ Use `/handoff NEXT STEP` in a signed-in conversation, then open the link on anot
 * `/background TASK` starts a local worker. `recovery on` enables login recovery from checkpoints. Keep the execution host available. Interrupted actions with uncertain effects require review.
 * `/memory share` previews decisions, fixes and service links for a private snapshot. Use `/memory import URL` in another local project to preview and merge. Imports leave existing decisions in place and reject conflicting service links.
 * `/agents [resource gpu] train | [resource gpu] test | [after 1,2] report` reserves a named resource within one team and waits for dependencies. Parallelism also respects model capacity.
+
+For a live command transcript, use `/monitor run COMMAND` after `/monitor on`. Each run asks before publishing the command and up to eight output updates totaling at most 8 KiB of input bytes. Output is unredacted. Use only with non-sensitive commands. Normal progress sharing remains status-only.
