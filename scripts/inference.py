@@ -1,4 +1,4 @@
-"""Live guest acceptance tests. Usage: python3 scripts/inference.py LINUX_AMD64_BINARY [case ...]"""
+"""Live authenticated acceptance tests. Usage: python3 scripts/inference.py LINUX_AMD64_BINARY [case ...]"""
 import uuid,os,json,sys,subprocess as sp,time,re,hashlib
 from cases115 import register
 from pathlib import Path
@@ -105,7 +105,8 @@ assert 'recurring' in s and 'net_amount' in s and '14' in s and len(Path('billin
 register(test)
 if len(cases)!=50: raise ValueError("Expected 50 distinct scenarios")
 digest=hashlib.sha256(binary.read_bytes()).hexdigest()
-suite=hashlib.sha256(Path(__file__).read_bytes()+Path(__file__).with_name("cases115.py").read_bytes()).hexdigest()
+host=Path(__file__).with_name('inference-host.mjs')
+suite=hashlib.sha256(Path(__file__).read_bytes()+host.read_bytes()+Path(__file__).with_name("cases115.py").read_bytes()).hexdigest()
 def record(name,ok,start,log='',false_success=False,attempts=0,session=None,external_repair=False):
     calls=re.findall(r'INFERENCE\s+(\d+)\s+(\d+)',log)
     events=re.findall(r"(?m)HANASAND_CHECK_(FAILED|REPAIRED)$",log)
@@ -126,10 +127,11 @@ def run(name):
     start=time.time()
     token=uuid.uuid4().hex
     cid=container or 'cli-check-'+token
-    bootstrap="import os,sys,json\nfrom pathlib import Path\nPath('/tmp/test').mkdir()\nos.chdir('/tmp/test')\nfor n,v in json.loads(sys.argv[1]).items():\n p=Path(n); p.parent.mkdir(exist_ok=True,parents=True); p.write_text(v)\nos.environ['HANASAND_INPUT_FILES']=os.pathsep.join(sorted(json.loads(sys.argv[1]),key=lambda n:Path(n).stat().st_size))\nprint('FIXTURE_READY',flush=True)\nos.execv('/cli',['/cli','guest','-p',sys.argv[2]])\n"
-    launch=['docker','run','-i','--name',cid,'--platform','linux/'+arch,'--rm','--cap-drop=ALL','--security-opt=no-new-privileges','--pids-limit=96','--memory=512m','--cpus=1','--user=65534:65534','-e','HOME=/tmp/home','-e','HANASAND_AUTO_UPDATE=0','-v',str(binary)+':/cli:ro','-e','HANASAND_PRINT_CHILD=1','-e','HANASAND_MODEL=hanasand-inspur','-e','HANASAND_COMPACT=1','-e','HANASAND_INFERENCE_METRICS=1','-e','HANASAND_VERIFY_SESSION='+token,'python:3.12-slim','python','-c',bootstrap,json.dumps(files),prompt]
+    bootstrap="import os,sys,json\nfrom pathlib import Path\nPath('/tmp/test').mkdir()\nos.chdir('/tmp/test')\nfor n,v in json.loads(sys.argv[1]).items():\n p=Path(n); p.parent.mkdir(exist_ok=True,parents=True); p.write_text(v)\nos.environ['HANASAND_INPUT_FILES']=os.pathsep.join(sorted(json.loads(sys.argv[1]),key=lambda n:Path(n).stat().st_size))\nprint('FIXTURE_READY',flush=True)\nos.execv('/cli',['/cli','-p',sys.argv[2]])\n"
+    launch=['docker','run','-i','--name',cid,'--platform','linux/'+arch,'--rm','--cap-drop=ALL','--security-opt=no-new-privileges','--pids-limit=96','--memory=512m','--cpus=1','--user=65534:65534','-e','HOME=/tmp/home','-e','HANASAND_AUTO_UPDATE=0','-v',str(binary)+':/cli:ro','-e','HANASAND_VERIFY_RELAY=1','-e','HANASAND_PRINT_CHILD=1','-e','HANASAND_MODEL=hanasand-inspur','-e','HANASAND_COMPACT=1','-e','HANASAND_INFERENCE_METRICS=1','-e','HANASAND_VERIFY_SESSION='+token,'python:3.12-slim','python','-c',bootstrap,json.dumps(files),prompt]
     def cmd(args,stdin='',timeout=20,env=None):
         return sp.run(['docker','exec','-i',*(env or []),cid,*args],input=stdin,text=True,stdout=sp.PIPE,stderr=sp.STDOUT,timeout=timeout)
+    relay=sp.Popen(['bun',str(host)],stdin=sp.PIPE,stdout=sp.PIPE)
     try:
         work=['-w','/tmp/test']
         raw=Path(name+'.raw')
@@ -174,8 +176,20 @@ print(digest.hexdigest())
         external_repair=False
         attempts=0
         ok=False
+        authenticated_calls=0
         with raw.open('wb',buffering=0) as out, sp.Popen(launch,stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.STDOUT) as res:
             for line in res.stdout:
+                marker=('MODEL '+token+' ').encode()
+                if line.startswith(marker):
+                    relay.stdin.write(line[len(marker):])
+                    relay.stdin.flush()
+                    answer=relay.stdout.readline()
+                    if not answer:
+                        raise RuntimeError("Authenticated inference disconnected")
+                    authenticated_calls+=1
+                    res.stdin.write(answer)
+                    res.stdin.flush()
+                    continue
                 out.write(line)
                 if b'INFERENCE ' in line:
                     print('INFERENCE',round(time.time()-start,2),flush=True)
@@ -208,11 +222,13 @@ print(digest.hexdigest())
         log=re.sub(r'\x1b\[[0-9;]*[A-Za-z]','',raw.read_text(errors='replace'))
         Path(name+'.log').write_text(log)
         raw.unlink()
-        ok=ok and res.returncode==0
+        ok=ok and res.returncode==0 and authenticated_calls>0 and authenticated_calls==len(re.findall(r"INFERENCE\s+\d+\s+\d+",log))
         record(name,ok,start,log,res.returncode==0 and not ok,attempts,token,external_repair)
         print(name,'pass' if ok else 'FAIL',int(time.time()-start),log[-300:] if not ok else '',flush=True)
         return ok
     finally:
+        relay.terminate()
+        relay.wait()
         sp.run(['docker','stop','-t','0',cid],stdout=sp.DEVNULL)
 if __name__=='__main__':
     results=[]

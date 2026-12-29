@@ -3,6 +3,13 @@ set -eu
 out=$(cd "$1" && pwd)
 shift
 test "$#" -gt 0
+for version in "$@"; do
+    case "$version" in
+        0.1.10[7-9]|0.1.11[0-5]) continue ;;
+    esac
+    bun scripts/inference-host.mjs --check
+    break
+done
 cargo test --locked --quiet
 cargo build --locked
 python3 scripts/regression.py "${CARGO_TARGET_DIR:-target}/debug/hanasand"

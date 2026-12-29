@@ -48,7 +48,7 @@ Model actions run autonomously by default. For unfamiliar projects start with `H
 
 On macOS and Linux, shells launched by the run tool and local development servers restrict access to saved session and chat directories when credentials exist. Linux needs Landlock for these signed-in shells. This does not isolate all tools, installed programs, network access or other account data. Use an isolated workspace for untrusted projects.
 
-Run `python3 scripts/inference.py PATH_TO_LINUX_AMD64_BINARY` in an empty results directory with Docker and Node Playwright available. This uses the live guest service and writes a log for each disposable fixture. The release gate also checks the offline protocol and process handling. The maintainer signs the verified package on the original signing Mac. Never upload the private key.
+Run `python3 scripts/inference.py PATH_TO_LINUX_AMD64_BINARY` in an empty results directory with Docker, Bun, Node Playwright and an active CLI login on the release host. The host sends prompts to the signed-in inference service over a dedicated connection per case, keeps credentials outside the containers, and writes a log for each disposable fixture. The release gate also checks the offline protocol and process handling. The maintainer signs the verified package on the original signing Mac. Never upload the private key.
 
 ## Chats and subagents
 
@@ -106,7 +106,7 @@ python3 scripts/sign.py "$out"
 
 Headless mode accepts `HANASAND_MODEL` to select a model client and `HANASAND_COMPACT=1` for concise local tool instructions. Set `HANASAND_INPUT_FILES` to a platform path list of relative UTF-8 files to attach to the model. Only include files you intend to share. Up to 32 names are included, with at most 1,536 bytes per file and 4,096 bytes of content in total. Larger files are listed by name. Live release checks use compact mode on the Inspur client with the starting fixture files attached. Verification code stays outside the prompt.
 
-The gate runs native checks alongside all 50 live cases. All live cases share a 60-second deadline including container startup and up to five repairs in the same CLI process. A timeout fails the case. Cleanup can extend the overall runtime. See `native.log` and `acceptance/<version>/summary.json` in the output directory for results. The entire suite must pass in one run on the same binary. The verifier accepts only results completed before the shared deadline.
+The gate runs native checks alongside all 50 signed-in live cases. All live cases share a 60-second deadline including container startup and up to five repairs in the same CLI process. A timeout fails the case. Cleanup can extend the overall runtime. See `native.log` and `acceptance/<version>/summary.json` in the output directory for results. The entire suite must pass in one run on the same binary. The verifier accepts only results completed before the shared deadline.
 
 After the checks pass, sign in with the site owner account at [Download](https://hanasand.com/download). Under Hanasand CLI, open **Publish CLI release**, select the output directory and publish the displayed version. The site checks the installers, Nix archive, release history and six binaries before switching downloads. No website build is needed. Verify the live files against the output and update `nix-assets.json` in this repository for GitHub flake users.
 

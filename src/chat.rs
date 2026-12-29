@@ -164,6 +164,26 @@ pub fn request_attached(
     let measure = std::env::var_os("HANASAND_INFERENCE_METRICS")
         .is_some()
         .then(|| messages.to_string().len());
+    if let Some(key) = crate::headless::relay() {
+        // The release host authenticates only the inference request.
+        // Child processes in the disposable workspace never receive credentials.
+        static PIPE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _lock = PIPE.lock().unwrap_or_else(|e| e.into_inner());
+        let payload = messages.to_string();
+        println!("\nMODEL {key} {payload}");
+        io::stdout().flush()?;
+        let mut response = String::new();
+        ensure!(
+            io::stdin().read_line(&mut response)? > 0,
+            "Inference relay disconnected"
+        );
+        let text: String = serde_json::from_str(&response)?;
+        ensure!(!text.trim().is_empty(), "No model response");
+        if measure.is_some() {
+            eprintln!("INFERENCE {} {}", payload.len(), text.len());
+        }
+        return Ok(Some(text));
+    }
     let latest = clean.last().context("No prompt")?.content.clone();
     let answer = crate::guest::wait(move |stream| {
         if let Some(subject) = latest.strip_prefix("/3d ") {
