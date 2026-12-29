@@ -1,4 +1,5 @@
 [
+  ["0.1.177", "Omit unused action instructions on answer-only turns and verify the conversation rotation."],
   ["0.1.176", "Route interactive requests by first streamed content and complex tasks by completion time."],
   ["0.1.175", "Distinguish proposals and historical results from confirmed current evidence."],
   ["0.1.174", "Calibrate investigation and verification to the requested outcome."],

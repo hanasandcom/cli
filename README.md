@@ -523,6 +523,10 @@ Name an SSH alias in a visibility question, then ask a follow-up such as “how 
 
 The CLI supplies recent conversation context and matching literal SSH aliases to inference. An alias confirms local configuration only. A new target needs its own evidence. The CLI does not infer connectivity or permission to make changes from an earlier check. Explicit explanation-only requests block proposed actions. Release metrics count these blocked proposals under `blocked_actions`, which covers only this guard.
 
+Short replies use the nearest compatible exchange. For example, “what’s next?” asks for advice and “go for it” refers to a single pending proposal. Corrections replace stale targets. Version and visibility questions still go through inference. When actions are blocked, the standard tool catalogue is omitted from the prompt. Automatic routing compares time to first content for interactive requests and total duration for larger tasks.
+
+Releases 0.1.168 through 0.1.177 rotate ten of fifty conversational fixtures per release. Each fixture supplies synthetic history and allows one live request. Use `scripts/reliability.py PUBLIC_DIR VERSION --verify` to inspect saved results without repeating a batch.
+
 Dependency context is cached between turns. Use `/index` to refresh after external project changes. Short client and host questions use smaller response budgets, and the local llama.cpp path requests prompt reuse. Cache hits and response times depend on the model server.
 
 ### Continue an unsent message
