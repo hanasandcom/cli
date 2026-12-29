@@ -509,3 +509,12 @@ Conversational questions still go through inference. Signed-in terminal requests
 - Automatic model selection considers active work first, then measured response times for similar request sizes. Manual selection still takes precedence. The service decides which worker can serve a particular capability.
 - `timings` includes the first visible response when text streams to the foreground. Automatic verification recognizes more manifest and module changes and reports common empty test runs.
 - The release checks still use ten scenarios per version. One text utility slot now checks a private-server question through authenticated inference. Run `python3 -B scripts/test_rotation.py` to check rotation limits offline.
+
+## CLI 0.1.147–0.1.153
+
+Name an SSH alias in a visibility question, then ask a follow-up such as “how is it doing?” or “what about beta?”. A literal alias is evidence of configuration. Live health requires a separate check. The model still generates the answers.
+
+- Use `/memory link api example/backend staging` to associate a service with its repository and SSH alias. Use `/memory unlink api` to remove the link. Links are project notes and confer no permission. Keep them free of secrets.
+- Say “just explain” or “ikke kjør noe” to request an explanation without running a local model proposal.
+- Context compression ranks relevant past constraints and file references. Automatic repair notes require a changed source file and a passing rerun of the same check. Use `/forget learned` to clear learned notes.
+- Run `/agents Inspect API | Review UI | [after 1,2] Summarize findings`. Each dependency references an earlier assignment by number, starting at 1. Tasks start as soon as their prerequisites succeed and inference slots are available. Blocked dependents stop while independent work continues. Dependency batches share a workspace with serialized file claims so successors can see previous edits.

@@ -1,4 +1,5 @@
 [
+  ["0.1.153", "Schedule parallel assignments as their dependencies complete and skip blocked successors."],
   ["0.1.152", "Preserve nested failure causes and source frames for automatic dependency and runtime diagnosis."],
   ["0.1.151", "Learn scoped repair guidance only after the same check passes against changed source without storing raw logs."],
   ["0.1.150", "Rank earlier constraints, relevant file excerpts and project links within bounded context budgets."],
