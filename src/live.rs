@@ -238,6 +238,12 @@ fn exchange(
             crate::usage::discover(&e);
         }
         if kind == "auth_error" {
+            if e["error"]
+                .as_str()
+                .is_some_and(|s| s.contains("identity service could not verify"))
+            {
+                bail!("Sign-in service unavailable. Try again shortly.");
+            }
             return Ok(None);
         }
         if !sent {

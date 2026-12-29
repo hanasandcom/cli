@@ -275,7 +275,11 @@ fn request_body(
                 Err(error) => return Err(error.into()),
             };
             match response.status() {
-                StatusCode::SERVICE_UNAVAILABLE | StatusCode::BAD_GATEWAY => return restarting(),
+                StatusCode::SERVICE_UNAVAILABLE
+                | StatusCode::BAD_GATEWAY
+                | StatusCode::GATEWAY_TIMEOUT => {
+                    return Err(crate::sync::service_error("Hanasand AI", response.status()))
+                }
                 StatusCode::UNAUTHORIZED => return Ok(None),
                 StatusCode::TOO_MANY_REQUESTS => {
                     bail!("AI request limit reached. Try again later.")

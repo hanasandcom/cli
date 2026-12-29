@@ -82,6 +82,7 @@ pub fn route(text: &str) -> String {
         | "install hanasand desktop"
         | "installer desktop"
         | "installer hanasand desktop" => "/desktop",
+        "login" | "hanasand login" | "sign in" | "logg inn" => "login",
         "logout" | "log out" | "sign out" | "logg ut" => "/logout",
         "quit" | "exit" | "avslutt" => "/exit",
         _ if list_request(phrase) => "/chats",
@@ -215,6 +216,10 @@ mod tests {
     #[test]
     fn commands_and_aliases() {
         for (text, want) in [
+            ("hanasand login", "login"),
+            ("/login", "login"),
+            ("login", "login"),
+            ("explain hanasand login", "explain hanasand login"),
             ("chats", "/chats"),
             ("Show me my chats!", "/chats"),
             ("Can you list all my chats?", "/chats"),

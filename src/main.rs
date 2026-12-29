@@ -355,7 +355,7 @@ fn run() -> Result<()> {
             continue;
         }
         if prompt == "/menu" {
-            prompt = menu(&label)?;
+            prompt = commands::route(&menu(&label)?);
         }
         if prompt.is_empty() {
             continue;
@@ -378,14 +378,16 @@ fn run() -> Result<()> {
             println!("Offline");
             continue;
         }
-        if prompt == "/restart" {
+        if matches!(prompt.as_str(), "/restart" | "login" | "/login") {
             web::close();
             dev::shutdown();
             drop(library);
             drop(_guest_lock);
             drop(_checkpoint_guard);
             let mut cmd = std::process::Command::new(&executable);
-            if let Some(args) = offline::args() {
+            if prompt != "/restart" {
+                cmd.arg("login");
+            } else if let Some(args) = offline::args() {
                 cmd.args(args);
             } else if guest {
                 cmd.arg("guest");
@@ -768,14 +770,6 @@ fn run() -> Result<()> {
                 continue;
             }
             "/logout" if guest => return Ok(()),
-            "login" | "/login" | "sign in" | "logg inn" if guest => {
-                drop(_guest_lock);
-                let status = std::process::Command::new(env::current_exe()?)
-                    .arg("login")
-                    .status()?;
-                ensure!(status.success(), "Sign-in session ended unsuccessfully");
-                return Ok(());
-            }
             "/logout" => return auth::logout(),
             "/desktop" => {
                 offer_desktop();

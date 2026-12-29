@@ -119,15 +119,46 @@ fn send(request: RequestBuilder) -> Result<reqwest::blocking::Response> {
         .send()?
         .error_for_status()?)
 }
+pub(crate) fn service_error(service: &str, status: reqwest::StatusCode) -> anyhow::Error {
+    let detail = match status.as_u16() {
+        401 => "Sign in again.",
+        403 => "Access denied.",
+        404 => "Not found.",
+        429 => "Too many requests. Try again later.",
+        502 => "Bad gateway. Try again shortly.",
+        503 => "Service unavailable. Try again shortly.",
+        504 => "Gateway timed out. Try again shortly.",
+        500..=599 => "Server error. Try again shortly.",
+        _ => "Request failed.",
+    };
+    anyhow::anyhow!("{service} ({}): {detail}", status.as_u16())
+}
+
 fn authenticated(
     client: &RefCell<Client>,
     make: impl Fn(&Client) -> RequestBuilder,
     renew: impl FnOnce() -> Result<Client>,
 ) -> Result<reqwest::blocking::Response> {
-    let request = || {
-        make(&client.borrow())
-            .timeout(Duration::from_secs(25))
-            .send()
+    let request = || -> Result<_> {
+        for attempt in 0..=2 {
+            let req = make(&client.borrow())
+                .timeout(Duration::from_secs(25))
+                .build()?;
+            let read = req.method() == reqwest::Method::GET;
+            let response = client.borrow().execute(req).map_err(|e| {
+                if e.is_timeout() {
+                    anyhow::anyhow!("Chat sync timed out. Try again.")
+                } else {
+                    anyhow::anyhow!("Chat sync failed. Check your connection.")
+                }
+            })?;
+            if !read || attempt == 2 || !matches!(response.status().as_u16(), 502..=504) {
+                return Ok(response);
+            }
+            drop(response);
+            std::thread::sleep(Duration::from_millis([300, 1000][attempt]));
+        }
+        unreachable!()
     };
     let mut response = request()?;
     if response.status() == reqwest::StatusCode::UNAUTHORIZED {
@@ -147,20 +178,31 @@ fn authenticated(
             response = request()?;
             ensure!(
                 response.status() != reqwest::StatusCode::UNAUTHORIZED,
-                "Conversation access denied after session refresh. Sign in again."
+                "Chat sync (401): Sign in again."
             );
         }
     }
-    Ok(response.error_for_status()?)
+    if !response.status().is_success() {
+        return Err(service_error("Chat sync", response.status()));
+    }
+    Ok(response)
 }
 
 #[test]
 fn restart_401_retries_with_the_signed_in_session() -> Result<()> {
+    retry_read("401 Unauthorized")
+}
+#[test]
+fn gateway_failure_retries_without_login() -> Result<()> {
+    retry_read("502 Bad Gateway")
+}
+#[cfg(test)]
+fn retry_read(first: &'static str) -> Result<()> {
     use std::io::{Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
     let url = format!("http://{}", listener.local_addr()?);
     let server = std::thread::spawn(move || {
-        for code in ["401 Unauthorized", "200 OK"] {
+        for code in [first, "200 OK"] {
             let (mut socket, _) = listener.accept().unwrap();
             let mut buf = [0; 4096];
             let n = socket.read(&mut buf).unwrap();
@@ -180,6 +222,39 @@ fn restart_401_retries_with_the_signed_in_session() -> Result<()> {
     )?;
     assert!(response.status().is_success());
     server.join().unwrap();
+    Ok(())
+}
+
+#[test]
+fn gateway_error_is_not_auth_and_writes_are_not_replayed() -> Result<()> {
+    use std::io::{Read, Write};
+    for (method, count) in [(reqwest::Method::GET, 3), (reqwest::Method::POST, 1)] {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+        let url = format!("http://{}/private-id", listener.local_addr()?);
+        let server = std::thread::spawn(move || {
+            for _ in 0..count {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut buf = [0; 4096];
+                assert!(socket.read(&mut buf).unwrap() > 0);
+                write!(
+                    socket,
+                    "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                )
+                .unwrap();
+            }
+        });
+        let err = authenticated(
+            &RefCell::new(Client::new()),
+            |c| c.request(method.clone(), &url),
+            || panic!("unexpected login"),
+        )
+        .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "Chat sync (502): Bad gateway. Try again shortly."
+        );
+        server.join().unwrap();
+    }
     Ok(())
 }
 
@@ -217,7 +292,10 @@ fn expired_sync_retries_once() -> Result<()> {
         )
     };
     assert!(call()?.status().is_success());
-    assert!(call().unwrap_err().to_string().contains("access denied"));
+    assert_eq!(
+        call().unwrap_err().to_string(),
+        "Chat sync (401): Sign in again."
+    );
     server.join().unwrap();
     Ok(())
 }
