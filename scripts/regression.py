@@ -40,6 +40,17 @@ with tempfile.TemporaryDirectory() as d:
         run('Hanasand CLI '+version,prompt=question)
         assert len(history)==1 and history[0][-1]['content']==question
         assert 'Hanasand CLI '+version in history[0][0]['content']
+    config=Path(d)/'.ssh'
+    config.mkdir(exist_ok=True)
+    (config/'config').write_text("Host unrelated-name inspur\n    HostName private-endpoint.invalid\n    User private-user\n")
+    for question in ("u see the inspur server","ser du inspur serveren?"):
+        run("I can see the configured alias.",prompt=question)
+        assert len(history)==1 and history[0][-1]["content"]==question
+        context=history[0][0]["content"]
+        assert "matches a literal Host alias" in context
+        assert all(s not in context for s in ("unrelated-name","private-endpoint.invalid","private-user"))
+    run("Public product information.",prompt="search the web for Inspur server specifications")
+    assert "matches a literal Host alias" not in history[0][0]["content"]
     read=dict(action='read',path='source')
     assert 'three' in run("I'll read the file first.\n"+json.dumps(read))
     run(json.dumps(create('one'))+json.dumps(create('two')))

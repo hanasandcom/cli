@@ -497,10 +497,9 @@ fn coordinate(
                                     && env::var("HANASAND_COMPACT").as_deref() == Ok("1")
                                     && (outcome.starts_with("Created")
                                         || outcome.starts_with("Edited"))
+                                    && !worker.history[0].content.contains("The write succeeded.")
                                 {
-                                    if !worker.history[0].content.contains("The write succeeded.") {
-                                        worker.history[0].content.push_str("\nThe write succeeded. If your assigned files are complete, finish now with a short plain-text report. The coordinator performs integration checks. Do not share or rewrite completed work.");
-                                    }
+                                    worker.history[0].content.push_str("\nThe write succeeded. If your assigned files are complete, finish now with a short plain-text report. The coordinator performs integration checks. Do not share or rewrite completed work.");
                                 }
                                 worker.record(reply, &format!("{outcome}{context}"));
 

@@ -3,6 +3,40 @@ use serde_json::Value;
 pub const NO_SOURCE: &str = "No public source was retrieved for this request.";
 pub const SOURCE_HELP: &str = "I couldn't verify this from public sources. For a private server, give the SSH alias and what to check. For public information, share a URL or try the search again.";
 
+pub fn source_error(messages: &Value) -> &'static str {
+    let Some(text) = turn(messages).next() else {
+        return SOURCE_HELP;
+    };
+    let norwegian = includes(
+        &words(text),
+        &[
+            "jeg", "du", "søk", "kan", "hvilken", "hva", "serveren", "nett", "kilder", "finn",
+            "på", "om",
+        ],
+    );
+    if about_client(text) && !public(text) {
+        return if norwegian {
+            "Jeg fikk ikke bekreftet versjonen. Skriv /version for å se klientversjonen lokalt."
+        } else {
+            "I couldn't confirm the running version. Type /version to see it locally."
+        };
+    }
+    match (norwegian,local(messages),public(text)){
+ (true,true,_)=>"Jeg kunne ikke bekrefte tilgangen fra denne økten. Oppgi SSH-aliaset og hvilken sjekk du ønsker. Ikke del passord eller nøkler.",
+ (true,false,true)=>"Jeg fikk ikke hentet en offentlig kilde. Send en direkte lenke eller prøv søket på nytt.",
+ (true,false,false)=>"Jeg kunne ikke bekrefte dette. Oppgi en lenke for et offentlig søk eller et SSH-alias for en privat server.",
+ (false,true,_)=>"I couldn't verify access from this session. Specify the SSH alias and the check you want. Don't share passwords or keys.",
+ (false,false,true)=>"The public lookup returned no usable sources. Share a direct URL or retry the search.",
+ _=>SOURCE_HELP
+ }
+}
+#[test]
+fn scoped_errors() {
+    let error = |s: &str| source_error(&serde_json::json!([{"role":"user","content":s}]));
+    assert!(error("search the web for it").contains("URL"));
+    assert!(error("ser du inspur serveren?").contains("SSH-aliaset"));
+    assert!(!error("søk på nettet").contains("SSH"));
+}
 fn words(text: &str) -> Vec<String> {
     text.split(|c: char| !c.is_alphanumeric())
         .filter(|s| !s.is_empty())
@@ -12,89 +46,122 @@ fn words(text: &str) -> Vec<String> {
 fn includes(tokens: &[String], terms: &[&str]) -> bool {
     tokens.iter().any(|t| terms.contains(&t.as_str()))
 }
-pub fn public(text: &str) -> bool {
-    text.contains("://")
-        || includes(
-            &words(text),
-            &[
-                "web",
-                "google",
-                "browse",
-                "internet",
-                "public",
-                "news",
-                "search",
-                "nett",
-                "nettet",
-                "søk",
-                "kilder",
-                "sources",
-                "documentation",
-                "docs",
-            ],
+fn is_public(text: &str, tokens: &[String]) -> bool {
+    if text.contains("://") {
+        return true;
+    }
+    if tokens.windows(2).any(|w| {
+        matches!(
+            (w[0].as_str(), w[1].as_str()),
+            ("no" | "without", "web" | "browsing") | ("ikke", "søk") | ("uten", "nettsøk")
         )
+    }) {
+        return false;
+    }
+    includes(
+        tokens,
+        &[
+            "web",
+            "google",
+            "browse",
+            "internet",
+            "public",
+            "news",
+            "nett",
+            "nettet",
+            "nettsøk",
+            "kilder",
+            "sources",
+            "documentation",
+            "docs",
+            "online",
+            "wikipedia",
+        ],
+    ) || (includes(tokens, &["search", "søk"])
+        && !includes(
+            tokens,
+            &["local", "files", "repo", "logs", "my", "lokalt", "mine"],
+        ))
+}
+pub fn public(text: &str) -> bool {
+    is_public(text, &words(text))
 }
 fn host_question(text: &str) -> bool {
     let tokens = words(text);
-    !public(text)
-        && includes(
-            &tokens,
-            &[
-                "server", "servers", "host", "ssh", "vm", "serveren", "tjeneren", "maskinen",
-            ],
-        )
-        && includes(
-            &tokens,
-            &[
-                "see",
-                "access",
-                "connected",
-                "reach",
-                "reachable",
-                "my",
-                "our",
-                "ser",
-                "tilgang",
-                "koblet",
-                "min",
-                "vår",
-                "ssh",
-                "ping",
-            ],
-        )
+    let access = includes(
+        &tokens,
+        &[
+            "see",
+            "access",
+            "connected",
+            "reach",
+            "reachable",
+            "my",
+            "our",
+            "ser",
+            "tilgang",
+            "koblet",
+            "min",
+            "vår",
+            "ssh",
+            "ping",
+            "kontakt",
+            "tilkoblet",
+            "synlig",
+        ],
+    );
+    let host = includes(
+        &tokens,
+        &[
+            "server", "servers", "host", "ssh", "vm", "serveren", "tjeneren", "maskinen", "verten",
+            "serverne",
+        ],
+    );
+    let private = includes(&tokens, &["ssh", "our", "my", "min", "vår", "mine"]);
+    // "Is my server online?" asks about reachability, unlike "look it up online".
+    host && access
+        && (!is_public(text, &tokens)
+            || (private
+                && tokens.iter().any(|w| w == "online")
+                && !text.contains("://")
+                && !includes(&tokens, &["search", "browse", "google", "web", "søk"])))
 }
 fn follow_up(text: &str) -> bool {
     let terms = words(text);
-    terms.len() <= 14
-        && (terms.first().is_some_and(|s| {
-            matches!(
-                s.as_str(),
-                "yes"
-                    | "no"
-                    | "yeah"
-                    | "yep"
-                    | "nah"
-                    | "ja"
-                    | "nei"
-                    | "ok"
-                    | "also"
-                    | "and"
-                    | "what"
-                    | "og"
-                    | "hva"
-                    | "check"
-                    | "sjekk"
-                    | "actually"
-                    | "mente"
-                    | "instead"
-            )
-        }) || includes(
-            &terms,
-            &[
-                "it", "that", "this", "those", "same", "there", "den", "det", "denne", "der",
-                "samme", "igjen",
-            ],
-        ))
+    let Some(first) = terms.first() else {
+        return false;
+    };
+    if terms.len() > 18 || text.contains("://") {
+        return false;
+    }
+    if matches!(
+        first.as_str(),
+        "yes" | "yeah" | "yep" | "ja" | "ok" | "nei" | "no" | "nah"
+    ) && terms.len() <= 3
+    {
+        return true;
+    }
+    if let Some(second) = terms.get(1) {
+        if matches!(
+            (first.as_str(), second.as_str()),
+            ("what", "about")
+                | ("how", "about")
+                | ("hva", "med")
+                | ("i", "meant")
+                | ("jeg", "mente")
+                | ("do", "so")
+                | ("try", "again")
+        ) {
+            return true;
+        }
+    }
+    includes(
+        &terms,
+        &[
+            "it", "that", "this", "those", "same", "there", "den", "det", "denne", "der", "samme",
+            "igjen", "instead", "heller",
+        ],
+    )
 }
 fn about_client(text: &str) -> bool {
     let terms = words(text);
@@ -114,7 +181,7 @@ fn about_client(text: &str) -> bool {
             ],
         )
 }
-fn turn<'a>(messages: &'a Value) -> impl Iterator<Item = &'a str> {
+fn turn(messages: &Value) -> impl Iterator<Item = &str> {
     messages
         .as_array()
         .into_iter()
@@ -129,13 +196,10 @@ fn turn<'a>(messages: &'a Value) -> impl Iterator<Item = &'a str> {
 pub fn local(messages: &Value) -> bool {
     let mut turns = turn(messages);
     for text in turns.by_ref().take(4) {
-        if public(text) {
-            return false;
-        }
-        if host_question(text) || about_client(text) {
+        if host_question(text) || (!public(text) && about_client(text)) {
             return true;
         }
-        if !follow_up(text) {
+        if public(text) || !follow_up(text) {
             return false;
         }
     }
@@ -149,7 +213,7 @@ pub fn response_mode(messages: &[crate::chat::Message]) -> &'static str {
     if text.starts_with("Local result") {
         return "";
     }
-    if host_question(text) || about_client(text) {
+    if host_question(text) || (!public(text) && about_client(text)) {
         return "\nFor a question about current visibility or client identity, answer directly in plain text from verified session facts. A configured SSH alias does not prove connectivity. Avoid tool calls, planning and delegation for facts already available.";
     }
     if follow_up(text) && messages.len() > 2 {
@@ -175,6 +239,21 @@ fn alias_in_prompt<'a>(text: &'a str, config: &str) -> Option<&'a str> {
         .map(|s| s.trim_matches(['?', ',', '!', '"', '\x60']))
         .filter(|s| {
             s.len() >= 2
+                && !matches!(
+                    s.to_ascii_lowercase().as_str(),
+                    "my" | "the"
+                        | "you"
+                        | "can"
+                        | "see"
+                        | "do"
+                        | "server"
+                        | "host"
+                        | "ssh"
+                        | "min"
+                        | "ser"
+                        | "du"
+                        | "serveren"
+                )
                 && s.len() <= 120
                 && s.bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
@@ -197,10 +276,10 @@ fn alias_in_prompt<'a>(text: &'a str, config: &str) -> Option<&'a str> {
 }
 pub fn alias_evidence(text: &str) -> Option<String> {
     use std::io::Read;
-    if !host_question(text)
-        || crate::remote::active()
+    if text.len() > 512
         || text.starts_with("Local result")
-        || text.len() > 512
+        || crate::remote::active()
+        || !host_question(text)
     {
         return None;
     }
@@ -231,7 +310,7 @@ fn only_explicit_alias() {
 }
 pub fn guidance() -> String {
     let scope = crate::remote::scope();
-    format!("\nCurrent SSH workspace: {:?} (None means no active remote workspace). A named server in an access question is a private target unless the user asks for public information. Distinguish a configured alias, a selected workspace, and verified reachability. For visibility questions answer from available facts first. Never assume a connection or inspect unrelated hosts. If a live check is requested, use only a scoped read-only check for that target. Do not search the web for private identifiers. Interpret informal language and follow-ups in the language of the user.",scope)
+    format!("\nCurrent SSH workspace: {:?} (None means no active remote workspace). A named server in an access question is a private target unless the user asks for public information. Distinguish a configured alias, a selected workspace, and verified reachability. For visibility questions answer from available facts first. Never assume a connection or inspect unrelated hosts. If a live check is requested, use only a scoped read-only check for that target. Do not search the web for private identifiers. Read the latest request in context, including shorthand, corrections and language changes. Separate a question about what you can see from an instruction to act. Answer the question first. Keep prior constraints unless explicitly changed. Do not treat a message about an earlier failure as permission to repeat the action.",scope)
 }
 #[test]
 fn private_and_public() {
@@ -248,5 +327,41 @@ fn private_and_public() {
         "what is a server?",
     ] {
         assert!(!host_question(s))
+    }
+}
+
+#[test]
+fn follow_up_or_new_task() {
+    for follow in [
+        "ja",
+        "yes please",
+        "what about the second one",
+        "jeg mente den andre",
+        "do it",
+        "sjekk den igjen",
+    ] {
+        assert!(follow_up(follow), "{follow}")
+    }
+    for independent in [
+        "what is pi?",
+        "check the docs",
+        "write a poem",
+        "hva er klokka?",
+    ] {
+        assert!(!follow_up(independent), "{independent}")
+    }
+    for q in [
+        "is my server online?",
+        "ser du serveren min",
+        "can u see the atlas host without browsing?",
+    ] {
+        assert!(host_question(q), "{q}")
+    }
+    for q in [
+        "search the web for my server",
+        "browse https://example.com",
+        "google my server hardware online",
+    ] {
+        assert!(!host_question(q), "{q}")
     }
 }

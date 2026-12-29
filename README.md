@@ -498,3 +498,14 @@ Ask questions naturally in your language. The model receives the running client 
 - `/mission STEP | STEP` runs two to sixteen ordered milestones as one persistent signed-in goal. The model reports milestone completion. Use `/goals` to monitor. Existing turn limits and safe recovery boundaries apply.
 - Repeated visual audits report approximate screenshot changes for the same URL and viewport within a session. An image change does not itself prove correctness.
 - `timings` shows accumulated time and the 95th percentile of up to 256 samples per operation.
+
+## CLI 0.1.137–0.1.146
+
+Ask “can you see my staging server?” or “ser du serveren staging?” to discuss access. The model receives the active SSH workspace, if any. For short host questions, the CLI checks for a literal alias you named in the regular file `~/.ssh/config` (up to 256 KiB). This lookup does not run SSH, expand patterns or follow Include directives. The lookup sends only a match for an alias already in your question. Ask for a specific live check if you need evidence of connectivity. A configured alias alone cannot establish that a machine is online.
+
+Conversational questions still go through inference. Signed-in terminal requests about private hosts or the running client can use the terminal's own tool loop. Explicit web requests stay on the public research path. A failed public lookup can fall back to terminal inference before any tool activity or output. Older messages may be compressed. The CLI keeps a recent request and the end of the previous reply to help interpret short follow-ups.
+
+- Save independent project preferences with `/memory preference language Norwegian` and `/memory preference runner cargo`. Update the same name to replace it. Use `/forget preference runner` to remove just that entry. Keep secrets out of preferences.
+- Automatic model selection considers active work first, then measured response times for similar request sizes. Manual selection still takes precedence. The service decides which worker can serve a particular capability.
+- `timings` includes the first visible response when text streams to the foreground. Automatic verification recognizes more manifest and module changes and reports common empty test runs.
+- The release checks still use ten scenarios per version. One text utility slot now checks a private-server question through authenticated inference. Run `python3 -B scripts/test_rotation.py` to check rotation limits offline.

@@ -282,6 +282,18 @@ pub fn request_attached(
         match crate::live::request(id.clone(), messages, false, &stream) {
             Ok(answer) => Ok(answer),
             Err(e) if attached => Err(e),
+            Err(error) if error.is::<crate::live::TerminalFallback>() => {
+                stream.send("\0Answering from terminal context…".into())?;
+                let answer = request_body(client, payload(&clean)?, stream)?;
+                ensure!(
+                    answer
+                        .as_deref()
+                        .is_none_or(|s| s.trim() != crate::intent::NO_SOURCE),
+                    "{}",
+                    crate::intent::SOURCE_HELP
+                );
+                Ok(answer.map(|s| Message::new("assistant", s)))
+            }
             Err(error)
                 if error.downcast_ref::<tungstenite::Error>().is_some_and(|e| {
                     matches!(e, tungstenite::Error::Http(_) | tungstenite::Error::Tls(_))

@@ -362,46 +362,6 @@ pub fn wait<T: Send + 'static>(
     }
     Ok((result.recv().context("Guest request stopped")??, resume))
 }
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn drafts_are_not_assistant_text() -> Result<()> {
-        let (tx, rx) = mpsc::channel();
-        let stream = Stream(tx);
-        let card = serde_json::json!({"version":1,"sections":[{"type":"scene3d","objects":[{"type":"sphere","size":[1,1,1],"position":[0,0,0],"color":"#AA44FF"}]}]});
-        stream.draft(card.clone(), 2)?;
-        let Update::Draft(m, 2) = rx.recv()? else {
-            panic!("expected a geometry update")
-        };
-        assert!(m.content.is_empty());
-        assert!(crate::viewer::has_scene(&m));
-        drop(rx);
-        assert!(stream.draft(card, 3).is_err());
-        Ok(())
-    }
-    #[test]
-    fn complete_frames_only() -> Result<()> {
-        let (tx, rx) = mpsc::channel();
-        let tx = Stream(tx);
-        assert_eq!(read(b"\"hei\"\n\"!\"\nnull\n".as_slice(), &tx)?, "hei!");
-        assert_eq!(
-            rx.try_iter()
-                .map(|event| match event {
-                    Update::Text(s) => s,
-                    _ => panic!(),
-                })
-                .collect::<String>(),
-            "hei!"
-        );
-        assert!(read(b"\"partial\"\n".as_slice(), &tx).is_err());
-        let (tx, rx) = mpsc::channel();
-        let tx = Stream(tx);
-        assert_eq!(read(b"\"{}\"\nnull\n".as_slice(), &tx)?, "{}");
-        assert!(rx.try_recv().is_err());
-        Ok(())
-    }
-}
 
 // Opt in with an absolute executable path. Never provision a card or request a PIN.
 fn attest_piv(tool: &std::path::Path, token: &str) -> Result<serde_json::Value> {
@@ -449,4 +409,44 @@ fn attest_piv(tool: &std::path::Path, token: &str) -> Result<serde_json::Value> 
         "leaf":std::fs::read_to_string(dir.path().join("leaf.pem"))?,
         "signature":hex(&std::fs::read(dir.path().join("signature"))?)
     }))
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn drafts_are_not_assistant_text() -> Result<()> {
+        let (tx, rx) = mpsc::channel();
+        let stream = Stream(tx);
+        let card = serde_json::json!({"version":1,"sections":[{"type":"scene3d","objects":[{"type":"sphere","size":[1,1,1],"position":[0,0,0],"color":"#AA44FF"}]}]});
+        stream.draft(card.clone(), 2)?;
+        let Update::Draft(m, 2) = rx.recv()? else {
+            panic!("expected a geometry update")
+        };
+        assert!(m.content.is_empty());
+        assert!(crate::viewer::has_scene(&m));
+        drop(rx);
+        assert!(stream.draft(card, 3).is_err());
+        Ok(())
+    }
+    #[test]
+    fn complete_frames_only() -> Result<()> {
+        let (tx, rx) = mpsc::channel();
+        let tx = Stream(tx);
+        assert_eq!(read(b"\"hei\"\n\"!\"\nnull\n".as_slice(), &tx)?, "hei!");
+        assert_eq!(
+            rx.try_iter()
+                .map(|event| match event {
+                    Update::Text(s) => s,
+                    _ => panic!(),
+                })
+                .collect::<String>(),
+            "hei!"
+        );
+        assert!(read(b"\"partial\"\n".as_slice(), &tx).is_err());
+        let (tx, rx) = mpsc::channel();
+        let tx = Stream(tx);
+        assert_eq!(read(b"\"{}\"\nnull\n".as_slice(), &tx)?, "{}");
+        assert!(rx.try_recv().is_err());
+        Ok(())
+    }
 }

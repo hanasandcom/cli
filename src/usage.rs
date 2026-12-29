@@ -50,10 +50,10 @@ fn capacity(state: &Session) -> usize {
         .models
         .iter()
         .filter(|m| {
-            !state
+            state
                 .cooldown
                 .get(*m)
-                .is_some_and(|t| t.elapsed().as_secs() < 30)
+                .is_none_or(|t| t.elapsed().as_secs() >= 30)
         })
         .count();
     if state.models.is_empty() {
@@ -139,10 +139,10 @@ fn choose(state: &Session, preferred: String, complex: bool) -> String {
             .iter()
             .filter(|m| {
                 m.as_str() != "auto"
-                    && !state
+                    && state
                         .cooldown
                         .get(*m)
-                        .is_some_and(|t| t.elapsed().as_secs() < 30)
+                        .is_none_or(|t| t.elapsed().as_secs() >= 30)
             })
             .min_by_key(|m| {
                 let pending = state.busy.get(*m).copied().unwrap_or(0);

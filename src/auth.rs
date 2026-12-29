@@ -63,11 +63,11 @@ impl Session {
     }
 
     fn request(&self, action: &str) -> Result<Response> {
-        Ok(client(Some(self))?
+        client(Some(self))?
             .get(self.endpoint(action)?)
             .timeout(AUTH_TIMEOUT)
             .send()
-            .map_err(crate::sync::network_error)?)
+            .map_err(crate::sync::network_error)
     }
 }
 

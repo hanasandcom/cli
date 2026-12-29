@@ -177,15 +177,45 @@ fn wire_fields() {
     assert_eq!(terminal["assistantMessageId"], "turn");
     assert_eq!(terminal["clientName"], "target");
 }
-fn request_can_recover(messages: &Value) -> bool {
-    !crate::intent::local(messages)
-        && !(crate::headless::active() && std::env::var("HANASAND_COMPACT").as_deref() == Ok("1"))
-        && messages
-            .as_array()
-            .and_then(|m| m.last())
-            .and_then(|m| m["content"].as_str())
-            .is_some_and(|s| !crate::intent::public(s) && !s.starts_with("Local result"))
+fn direct_inference(messages: &Value) -> bool {
+    crate::intent::local(messages)
+        || (crate::headless::active() && std::env::var("HANASAND_COMPACT").as_deref() == Ok("1"))
 }
+fn request_can_recover(messages: &Value) -> bool {
+    messages.as_array().and_then(|m| m.last()).is_some_and(|m| {
+        m["role"] == "user"
+            && m["content"].as_str().is_some_and(|s| {
+                !s.trim().is_empty() && !s.starts_with("Local result") && !crate::intent::public(s)
+            })
+    }) && !direct_inference(messages)
+}
+#[test]
+fn source_recovery_only_for_misclassified_turns() {
+    let request = |text| json!([{"role":"user","content":text}]);
+    assert!(request_can_recover(&request(
+        "can you help me with my workspace?"
+    )));
+    for text in [
+        "u see the inspur server",
+        "search the web for it",
+        "Local result: something",
+        "https://example.org",
+        "",
+    ] {
+        assert!(!request_can_recover(&request(text)))
+    }
+    assert!(!request_can_recover(
+        &json!([{"role":"assistant","content":"Yes"}])
+    ));
+}
+#[derive(Debug)]
+pub(crate) struct TerminalFallback;
+impl std::fmt::Display for TerminalFallback {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(crate::intent::SOURCE_HELP)
+    }
+}
+impl std::error::Error for TerminalFallback {}
 enum Route {
     Local,
     Retry(String),
@@ -347,10 +377,7 @@ fn exchange(
                 stream.send(String::new())?;
                 let local = !anonymous
                     && !scene
-                    && (matches!(alternate, Some(Route::Local))
-                        || crate::intent::local(messages)
-                        || (crate::headless::active()
-                            && std::env::var("HANASAND_COMPACT").as_deref() == Ok("1")));
+                    && (matches!(alternate, Some(Route::Local)) || direct_inference(messages));
                 let body = prompt_frame(messages, &id, &turn, scene, local, &chosen)?;
                 let frame = if let Some(key) = proof {
                     key.envelope(
@@ -388,7 +415,15 @@ fn exchange(
                 stream.send(String::new())?;
                 return exchange(id, messages, scene, stream, false, Some(next));
             }
-            "prompt_error" if e["error"] == crate::intent::NO_SOURCE => {
+            "prompt_error" | "prompt_complete"
+                if (if kind == "prompt_error" {
+                    &e["error"]
+                } else {
+                    &e["content"]
+                })
+                .as_str()
+                .is_some_and(|s| s.trim() == crate::intent::NO_SOURCE) =>
+            {
                 if retry
                     && !effects
                     && !anonymous
@@ -399,7 +434,16 @@ fn exchange(
                     let _ = ws.close(None);
                     return exchange(id, messages, false, stream, false, Some(Route::Local));
                 }
-                bail!("{}", crate::intent::SOURCE_HELP)
+                if retry
+                    && !effects
+                    && output.content.is_empty()
+                    && !crate::interrupt::cancelled()
+                    && crate::intent::local(messages)
+                {
+                    let _ = ws.close(None);
+                    return Err(TerminalFallback.into());
+                }
+                bail!("{}", crate::intent::source_error(messages))
             }
             "prompt_error" => bail!(
                 "{}",
