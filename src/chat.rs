@@ -193,7 +193,9 @@ pub fn request_attached(
         let text: String = serde_json::from_str(&response)?;
         ensure!(!text.trim().is_empty(), "No model response");
         if measure.is_some() {
-            eprintln!("INFERENCE {} {}", payload.len(), text.len());
+            // Keep the metric intact when Docker merges stderr and progress output.
+            let record = format!("INFERENCE {} {}\n", payload.len(), text.len());
+            std::io::Write::write_all(&mut std::io::stderr(), record.as_bytes())?;
         }
         return Ok(Some(text));
     }
