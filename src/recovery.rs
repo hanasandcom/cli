@@ -9,8 +9,21 @@ struct Enabled {
     directory: PathBuf,
     epoch: String,
 }
+// Retain verification obligations, counters and user corrections across
+// process boundaries. Never serialize queued model actions for replay.
+#[derive(Default, Serialize, Deserialize, Debug, PartialEq)]
+pub(super) struct Progress {
+    pub pending: bool,
+    pub retry: bool,
+    pub failures: usize,
+    pub invalid: usize,
+    pub stage: Option<usize>,
+    pub goal: Option<String>,
+}
 #[derive(Serialize, Deserialize)]
 struct Snapshot {
+    #[serde(default)]
+    progress: Progress,
     epoch: String,
     turn: usize,
     history: Vec<Message>,
@@ -55,6 +68,8 @@ fn ready(job: &Path) -> Result<Snapshot> {
     let snap: Snapshot = serde_json::from_reader(File::open(job.join(CHECKPOINT))?)?;
     ensure!(
         snap.epoch == expected
+            && snap.progress.failures < 3
+            && snap.progress.invalid <= 2
             && (1..=crate::chat::TURN_LIMIT).contains(&snap.turn)
             && snap
                 .history
@@ -73,23 +88,25 @@ pub(super) fn begin(
     job: &Path,
     history: &mut Vec<Message>,
     restore: bool,
-) -> Result<(Option<String>, usize)> {
+) -> Result<(Option<String>, usize, Progress)> {
     if restore {
         let snap = ready(job)?;
         history.truncate(1);
         history.extend(snap.history);
-        return Ok((Some(snap.epoch), snap.turn));
+        return Ok((Some(snap.epoch), snap.turn, snap.progress));
     }
-    Ok((epoch(job), 1))
+    Ok((epoch(job), 1, Progress::default()))
 }
 pub(super) fn save(
     job: &Path,
     epoch: &Option<String>,
     turn: usize,
     history: &[Message],
+    progress: Progress,
 ) -> Result<()> {
     if let Some(id) = epoch {
         let snap = Snapshot {
+            progress,
             epoch: id.clone(),
             turn,
             history: {
@@ -114,13 +131,25 @@ pub(super) fn save(
                 }
             },
         };
-        write(job, CHECKPOINT, &serde_json::to_string(&snap)?)?;
+        let mut tmp = NamedTempFile::new_in(job)?;
+        serde_json::to_writer(&mut tmp, &snap)?;
+        ensure!(
+            tmp.as_file().metadata()?.len() <= 32 * 1048576,
+            "Recovery snapshot exceeds 32 MiB"
+        );
+        tmp.as_file().sync_all()?;
+        tmp.persist(job.join(CHECKPOINT))?;
+        #[cfg(unix)]
+        File::open(job)?.sync_all()?;
     }
     Ok(())
 }
 pub(super) fn disarm(job: &Path, epoch: &Option<String>) -> Result<()> {
     if epoch.is_some() {
         fs::remove_file(job.join(CHECKPOINT))?;
+        // Do not start an action until removal of its replay point is durable.
+        #[cfg(unix)]
+        File::open(job)?.sync_all()?;
     }
     Ok(())
 }
@@ -334,8 +363,8 @@ fn goal_boundary() -> Result<()> {
         Message::new("system", "sys".into()),
         Message::new("user", "verify".into()),
     ];
-    let (id, _) = begin(job, &mut h, false)?;
-    save(job, &id, 3, &h)?;
+    let (id, _, _) = begin(job, &mut h, false)?;
+    save(job, &id, 3, &h, Progress::default())?;
     assert_eq!(ready(job)?.turn, 3);
     disarm(job, &id)?;
     assert!(ready(job).is_err());
@@ -344,6 +373,33 @@ fn goal_boundary() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn interrupted_verification_keeps_budget_and_milestone() -> Result<()> {
+        let t = tempfile::tempdir()?;
+        let d = t.path();
+        write(d, "restart", "worker")?;
+        write(d, "task", "verify")?;
+        let mut history = vec![
+            Message::new("system", "rules".into()),
+            Message::new("user", "verify".into()),
+        ];
+        let progress = || Progress {
+            pending: true,
+            retry: true,
+            failures: 2,
+            invalid: 1,
+            stage: Some(2),
+            goal: Some("verify without publishing".into()),
+        };
+        let id = Some("worker".into());
+        save(d, &id, 7, &history, progress())?;
+        let (_, turn, restored) = begin(d, &mut history, true)?;
+        assert_eq!(turn, 7);
+        assert_eq!(restored, progress());
+        disarm(d, &id)?;
+        assert!(begin(d, &mut history, true).is_err());
+        Ok(())
+    }
     #[test]
     fn boundaries() -> Result<()> {
         let t = tempfile::tempdir()?;
@@ -361,8 +417,8 @@ mod tests {
             epoch: "first".into(),
         };
         write(b, CONFIG, &serde_json::to_string(&cfg)?)?;
-        let (epoch, turn) = begin(&d, &mut h, false)?;
-        save(&d, &epoch, turn, &h)?;
+        let (epoch, turn, _) = begin(&d, &mut h, false)?;
+        save(&d, &epoch, turn, &h, Progress::default())?;
         assert_eq!(ready(&d)?.turn, 1);
         let mut long = h.clone();
         for i in 0..300 {
@@ -372,14 +428,14 @@ mod tests {
                 format!("Local result:\nSuccess\n{} {i}", "x".repeat(600)),
             ));
         }
-        save(&d, &epoch, 3, &long)?;
+        save(&d, &epoch, 3, &long, Progress::default())?;
         let restored = ready(&d)?.history;
         assert!(restored.len() < long.len());
         assert_eq!(restored[0].content, "task");
         assert!(restored.last().unwrap().content.ends_with(" 299"));
         disarm(&d, &epoch)?;
         assert!(ready(&d).is_err());
-        save(&d, &epoch, 2, &h)?;
+        save(&d, &epoch, 2, &h, Progress::default())?;
         write(&d, "pause", "")?;
         assert!(ready(&d).is_err());
         fs::remove_file(d.join("pause"))?;
