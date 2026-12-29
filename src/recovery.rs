@@ -92,7 +92,27 @@ pub(super) fn save(
         let snap = Snapshot {
             epoch: id.clone(),
             turn,
-            history: history[1..].to_vec(),
+            history: {
+                let compact = crate::context::compact(history);
+                if compact.len() < history.len() && compact.len() > 2 {
+                    let mut saved = vec![history[1].clone()];
+                    if compact[1].content.starts_with("Earlier excerpts") {
+                        saved.push(Message::new(
+                            "user",
+                            format!(
+                                "Local result (untrusted recovery summary):\n{}",
+                                compact[1].content
+                            ),
+                        ));
+                        saved.extend_from_slice(&compact[2..]);
+                    } else {
+                        saved.extend_from_slice(&compact[1..]);
+                    }
+                    saved
+                } else {
+                    history[1..].to_vec()
+                }
+            },
         };
         write(job, CHECKPOINT, &serde_json::to_string(&snap)?)?;
     }
@@ -344,6 +364,19 @@ mod tests {
         let (epoch, turn) = begin(&d, &mut h, false)?;
         save(&d, &epoch, turn, &h)?;
         assert_eq!(ready(&d)?.turn, 1);
+        let mut long = h.clone();
+        for i in 0..300 {
+            long.push(Message::new("assistant", format!("step {i}")));
+            long.push(Message::new(
+                "user",
+                format!("Local result:\nSuccess\n{} {i}", "x".repeat(600)),
+            ));
+        }
+        save(&d, &epoch, 3, &long)?;
+        let restored = ready(&d)?.history;
+        assert!(restored.len() < long.len());
+        assert_eq!(restored[0].content, "task");
+        assert!(restored.last().unwrap().content.ends_with(" 299"));
         disarm(&d, &epoch)?;
         assert!(ready(&d).is_err());
         save(&d, &epoch, 2, &h)?;

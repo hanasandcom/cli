@@ -176,13 +176,22 @@ impl Board {
         self.notes
             .push((id, format!("{name} · {label} · {summary}")));
     }
+    pub(super) fn progress(&self, id: usize) -> &str {
+        self.states.get(&id).map_or("starting", String::as_str)
+    }
     pub(super) fn context(&self, id: usize) -> String {
         let mut rows = self
             .notes
             .iter()
             .rev()
             .filter(|(i, _)| *i != id)
-            .take(6)
+            .scan(std::collections::HashMap::new(), |counts, (peer, msg)| {
+                let n = counts.entry(*peer).or_insert(0usize);
+                *n += 1;
+                Some((*n <= 3 || msg.contains("· Finding ·")).then_some((peer, msg)))
+            })
+            .flatten()
+            .take(8)
             .map(|(_, msg)| msg.as_str())
             .collect::<Vec<_>>();
         rows.reverse();

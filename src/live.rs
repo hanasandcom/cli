@@ -46,8 +46,14 @@ pub fn request(
     scene: bool,
     stream: &guest::Stream,
 ) -> Result<Option<Message>> {
-    for attempt in 0..=2 {
-        let response = exchange(id.clone(), messages.clone(), scene, stream, true, None);
+    let mut payload = Some(messages);
+    for attempt in 0..=1 {
+        let body = if attempt == 0 {
+            payload.as_ref().unwrap().clone()
+        } else {
+            payload.take().unwrap()
+        };
+        let response = exchange(id.clone(), body, scene, stream, true, None);
         let Err(error) = &response else {
             return response;
         };
@@ -55,26 +61,17 @@ pub fn request(
         let unavailable = matches!(error.downcast_ref::<tungstenite::Error>(),Some(tungstenite::Error::Http(res)) if res.status().is_server_error());
         let limited = reason.contains("one-minute chat limit") && reason.contains("not sent");
         let safe_disconnect = error.is::<EarlyClose>();
-        if attempt == 2
-            || (!unavailable
-                && !limited
-                && !safe_disconnect
-                && !(matches!(
-                    reason.as_str(),
-                    "Model connection timed out"
-                        | "The operation timed out."
-                        | "Hanasand AI timed out while working on this request."
-                ) && (guest::active()
-                    || !scene
-                        && messages
-                            .as_array()
-                            .and_then(|v| v.last())
-                            .and_then(|m| m["content"].as_str())
-                            .is_some_and(|s| s.starts_with("Local result")))))
+        // Only retry failures known to precede output or side effects.
+        if attempt == 1
+            || crate::interrupt::cancelled()
+            || !(unavailable || limited || safe_disconnect)
         {
             return response;
         }
-        let delay = if limited { 61 } else { 3 };
+        if limited && crate::headless::active() {
+            return response;
+        }
+        let delay = if limited { 61 } else { 1 };
         stream.send(format!("\0Retrying in {delay}s"))?;
         for _ in 0..delay * 4 {
             std::thread::sleep(Duration::from_millis(250));
@@ -133,13 +130,17 @@ fn continuation(messages: &mut Value, prefix: &str, visible: Option<bool>, effec
     items.push(json!({"role":"user","content":"Continue the interrupted answer exactly where it stopped. Only send remaining text. Do not repeat prior text, call tools or take any action."}));
     true
 }
+enum Route {
+    Retry(String),
+    Resume(String),
+}
 fn exchange(
     id: String,
     mut messages: Value,
     scene: bool,
     stream: &guest::Stream,
     reconnect: bool,
-    alternate: Option<String>,
+    alternate: Option<Route>,
 ) -> Result<Option<Message>> {
     let mut effects = scene;
     let anonymous = guest::active();
@@ -159,6 +160,7 @@ fn exchange(
                 .into_iter()
                 .find_map(|a| TcpStream::connect_timeout(&a, Duration::from_secs(3)).ok())
                 .ok_or_else(|| anyhow::anyhow!("Could not reach the AI service"))?;
+            tcp.set_nodelay(true)?;
             tcp.set_nodelay(true)?;
             tcp.set_read_timeout(Some(Duration::from_secs(10)))?;
             tcp.set_write_timeout(Some(Duration::from_secs(10)))?;
@@ -194,20 +196,31 @@ fn exchange(
     let turn = Uuid::new_v4().to_string();
     let mut sent = false;
     let retry = alternate.is_none() && reconnect;
-    let chosen = alternate.unwrap_or_else(|| {
-        if crate::headless::active() && !scene {
-            if let Ok(model) = std::env::var("HANASAND_MODEL") {
-                if !model.trim().is_empty() && model != "auto" {
-                    return model;
-                }
-            }
-        }
-        crate::usage::selected()
-    });
+    let preferred = if let Some(Route::Resume(model)) = &alternate {
+        model.clone()
+    } else if alternate.is_some() {
+        String::new()
+    } else {
+        std::env::var("HANASAND_MODEL")
+            .ok()
+            .filter(|model| {
+                crate::headless::active() && !scene && !model.trim().is_empty() && model != "auto"
+            })
+            .unwrap_or_else(crate::usage::selected)
+    };
+    let slot = crate::usage::reserve(
+        preferred,
+        match &alternate {
+            Some(Route::Retry(model)) => Some(model.as_str()),
+            _ => None,
+        },
+    );
+    let chosen = slot.0.clone();
     let estimate = crate::usage::estimate(&messages);
     let mut output = Message::new("assistant", String::new());
     let mut visible = None;
     let mut last = Instant::now();
+    let mut first_token = None;
     let mut progress = String::new();
     loop {
         stream.send(String::new())?;
@@ -215,6 +228,14 @@ fn exchange(
             last.elapsed() < Duration::from_secs(if sent { 240 } else { 12 }),
             "Model connection timed out"
         );
+        if first_token.is_some_and(|start: Instant| start.elapsed() >= Duration::from_secs(90))
+            && output.content.is_empty()
+            && !effects
+            && !scene
+        {
+            let _ = ws.close(None);
+            bail!("No model output after 90s. Check service capacity before retrying.");
+        }
         let data = match ws.read() {
             Ok(Frame::Text(data)) => data,
             Ok(Frame::Close(_))
@@ -289,6 +310,7 @@ fn exchange(
                 };
                 ws.send(Frame::text(frame))?;
                 sent = true;
+                first_token = Some(Instant::now());
                 last = Instant::now();
             }
             continue;
@@ -307,11 +329,7 @@ fn exchange(
                     && !crate::interrupt::cancelled() =>
             {
                 let failed = e["clientName"].as_str().unwrap_or(&chosen);
-                let next = crate::usage::choices()
-                    .into_iter()
-                    .skip(1)
-                    .find(|s| s != failed && s != &chosen)
-                    .unwrap_or_default();
+                let next = Route::Retry(failed.to_owned());
                 let _ = ws.close(None);
                 stream.send(String::new())?;
                 return exchange(id, messages, scene, stream, false, Some(next));
@@ -458,7 +476,15 @@ fn exchange(
         "Disconnected · recover"
     );
     stream.send("\0Reconnecting".into())?;
-    let Some(next) = exchange(id, messages, false, stream, false, Some(chosen))? else {
+    let Some(next) = exchange(
+        id,
+        messages,
+        false,
+        stream,
+        false,
+        Some(Route::Resume(chosen)),
+    )?
+    else {
         bail!("Disconnected · recover")
     };
     ensure!(

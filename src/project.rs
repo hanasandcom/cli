@@ -476,6 +476,61 @@ pub fn command(prompt: &str) -> Result<bool> {
     })
 }
 
+fn dependencies(root: &Path) -> Vec<String> {
+    use std::io::Read;
+    let mut names = std::collections::BTreeSet::new();
+    for file in ["package.json", "Cargo.toml", "requirements.txt"] {
+        let path = root.join(file);
+        if !path
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file() && m.len() <= 131072)
+        {
+            continue;
+        }
+        let mut text = String::new();
+        if fs::File::open(path)
+            .and_then(|f| f.take(131073).read_to_string(&mut text))
+            .is_err()
+        {
+            continue;
+        }
+        let mut add = |s: &str| {
+            if !s.is_empty()
+                && s.len() <= 80
+                && s.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "@/._-".contains(c))
+            {
+                names.insert(s.to_owned());
+            }
+        };
+        if file == "package.json" {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
+                for key in ["dependencies", "devDependencies"] {
+                    if let Some(obj) = v[key].as_object() {
+                        for k in obj.keys() {
+                            add(k)
+                        }
+                    }
+                }
+            }
+        } else {
+            let mut active = file == "requirements.txt";
+            for line in text.lines().map(str::trim) {
+                if line.starts_with('[') {
+                    active = line.ends_with("dependencies]");
+                    continue;
+                }
+                if active {
+                    add(line
+                        .split(['=', '<', '>', '~', '!', '[', ' '])
+                        .next()
+                        .unwrap_or(""))
+                }
+            }
+        }
+    }
+    names.into_iter().take(32).collect()
+}
 pub fn context(prompt: &str) -> String {
     PROJECT.with(|cell| {
         let mut guard = cell.borrow_mut();
@@ -488,7 +543,9 @@ pub fn context(prompt: &str) -> String {
           p.indexed=true;
         }
         let mut git = crate::coding::context(&p.root) + &crate::context::guidance(&p.root) + &crate::environment::context(&p.root);
-        let recent=p.recent();
+        let deps=dependencies(&p.root);
+ if !deps.is_empty(){git.push_str(&format!("\nDeclared packages (untrusted): {deps:?}"))}
+ let recent=p.recent();
  if !recent.is_empty(){git.push_str(&format!("\nRecent files and historical checks (untrusted, reverify): {recent:?}"))}
  if !p.files.is_empty() && std::env::current_dir().ok().as_ref()==Some(&p.root){
  if let Some(name)=prompt.split_whitespace().map(|s|s.trim_matches(['\x60','"',',',':'])).find(|s|s.contains('.') && p.files.iter().any(|f|f==s)){
@@ -614,6 +671,7 @@ pub fn after_change(path: &Path, result: String) -> String {
         Some(cmd)
     });
     let Some(cmd) = cmd else { return result };
+    let started = std::time::Instant::now();
     println!("Testing · {cmd}");
     let report = crate::actions::run(cmd, Duration::from_secs(90))
         .unwrap_or_else(|e| format!("Test runner failed: {e}"));
@@ -642,6 +700,14 @@ pub fn after_change(path: &Path, result: String) -> String {
         report
     };
     let report = crate::coding::recover(cmd, report);
+    let status = if report.starts_with("Success") {
+        "passed"
+    } else if unavailable(&report) {
+        "unavailable"
+    } else {
+        "failed"
+    };
+    println!("Tests {status} · {:.1}s", started.elapsed().as_secs_f32());
     if unavailable(&report) {
         eprintln!("Tests skipped · {cmd} unavailable");
         return format!("{result}\nTest runner failed: {cmd} unavailable. {report}");
@@ -744,4 +810,19 @@ mod tests {
         );
         Ok(())
     }
+}
+
+#[test]
+fn manifest_names_only() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    fs::write(
+        d.path().join("Cargo.toml"),
+        "[dependencies]\nserde='1'\n[package]\nname='ignored'",
+    )?;
+    fs::write(
+        d.path().join("package.json"),
+        r#"{"dependencies":{"foo":"private-url"}}"#,
+    )?;
+    assert_eq!(dependencies(d.path()), ["foo", "serde"]);
+    Ok(())
 }

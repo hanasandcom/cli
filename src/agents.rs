@@ -330,7 +330,7 @@ fn coordinate(
                     .iter()
                     .enumerate()
                     .filter(|(_, n)| **n < MAX_ACTIONS)
-                    .map(|(i, n)| format!("{} {}", names[i], n + 1))
+                    .map(|(i, n)| format!("{} · {} · {}", names[i], n + 1, board.progress(i)))
                     .collect::<Vec<_>>();
                 print!(
                     "\r\x1b[2K{} {}s  {}",

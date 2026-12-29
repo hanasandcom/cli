@@ -17,6 +17,8 @@ struct Stats {
 #[derive(Default)]
 struct Session {
     selected: String,
+    busy: BTreeMap<String, usize>,
+    cooldown: BTreeMap<String, std::time::Instant>,
     models: BTreeSet<String>,
     rows: BTreeMap<String, Stats>,
     rates: BTreeMap<String, (f64, f64)>,
@@ -38,6 +40,58 @@ pub fn discover(event: &Value) {
             state.models.insert(s.into());
         }
     }
+}
+pub struct Slot(pub String);
+impl Drop for Slot {
+    fn drop(&mut self) {
+        if let Ok(mut state) = SESSION.lock() {
+            if let Some(n) = state.busy.get_mut(&self.0) {
+                *n = n.saturating_sub(1);
+            }
+        }
+    }
+}
+pub fn reserve(preferred: String, failed: Option<&str>) -> Slot {
+    let mut state = SESSION.lock().unwrap();
+    if let Some(model) = failed.filter(|s| !s.is_empty()) {
+        state
+            .cooldown
+            .insert(model.into(), std::time::Instant::now());
+    }
+    let model = choose(&state, preferred);
+    *state.busy.entry(model.clone()).or_default() += 1;
+    Slot(model)
+}
+fn choose(state: &Session, preferred: String) -> String {
+    if preferred.is_empty() || preferred == "auto" {
+        state
+            .models
+            .iter()
+            .filter(|m| {
+                m.as_str() != "auto"
+                    && !state
+                        .cooldown
+                        .get(*m)
+                        .is_some_and(|t| t.elapsed().as_secs() < 30)
+            })
+            .min_by_key(|m| state.busy.get(*m).copied().unwrap_or(0))
+            .cloned()
+            .unwrap_or_default()
+    } else {
+        preferred
+    }
+}
+#[test]
+fn allocation() {
+    let mut s = Session::default();
+    s.models.extend(["a".into(), "b".into()]);
+    s.busy.insert("a".into(), 1);
+    assert_eq!(choose(&s, String::new()), "b");
+    s.cooldown.insert("b".into(), std::time::Instant::now());
+    assert_eq!(choose(&s, "auto".into()), "a");
+    assert_eq!(choose(&s, "b".into()), "b");
+    s.cooldown.insert("a".into(), std::time::Instant::now());
+    assert_eq!(choose(&s, String::new()), "");
 }
 pub fn choices() -> Vec<String> {
     let mut items = vec!["auto".to_string()];

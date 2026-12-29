@@ -118,7 +118,13 @@ Use the fewest tokens possible. Aim for under 200 tokens. Write concise function
                 }
                 let reply = chat::request(&client, h)?.context("Sign in required")?;
                 if compact && verifier.is_some() {
-                    if let Ok(mut action) = serde_json::from_str::<serde_json::Value>(&reply) {
+                    if let Ok(mut action) = serde_json::from_str::<serde_json::Value>(
+                        reply
+                            .trim()
+                            .trim_start_matches("```json")
+                            .trim_end_matches("```")
+                            .trim(),
+                    ) {
                         if matches!(action["action"].as_str(), Some("run" | "create" | "edit")) {
                             let answer = action
                                 .as_object_mut()

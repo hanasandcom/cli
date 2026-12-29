@@ -85,7 +85,7 @@ pub fn compact(history: &[Message]) -> Cow<'_, [Message]> {
         .rposition(|m| m.role == "user" && !m.content.starts_with("Local result"))
         .map(|i| i + 1)
     {
-        if goal > 1 && goal < start {
+        if goal < start {
             let s = &history[goal].content;
             digest.push_str(&format!("Current request: {:?}\n", clip(s, 850)));
             if s.len() > 850 {

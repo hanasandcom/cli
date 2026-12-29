@@ -89,7 +89,7 @@ pub fn worker() -> Result<bool> {
     guard.lock()?;
     if let Ok((task, context)) = serde_json::from_str::<(String, String)>(&read(&dir, "pending")) {
         let job = launch(&base, &task, &context, &env::current_dir()?, "")?;
-        write(&base, "reconnect", &job)?;
+        write(&base, &format!("reconnect-{id}"), &job)?;
     }
     drop(guard);
     let _ = fs::remove_file(dir.join("pending"));
@@ -99,6 +99,17 @@ pub fn worker() -> Result<bool> {
 }
 pub fn reconnect(account: &str) -> Result<()> {
     let base = root(account)?;
+    for entry in fs::read_dir(&base)?.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with("reconnect-") && entry.file_type()?.is_file() {
+            let job = read(&base, &name);
+            if validated(&job) && base.join(&job).is_dir() {
+                watch(&base.join(job))?;
+                let _ = fs::remove_file(entry.path());
+                return Ok(());
+            }
+        }
+    }
     let id = read(&base, "reconnect");
     if validated(&id) && base.join(&id).is_dir() {
         watch(&base.join(id))?;

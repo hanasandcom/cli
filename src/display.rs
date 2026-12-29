@@ -241,16 +241,21 @@ pub fn diff(old: Option<&str>, new: Option<&str>) {
             }
         }
         if !rows.is_empty() {
-            if rows.len() > 4 {
-                println!("{}", paint("90", &format!("  +{} −{}", y.len(), x.len())))
-            }
+            println!(
+                "{}",
+                paint(
+                    "90",
+                    &format!("  L{} · +{} −{}", start + 1, y.len(), x.len())
+                )
+            );
             compact(rows.join("\n"))
         }
         return;
     }
     for (side, sign, color) in [(old, "-", "31"), (new, "+", "32")] {
         if let Some(text) = side {
-            for row in printable(text).split_terminator('\n').take(2000) {
+            for row in text.split_terminator('\n').take(2000) {
+                let row = printable(row);
                 rows.push(paint(color, &format!("{sign} {row}")))
             }
         }

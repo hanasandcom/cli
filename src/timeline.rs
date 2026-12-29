@@ -31,8 +31,13 @@ impl Tree<'_> {
     fn snapshot(&self) -> Result<String> {
         let tmp = tempfile::tempdir()?;
         let mut tree = String::new();
+        let initial = if self.git(&["rev-parse", "--verify", "HEAD"]).is_ok() {
+            "HEAD"
+        } else {
+            "--empty"
+        };
         for args in [
-            &["read-tree", "HEAD"][..],
+            &["read-tree", initial][..],
             &["add", "-A", "--", "."],
             &["write-tree"],
         ] {
@@ -81,6 +86,26 @@ impl Tree<'_> {
             .status()?;
         ensure!(diff.success(), "Cannot compare snapshots");
         if patch.as_file().metadata()?.len() > 0 {
+            let now = self.snapshot()?;
+            if now != before {
+                let paths = |a: &str, b: &str| -> Result<std::collections::HashSet<Vec<u8>>> {
+                    let output = Command::new("git")
+                        .current_dir(self.0)
+                        .args(["diff", "--no-renames", "--name-only", "-z", a, b])
+                        .output()?;
+                    ensure!(output.status.success(), "Cannot compare paths");
+                    Ok(output
+                        .stdout
+                        .split(|b| *b == 0)
+                        .filter(|p| !p.is_empty())
+                        .map(|p| p.to_vec())
+                        .collect())
+                };
+                ensure!(
+                    paths(before, target)?.is_disjoint(&paths(before, &now)?),
+                    "Restore conflict: edited task files"
+                );
+            }
             let result = Command::new("git")
                 .current_dir(self.0)
                 .args(["apply", "--whitespace=nowarn"])
@@ -330,5 +355,20 @@ fn reversible() -> Result<()> {
     assert!(guard.verify().is_err());
     std::fs::write(tmp.path().join("a"), "clean\n")?;
     guard.verify()?;
+    Ok(())
+}
+
+#[test]
+fn unborn_conflict() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let tree = Tree(d.path());
+    tree.git(&["init", "-q"])?;
+    let start = tree.save()?;
+    let file = d.path().join("file");
+    std::fs::write(&file, "first")?;
+    let end = tree.save()?;
+    std::fs::write(&file, "later")?;
+    assert!(tree.apply(&end, &start).is_err());
+    assert_eq!(std::fs::read_to_string(file)?, "later");
     Ok(())
 }
