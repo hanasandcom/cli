@@ -42,7 +42,7 @@ for await (const line of createInterface({input:process.stdin})) {
     await new Promise(resolve => {
         pending = {turn,resolve,text:'',start:performance.now()}
         socket.send(JSON.stringify({type:'prompt_request',conversationId,assistantMessageId:turn,
-            clientName:'hanasand-inspur',scene3d:false,temperature:0.25,priority:'normal',
+            clientName:'hanasand-inspur',scene3d:false,localActions:true,temperature:0.25,priority:'normal',
             messages:messages.map(({role,content})=>({role,content}))}))
     })
 }
