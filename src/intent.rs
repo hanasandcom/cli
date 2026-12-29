@@ -527,13 +527,12 @@ pub fn ground_confirmation(history: &[crate::chat::Message], clean: &mut [crate:
         return;
     };
     let instruction = if includes(&words(&offer.content), &["repeat", "restate", "gjenta"]) {
-        "Yes, repeat the information you offered. Give the actual value."
+        "Yes, repeat the information now."
     } else {
         "Yes, please provide the explanation or summary you just offered using our conversation."
     };
-    last.content.push_str(&format!(
-        "\n[CLI interpretation of assent: {instruction} Plain text only. No actions.]"
-    ));
+    last.content
+        .push_str(&format!("\n[Confirmation: {instruction}]"));
 }
 fn dialogue(history: &[crate::chat::Message]) -> Option<&'static str> {
     let (index, last) = history.iter().enumerate().rev().find(|(_, m)| {
@@ -588,7 +587,7 @@ fn dialogue(history: &[crate::chat::Message]) -> Option<&'static str> {
             | "hva blir neste"
             | "hva er neste steg"
     ) {
-        return Some("\nRecommend the next step based on progress and unresolved work. This is a request for advice. Do not execute, delegate or repeat completed work.");
+        return Some("\nRecommend the next unfinished step only.");
     }
     if [
         "no i meant ",
@@ -1278,6 +1277,33 @@ fn recall_scope() {
         assert!(!recall_question(q), "{q}")
     }
 }
+pub fn recall_only(history: &[crate::chat::Message]) -> bool {
+    let Some(q) = conversational_turns(history).next() else {
+        return false;
+    };
+    if q.len() > 512
+        || includes(
+            &words(q),
+            &[
+                "working",
+                "directory",
+                "cwd",
+                "folder",
+                "path",
+                "project",
+                "workspace",
+                "mappe",
+                "sti",
+                "prosjekt",
+            ],
+        )
+    {
+        return false;
+    }
+    conversation_lookup(history)
+        || dialogue(history) == Some(VERBAL_OFFER)
+        || factual_scope(q).is_some()
+}
 pub fn forbid_actions(history: &[crate::chat::Message]) -> bool {
     conversation_lookup(history)
         || inherited_limit(history)
@@ -1291,10 +1317,10 @@ pub fn response_mode(messages: &[crate::chat::Message]) -> &'static str {
         return mode;
     }
     if conversation_lookup(messages) {
-        return "\nUse the latest relevant evidence in this conversation.";
+        return "\nUse conversation evidence.";
     }
     if inherited_limit(messages) {
-        return "\nThe user limited this exchange to an answer. Continue that scope for comparisons and follow-ups. Avoid all actions.";
+        return "\nAnswer only, including follow-ups.";
     }
     if accepted_offer(messages) {
         return "\nThis brief reply accepts the immediately preceding offer, even across a language switch. Fulfill that single offer now within existing permissions. Use already supplied parameters and safe project defaults. Clarify only a missing choice that changes scope, destination or irreversible effects. Verify the outcome. For an offer to repeat, explain or summarize, give the requested information from the conversation directly. Do not ask again or merely acknowledge readiness.";
