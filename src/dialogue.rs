@@ -96,7 +96,7 @@ pub fn hints(history: &[Message]) -> String {
     if crate::intent::deep_request(text) {
         hint.push_str(" For this investigation or multi-step task, compare plausible causes with direct evidence, check dependencies and validate the outcome. Report only decisions, results and remaining uncertainty.");
     } else if text.split_whitespace().count() <= 4 {
-        hint.push_str(" Recover missing context from the nearest compatible exchange. A fragment cannot by itself grant access, change an identifier or revive a cancelled action.");
+        hint.push_str(" Resolve omitted subjects and verbs independently from the nearest compatible exchange. A symptom asks for diagnosis, a challenge asks for reasoning. Neither implies permission to change state. A fragment cannot by itself grant access, change an identifier or revive a cancelled action.");
     }
     if matches!(
         text.to_lowercase().trim_end_matches(['.', '!']),

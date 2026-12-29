@@ -1351,7 +1351,7 @@ pub fn response_mode(messages: &[crate::chat::Message]) -> &'static str {
                 return "\nThe correction asks about the running terminal client. Use the verified Hanasand CLI version from the system header, ignoring previous server or OS replies. Answer only that question in the user's language.";
             }
         }
-        return "\nUse current session facts and relevant conversation evidence.";
+        return "\nUse current session facts and relevant conversation evidence. Resolve omitted subjects from compatible turns. A later user correction supersedes earlier assumptions. Separate reported history from verified current state.";
     }
     if inherited_limit(messages) {
         return "\nAnswer only, including follow-ups.";
