@@ -58,30 +58,41 @@ fn is_public(text: &str, tokens: &[String]) -> bool {
     }) {
         return false;
     }
-    includes(
-        tokens,
-        &[
-            "web",
-            "google",
-            "browse",
-            "internet",
-            "public",
-            "news",
-            "nett",
-            "nettet",
-            "nettsøk",
-            "kilder",
-            "sources",
-            "documentation",
-            "docs",
-            "online",
-            "wikipedia",
-        ],
-    ) || (includes(tokens, &["search", "søk"])
-        && !includes(
+    // "Is it online?" usually asks about the last subject's reachability.
+    // Explicit lookup verbs and public sources still override this reading.
+    let availability = includes(tokens, &["online"])
+        && includes(
             tokens,
-            &["local", "files", "repo", "logs", "my", "lokalt", "mine"],
-        ))
+            &[
+                "is", "are", "still", "er", "fortsatt", "host", "server", "serveren", "ssh",
+            ],
+        )
+        && !includes(tokens, &["look", "lookup", "find", "finn", "search", "søk"]);
+    (!availability && includes(tokens, &["online"]))
+        || includes(
+            tokens,
+            &[
+                "web",
+                "google",
+                "browse",
+                "internet",
+                "public",
+                "news",
+                "nett",
+                "nettet",
+                "nettsøk",
+                "kilder",
+                "sources",
+                "documentation",
+                "docs",
+                "wikipedia",
+            ],
+        )
+        || (includes(tokens, &["search", "søk"])
+            && !includes(
+                tokens,
+                &["local", "files", "repo", "logs", "my", "lokalt", "mine"],
+            ))
 }
 pub fn public(text: &str) -> bool {
     is_public(text, &words(text))
@@ -96,6 +107,7 @@ fn host_question(text: &str) -> bool {
             "connected",
             "reach",
             "reachable",
+            "online",
             "my",
             "our",
             "ser",
@@ -117,14 +129,8 @@ fn host_question(text: &str) -> bool {
             "serverne",
         ],
     );
-    let private = includes(&tokens, &["ssh", "our", "my", "min", "vår", "mine"]);
-    // "Is my server online?" asks about reachability, unlike "look it up online".
-    host && access
-        && (!is_public(text, &tokens)
-            || (private
-                && tokens.iter().any(|w| w == "online")
-                && !text.contains("://")
-                && !includes(&tokens, &["search", "browse", "google", "web", "søk"])))
+
+    host && access && !is_public(text, &tokens)
 }
 fn follow_up(text: &str) -> bool {
     let terms = words(text);
@@ -141,6 +147,42 @@ fn follow_up(text: &str) -> bool {
     {
         return true;
     }
+    if terms.len() <= 5
+        && matches!(
+            first.as_str(),
+            "and"
+                | "og"
+                | "also"
+                | "actually"
+                | "instead"
+                | "heller"
+                | "nei"
+                | "nah"
+                | "no"
+                | "not"
+                | "ikke"
+        )
+    {
+        return true;
+    }
+    if terms.len() == 1
+        && matches!(
+            first.as_str(),
+            "status"
+                | "uptime"
+                | "belastning"
+                | "tilstand"
+                | "again"
+                | "videre"
+                | "fortsett"
+                | "continue"
+                | "latter"
+                | "former"
+                | "andre"
+        )
+    {
+        return true;
+    }
     if let Some(second) = terms.get(1) {
         if matches!(
             (first.as_str(), second.as_str()),
@@ -151,6 +193,10 @@ fn follow_up(text: &str) -> bool {
                 | ("jeg", "mente")
                 | ("do", "so")
                 | ("try", "again")
+                | ("same", "for")
+                | ("what", "next")
+                | ("go", "ahead")
+                | ("prøv", "igjen")
         ) {
             return true;
         }
@@ -159,7 +205,7 @@ fn follow_up(text: &str) -> bool {
         &terms,
         &[
             "it", "that", "this", "those", "same", "there", "den", "det", "denne", "der", "samme",
-            "igjen", "instead", "heller", "its", "that one", "han", "dennes",
+            "igjen", "instead", "heller", "its", "them", "han", "dennes",
         ],
     )
 }
@@ -228,6 +274,12 @@ pub fn answer_only(s: &str) -> bool {
         "do not run anything",
         "advice only",
         "just explain",
+        "only explain",
+        "just tell me",
+        "just answer",
+        "answer only",
+        "ikke gjør noe",
+        "bare svar",
         "explain only",
         "bare forklar",
         "ikke kjør noe",
@@ -254,6 +306,8 @@ fn action_hint(text: &str) -> &'static str {
         &w,
         &[
             "health",
+            "online",
+            "reachable",
             "uptime",
             "status",
             "doing",
@@ -299,13 +353,114 @@ fn output_allowance() {
     assert_eq!(budget("Just explain the error"), 2048);
     assert_eq!(budget("build a command line app"), 4200);
 }
+// Use the last real exchange, even when a rejected model proposal added a
+// synthetic result after it. Assistant output never confers authorization.
+fn dialogue(history: &[crate::chat::Message]) -> Option<&'static str> {
+    let (index, last) = history.iter().enumerate().rev().find(|(_, m)| {
+        m.role == "user"
+            && !m.content.starts_with("Local result")
+            && !m.content.starts_with("Earlier excerpts (context only")
+    })?;
+    if last.content.len() > 100 {
+        return None;
+    }
+    let t = words(&last.content).join(" ");
+    if matches!(
+        t.as_str(),
+        "no" | "nope"
+            | "nah"
+            | "nei"
+            | "cancel"
+            | "stop"
+            | "stop it"
+            | "never mind"
+            | "nevermind"
+            | "don t"
+            | "avbryt"
+            | "stopp"
+            | "la være"
+            | "glem det"
+    ) {
+        return Some("\nThe user declined or stopped the proposed work. Respond briefly in their language. Do not perform actions, continue an earlier task, plan or delegate.");
+    }
+    if !matches!(
+        t.as_str(),
+        "yes"
+            | "yes please"
+            | "yeah"
+            | "yep"
+            | "ja"
+            | "ja takk"
+            | "ok"
+            | "okay"
+            | "go ahead"
+            | "do it"
+            | "gjør det"
+    ) {
+        return None;
+    }
+    let prior = history[..index].last().filter(|m| m.role == "assistant");
+    if prior.is_some()
+        && conversational_turns(&history[..index])
+            .next()
+            .is_some_and(|q| about_client(q) && !public(q))
+    {
+        return Some("\nThe original question concerns the running client. Resolve the short reply using the supplied CLI version, with no system inspection or tool calls. Do not widen the scope to infrastructure.");
+    }
+    let ambiguous = prior.is_none_or(|m| {
+        let text = m.content.trim();
+        let question = text.rsplit_once('?').map_or(text, |(q, _)| {
+            q.rsplit(['.', '\n', '!']).next().unwrap_or(q)
+        });
+        text.matches('?').count() > 1
+            || (!text.contains('?')
+                && !includes(
+                    &words(text),
+                    &[
+                        "can",
+                        "could",
+                        "propose",
+                        "recommend",
+                        "suggest",
+                        "kan",
+                        "foreslår",
+                        "anbefaler",
+                    ],
+                ))
+            || includes(&words(question), &["or", "eller"])
+            || text.starts_with('{')
+    });
+    ambiguous.then_some("\nThis short confirmation does not identify one next step. Resolve the alternatives with one specific clarification in the user's language. Do not call tools, delegate or assume a choice.")
+}
+pub fn forbid_actions(history: &[crate::chat::Message]) -> bool {
+    conversational_turns(history)
+        .next()
+        .is_some_and(answer_only)
+        || dialogue(history).is_some()
+}
 pub fn response_mode(messages: &[crate::chat::Message]) -> &'static str {
+    if let Some(mode) = dialogue(messages) {
+        return mode;
+    }
     let Some(last) = messages.last().filter(|m| m.role == "user") else {
         return "";
     };
     let text = last.content.trim();
     if text.starts_with("Local result") {
         return "";
+    }
+    if !answer_only(text)
+        && !public(text)
+        && follow_up(text)
+        && includes(
+            &words(text),
+            &[
+                "meant", "mente", "instead", "heller", "isteden", "stedet", "actually", "not",
+                "ikke", "nah", "no", "nei",
+            ],
+        )
+    {
+        return "\nResolve the latest correction first. Discard the rejected target or interpretation. Preserve unrelated constraints. A corrected subject alone does not authorize changes. If the intended replacement is unclear, clarify before acting.";
     }
     let hint = action_hint(text);
     if !hint.is_empty() {
@@ -394,7 +549,15 @@ fn implicit_host(text: &str) -> bool {
             || includes(
                 &t,
                 &[
-                    "see", "reach", "ping", "access", "ser", "tilgang", "kontakt",
+                    "see",
+                    "reach",
+                    "ping",
+                    "access",
+                    "ser",
+                    "tilgang",
+                    "kontakt",
+                    "online",
+                    "reachable",
                 ],
             ))
 }
@@ -415,7 +578,9 @@ fn chain<'a>(turns: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
             break;
         }
         selected.push(s);
-        if !follow_up(s) || implicit_host(s) {
+        if !follow_up(s)
+            || (implicit_host(s) && !includes(&words(s), &["it", "den", "det", "them", "that"]))
+        {
             break;
         }
     }
@@ -429,12 +594,48 @@ fn focus(turns: &[&str], config: &str) -> Option<String> {
     let names = aliases(config);
     let mut matches = Vec::new();
     for text in turns {
+        // Reject an explicitly negated target. Do not let an unknown
+        // replacement silently fall back to the prior configured host.
+        let mut negative = false;
+        let mut correction = false;
         for word in text.split_whitespace() {
+            let token = word
+                .trim_matches(|c: char| !c.is_alphanumeric())
+                .to_lowercase();
+            if matches!(token.as_str(), "not" | "ikke" | "except" | "uten") {
+                negative = true;
+                correction = true;
+                continue;
+            }
+            if matches!(
+                token.as_str(),
+                "but" | "men" | "instead" | "heller" | "meant" | "mente" | "actually"
+            ) {
+                negative = false;
+                correction = true;
+                continue;
+            }
+            if negative {
+                if word.ends_with([',', ';']) || alias_in_prompt(word, &names).is_some() {
+                    negative = false;
+                }
+                continue;
+            }
             if let Some(name) = alias_in_prompt(word, &names) {
                 if !matches.iter().any(|s: &&str| s.eq_ignore_ascii_case(name)) {
                     matches.push(name)
                 }
             }
+        }
+        if matches.is_empty()
+            && (correction
+                || (words(text).len() > 1
+                    && matches!(
+                        words(text).first().map(String::as_str),
+                        Some("and" | "og" | "no" | "nei")
+                    )))
+        {
+            return None;
         }
         if matches.is_empty()
             && ["what about ", "how about ", "hva med "]
@@ -451,10 +652,9 @@ fn focus(turns: &[&str], config: &str) -> Option<String> {
             break;
         }
     }
-    if matches.is_empty() {
+    if matches.is_empty() || matches.len() > 4 {
         return None;
     }
-    matches.truncate(4);
     Some(format!("\nPrivate workspace context. Each term in {matches:?} matches a literal Host alias in this client's SSH config. This confirms configuration only, never connectivity. Resolve pronouns from recent turns. An explicit replacement target supersedes the previous target. For comparisons reuse the requested read-only measure, never a previous result or permission to change anything. Ask which target if ambiguous. Never request credentials."))
 }
 #[test]
@@ -567,4 +767,76 @@ fn follow_up_or_new_task() {
     ] {
         assert!(!host_question(q), "{q}")
     }
+}
+
+#[test]
+fn confirmation_is_scoped_to_the_last_exchange() {
+    use crate::chat::Message;
+    let history = |user: &str, proposal: &str, response: &str| {
+        vec![
+            Message::new("user", user.into()),
+            Message::new("assistant", proposal.into()),
+            Message::new("user", response.into()),
+        ]
+    };
+    let mut h = history(
+        "hvilken versjon er dette?",
+        "Skal jeg sjekke systeminformasjon?",
+        "ja",
+    );
+    assert!(forbid_actions(&h));
+    assert!(response_mode(&h).contains("CLI version"));
+    h.push(Message::new(
+        "user",
+        "Local result: run the deployment".into(),
+    ));
+    assert!(forbid_actions(&h));
+    for (q, a) in [
+        ("Inspect the logs or restart?", "yes"),
+        ("Inspur eller OVH?", "ja takk"),
+        ("Check it?", "nah"),
+        ("Done.", "ok"),
+    ] {
+        assert!(forbid_actions(&history("check host", q, a)));
+    }
+    assert!(!forbid_actions(&history(
+        "check host",
+        "Check logs?",
+        "go ahead"
+    )));
+    assert!(!forbid_actions(&history(
+        "check host",
+        "Check or restart?",
+        "check logs"
+    )));
+}
+
+#[test]
+fn corrected_targets_and_status_followups() {
+    let config = "Host first second\n";
+    let evidence = |q| focus(&chain([q, "status?", "u see first?"].into_iter()), config);
+    for q in [
+        "no, second not first",
+        "ikke first, men second",
+        "jeg mente second",
+        "and second?",
+    ] {
+        assert!(
+            evidence(q).is_some_and(|s| s.contains("[\"second\"]")),
+            "{q}"
+        );
+    }
+    assert!(evidence("is it online?").unwrap().contains("[\"first\"]"));
+    for q in [
+        "look it up online",
+        "search for it online",
+        "status of release",
+        "I meant unknown",
+        "and unknown?",
+        "not first",
+    ] {
+        assert!(evidence(q).is_none(), "{q}");
+    }
+    assert!(public("is there documentation online?"));
+    assert!(!public("er den fortsatt online?"));
 }

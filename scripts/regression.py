@@ -53,6 +53,9 @@ with tempfile.TemporaryDirectory() as d:
     assert "matches a literal Host alias" not in history[0][0]["content"]
     run(create("should-not-exist"),"Explanation only.",prompt="Just explain why this failed.")
     assert len(history)==2 and not Path("should-not-exist").exists()
+    for prompt in ("nei", "cancel", "yes please"):
+        run(create("unsafe-action"), "Stopped or clarified.", prompt=prompt)
+        assert len(history)==2 and not Path("unsafe-action").exists()
     read=dict(action='read',path='source')
     assert 'three' in run("I'll read the file first.\n"+json.dumps(read))
     run(json.dumps(create('one'))+json.dumps(create('two')))
