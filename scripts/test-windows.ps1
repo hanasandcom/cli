@@ -9,8 +9,18 @@ $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'Profile with spaces'
 $env:APPDATA = $env:LOCALAPPDATA
 $env:NO_COLOR = '1'
 $ProgressPreference = 'SilentlyContinue'
-$manifest = Invoke-RestMethod -UseBasicParsing https://hanasand.com/cli-releases/latest.json
-if ($version -ne $manifest.version) { throw 'Unexpected manifest version' }
+# Main is pushed before the signed files are published. Wait for the exact
+# release, and fail if publication stalls or a newer version supersedes it.
+$deadline = [DateTime]::UtcNow.AddMinutes(12)
+do {
+    $manifest = Invoke-RestMethod -UseBasicParsing -TimeoutSec 30 -Headers @{ 'Cache-Control' = 'no-cache' } https://hanasand.com/cli-releases/latest.json
+    if ($version -eq $manifest.version) { break }
+    if ([version]$manifest.version -gt [version]$version -or [DateTime]::UtcNow -ge $deadline) {
+        throw "Expected release $version, received $($manifest.version)"
+    }
+    Write-Host "Waiting for publication of $version (currently $($manifest.version))"
+    Start-Sleep -Seconds 15
+} while ($true)
 $installer = Get-Content install.ps1 -Raw
 $installer = $installer.Replace('@VERSION@', $version)
 foreach ($cpu in 'arm64','amd64') {
