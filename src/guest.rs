@@ -1,3 +1,4 @@
+mod native;
 use anyhow::{ensure, Context, Result};
 use std::{
     cell::Cell,
@@ -173,6 +174,9 @@ impl Proof {
                 attest_piv(std::path::Path::new(&tool), token).map_err(|_| {
                     anyhow::anyhow!("Check your YubiKey or unset HANASAND_GUEST_PIV_TOOL.")
                 })?;
+        }
+        if let Some(native) = native::proof(token) {
+            envelope["native"] = native;
         }
         Ok(envelope.to_string())
     }

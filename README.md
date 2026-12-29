@@ -480,6 +480,10 @@ Use `timings` to rank tool time from the last prompt. `bench COMMAND` executes a
 
 Use `deliver PROFILE | TASK` with an existing `ship add` profile. The agent implements and verifies first. The CLI requires a completed plan, a successful work action and an explicit ready signal from the agent before running the profile. After deployment it checks health three more times at two-second intervals. A failed probe triggers rollback and verification. This is a bounded monitoring window.
 
+### Guest device signing
+
+Guest requests automatically use the macOS Secure Enclave, Windows Platform Crypto Provider or Linux TPM 2.0 resource manager when available. No helper programs or configuration are required. If the OS denies access, chat continues with the usual guest limits. The server uses the signing key as an additional duplicate check. It cannot establish hardware provenance from a signature alone.
+
 ### Optional guest hardware verification
 
 Set `HANASAND_GUEST_PIV_TOOL` to the absolute path of `yubico-piv-tool` to use a YubiKey with a factory F9 certificate and an on-card ECCP256 key in slot 9e configured for PIN-free signing. Each guest request sends the card and slot certificates (which can identify the card) and a signature over a fresh server challenge. The CLI never provisions keys. Unset the variable for ordinary guest access.

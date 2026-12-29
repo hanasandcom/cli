@@ -144,6 +144,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "compcol"
+version = "0.8.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bbbbf6bd3532a52d89b1247fce23780714c161dbd6adbaca6760517e1d61bafc"
+
+[[package]]
 name = "convert_case"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -533,6 +539,7 @@ dependencies = [
  "gltf",
  "image",
  "libc",
+ "purecrypto-tpm",
  "quick-xml",
  "reqwest",
  "ring",
@@ -1043,6 +1050,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00f528c9ee4b908f08eb962dc889d0131b4f10de6eecd9e83c18fbaee1bef229"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "purecrypto"
+version = "0.10.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b731129add2ff5c383543ad98bbd081c58c71df3debb0bfa3ca8e27b7ffa5102"
+dependencies = [
+ "compcol",
+]
+
+[[package]]
+name = "purecrypto-tpm"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8df1dc6614d74e9d310f614435f670f40cbdc0e75d7bc746d598760861b8145e"
+dependencies = [
+ "purecrypto",
 ]
 
 [[package]]
