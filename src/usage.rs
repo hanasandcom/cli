@@ -109,12 +109,28 @@ fn pressure() {
     }
     assert_eq!(capacity(&s), 1);
 }
-pub struct Slot(pub String);
+// Pending work is weighted by estimated prompt processing cost. A long
+// task occupies the equivalent of two short turns until its guard drops.
+pub struct Slot(pub String, usize);
+fn weight(complex: bool) -> usize {
+    1 + usize::from(complex)
+}
+#[test]
+fn prefer_the_lighter_queue() {
+    let mut state = Session::default();
+    state.models.extend(["a".into(), "b".into()]);
+    state.busy.insert("a".into(), weight(true));
+    state.busy.insert("b".into(), weight(false));
+    state.latency.insert("a".into(), [Some(50), None]);
+    state.latency.insert("b".into(), [Some(400), None]);
+    assert_eq!(choose(&state, "auto".into(), false), "b");
+    assert_eq!(choose(&state, "a".into(), false), "a");
+}
 impl Drop for Slot {
     fn drop(&mut self) {
         if let Ok(mut state) = SESSION.lock() {
             if let Some(n) = state.busy.get_mut(&self.0) {
-                *n = n.saturating_sub(1);
+                *n = n.saturating_sub(self.1);
             }
         }
     }
@@ -127,14 +143,29 @@ pub fn reserve(preferred: String, failed: Option<&str>, complex: bool) -> Slot {
             .insert(model.into(), std::time::Instant::now());
     }
     let model = choose(&state, preferred, complex);
-    *state.busy.entry(model.clone()).or_default() += 1;
-    Slot(model)
+    let cost = weight(complex);
+    *state.busy.entry(model.clone()).or_default() += cost;
+    Slot(model, cost)
 }
 pub fn complex(messages: &Value, input: u64) -> bool {
     let latest = messages
         .as_array()
         .and_then(|a| a.last())
         .and_then(|m| m["content"].as_str());
+    // Long evidence still needs a larger prefill slot even if the final
+    // question is short. Tool-free questions do not need investigation mode.
+    if messages
+        .as_array()
+        .and_then(|m| m.first())
+        .is_some_and(|m| {
+            m["role"] == "system"
+                && m["content"]
+                    .as_str()
+                    .is_some_and(|s| s.starts_with(crate::dialogue::DIRECT))
+        })
+    {
+        return input >= 4096;
+    }
     input >= 4096
         || latest.is_none_or(|s| {
             crate::intent::deep_request(s)
