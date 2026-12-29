@@ -847,13 +847,29 @@ fn live_sync_roundtrip() -> Result<()> {
     let mut state = State::default();
     let mut turns = vec![
         Message::new("user", "CLI sync verification".into()),
-        Message::new("assistant", "Initial reply".into()),
+        Message::new(
+            "assistant",
+            r#"{"action":"plan","steps":["Inspect","Verify"],"done":1}"#.into(),
+        ),
     ];
     state.prepare(&turns);
     let outcome = (|| -> Result<()> {
         state.push(&cloud, "CLI sync verification", &turns)?;
         let chat = cloud.read(&state.id)?;
         ensure!(chat.messages.len() == 2, "Missing new turns");
+        ensure!(
+            chat.messages[1].content == "Task 1/2\n✓ Inspect\n○ Verify",
+            "Milestone not visible"
+        );
+        let mut second = State::remote(&state.id, "owner");
+        let restored = second.merge(cloud.read(&state.id)?, &[])?;
+        ensure!(
+            restored
+                .iter()
+                .filter_map(shared_progress)
+                .any(|s| s.contains("Verify")),
+            "Another device could not recover the next milestone"
+        );
         let mut url = endpoint(&state.id)?;
         url.path_segments_mut().unwrap().push("messages");
         send(client.put(url).json(&json!({"id":Uuid::new_v4().to_string(),"role":"user","content":"Follow-up from another client"})))?;
@@ -878,7 +894,9 @@ fn live_sync_roundtrip() -> Result<()> {
             .find(|c| c.id == state.id)
             .context("Missing workspace chat")?;
         ensure!(
-            saved.messages.len() == 4 && saved.messages[3].content == "Continued in CLI",
+            saved.messages.len() == 4
+                && saved.messages[1].content == "Task 1/2\n✓ Inspect\n○ Verify"
+                && saved.messages[3].content == "Continued in CLI",
             "Unexpected transcript"
         );
         println!(

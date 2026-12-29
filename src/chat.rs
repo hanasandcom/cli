@@ -209,7 +209,10 @@ pub fn request_attached(
     crate::goal::pin(original, &mut clean);
     if let Some(system) = clean.first_mut().filter(|m| m.role == "system") {
         if crate::intent::forbid_actions(original) && body.is_none() {
-            crate::dialogue::compact_system(&mut system.content);
+            crate::dialogue::compact_system(
+                &mut system.content,
+                !crate::intent::recall_only(original),
+            );
         } else {
             if body.is_some() && crate::intent::forbid_actions(original) {
                 crate::dialogue::answer_prompt(&mut system.content);
@@ -232,7 +235,9 @@ pub fn request_attached(
         crate::intent::ground_confirmation(original, &mut clean);
         if let Some(subject) = crate::dialogue::contrast_focus(original) {
             if let Some(last) = clean.last_mut().filter(|m| m.role == "user") {
-                last.content.push_str(&format!("\n[Reference hint: previous focus was {subject:?}. The other item excludes that subject. Give the requested attribute of the remaining item from the earlier exchange. If unclear, clarify.]"));
+                last.content.push_str(&format!(
+                    "\n[Other excludes {subject:?}. Use the remaining item or clarify.]"
+                ));
             }
         }
     }

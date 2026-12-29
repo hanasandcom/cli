@@ -1,4 +1,5 @@
 [
+  ["0.1.201", "Ground corrections in verified client identity and narrow confirmations."],
   ["0.1.199", "Balance mixed inference workloads by queue cost and distinguish reasoning from conversational recall."],
   ["0.1.198", "Synchronize accepted milestones and restore task context safely across devices."],
   ["0.1.197", "Learn scoped project conventions from explicit corrections in English and Norwegian."],
