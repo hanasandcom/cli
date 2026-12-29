@@ -23,6 +23,42 @@ pub fn signed_in(lock: File) {
 pub fn printed() -> bool {
     PRINTED.get()
 }
+// Anonymous only. Never put a hardware identifier in a URL or send it to the API.
+pub fn device_id() -> Result<String> {
+    let path = crate::auth::session_path()?.with_file_name("guest-device");
+    device_at(&path)
+}
+
+fn device_at(path: &std::path::Path) -> Result<String> {
+    let read = || -> Result<String> {
+        let id = std::fs::read_to_string(path)?;
+        Ok(uuid::Uuid::parse_str(id.trim())?.to_string())
+    };
+    if path.try_exists()? {
+        return read();
+    }
+    let parent = path.parent().context("Missing config directory")?;
+    std::fs::create_dir_all(parent)?;
+    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+    let id = uuid::Uuid::new_v4().to_string();
+    tmp.write_all(id.as_bytes())?;
+    match tmp.persist_noclobber(path) {
+        Ok(_) => Ok(id),
+        Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => read(),
+        Err(e) => Err(e.error.into()),
+    }
+}
+
+#[test]
+fn guest_identity_survives_restarts() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("device");
+    let id = device_at(&file)?;
+    assert_eq!(id, device_at(&file)?);
+    assert_ne!(id, device_at(&dir.path().join("other"))?);
+    Ok(())
+}
+
 pub fn acquire() -> Result<File> {
     let path = crate::auth::session_path()?.with_file_name("guest.lock");
     std::fs::create_dir_all(path.parent().unwrap())?;

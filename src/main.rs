@@ -278,7 +278,7 @@ fn run() -> Result<()> {
     let identity = if offline::active() {
         label.clone()
     } else if guest {
-        "Guest · 15 tokens/s".into()
+        "Guest · 30 tokens/s".into()
     } else {
         label.clone()
     };

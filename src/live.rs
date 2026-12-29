@@ -148,6 +148,7 @@ fn exchange(
     } else {
         "wss://api.hanasand.com/api/client/ws/gpt"
     };
+    let device = anonymous.then(guest::device_id).transpose()?;
     let mut ws = connect_retry(
         || {
             use std::net::{TcpStream, ToSocketAddrs};
@@ -160,7 +161,14 @@ fn exchange(
             tcp.set_nodelay(true)?;
             tcp.set_read_timeout(Some(Duration::from_secs(10)))?;
             tcp.set_write_timeout(Some(Duration::from_secs(10)))?;
-            let (ws, _) = client_tls(url, tcp).map_err(|e| match e {
+            use tungstenite::client::IntoClientRequest;
+            let mut request = url.into_client_request()?;
+            if let Some(id) = &device {
+                request
+                    .headers_mut()
+                    .insert("x-hanasand-device", id.parse()?);
+            }
+            let (ws, _) = client_tls(request, tcp).map_err(|e| match e {
                 tungstenite::HandshakeError::Failure(e) => anyhow::Error::new(e),
                 _ => anyhow::anyhow!("WebSocket handshake interrupted"),
             })?;
@@ -247,7 +255,7 @@ fn exchange(
             return Ok(None);
         }
         if !sent {
-            if (anonymous && kind == "guest_ready" && e["tps"] == 15)
+            if (anonymous && kind == "guest_ready" && matches!(e["tps"].as_u64(), Some(15 | 30)))
                 || (!anonymous && kind == "auth_ok")
             {
                 stream.send(String::new())?;
