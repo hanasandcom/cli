@@ -46,14 +46,8 @@ pub fn request(
     scene: bool,
     stream: &guest::Stream,
 ) -> Result<Option<Message>> {
-    let mut payload = Some(messages);
     for attempt in 0..=1 {
-        let body = if attempt == 0 {
-            payload.as_ref().unwrap().clone()
-        } else {
-            payload.take().unwrap()
-        };
-        let response = exchange(id.clone(), body, scene, stream, true, None);
+        let response = exchange(id.clone(), &messages, scene, stream, true, None);
         let Err(error) = &response else {
             return response;
         };
@@ -130,6 +124,59 @@ fn continuation(messages: &mut Value, prefix: &str, visible: Option<bool>, effec
     items.push(json!({"role":"user","content":"Continue the interrupted answer exactly where it stopped. Only send remaining text. Do not repeat prior text, call tools or take any action."}));
     true
 }
+fn prompt_frame(
+    messages: &Value,
+    id: &str,
+    turn: &str,
+    scene: bool,
+    local: bool,
+    chosen: &str,
+) -> Result<String> {
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Prompt<'a> {
+        #[serde(rename = "type")]
+        kind: &'static str,
+        scene3d: bool,
+        messages: &'a Value,
+        conversation_id: &'a str,
+        assistant_message_id: &'a str,
+        priority: &'static str,
+        temperature: f64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        local_actions: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        client_name: Option<&'a str>,
+    }
+    Ok(serde_json::to_string(&Prompt {
+        kind: "prompt_request",
+        scene3d: scene,
+        messages,
+        conversation_id: id,
+        assistant_message_id: turn,
+        priority: "normal",
+        temperature: 0.25,
+        local_actions: local.then_some(true),
+        client_name: (!chosen.is_empty()).then_some(chosen),
+    })?)
+}
+#[test]
+fn wire_fields() {
+    let h = json!([{"role":"user","content":"u see the inspur server"}]);
+    let frame = |local, name| {
+        serde_json::from_str::<Value>(
+            &prompt_frame(&h, "chat", "turn", false, local, name).unwrap(),
+        )
+        .unwrap()
+    };
+    let regular = frame(false, "");
+    assert!(regular.get("localActions").is_none() && regular.get("clientName").is_none());
+    let terminal = frame(crate::intent::local(&h), "target");
+    assert_eq!(terminal["messages"], h);
+    assert_eq!(terminal["localActions"], true);
+    assert_eq!(terminal["assistantMessageId"], "turn");
+    assert_eq!(terminal["clientName"], "target");
+}
 fn request_can_recover(messages: &Value) -> bool {
     !crate::intent::local(messages)
         && !(crate::headless::active() && std::env::var("HANASAND_COMPACT").as_deref() == Ok("1"))
@@ -146,7 +193,7 @@ enum Route {
 }
 fn exchange(
     id: String,
-    mut messages: Value,
+    messages: &Value,
     scene: bool,
     stream: &guest::Stream,
     reconnect: bool,
@@ -170,7 +217,6 @@ fn exchange(
                 .into_iter()
                 .find_map(|a| TcpStream::connect_timeout(&a, Duration::from_secs(3)).ok())
                 .ok_or_else(|| anyhow::anyhow!("Could not reach the AI service"))?;
-            tcp.set_nodelay(true)?;
             tcp.set_nodelay(true)?;
             tcp.set_read_timeout(Some(Duration::from_secs(10)))?;
             tcp.set_write_timeout(Some(Duration::from_secs(10)))?;
@@ -226,7 +272,7 @@ fn exchange(
         },
     );
     let chosen = slot.0.clone();
-    let estimate = crate::usage::estimate(&messages);
+    let estimate = crate::usage::estimate(messages);
     let mut output = Message::new("assistant", String::new());
     let mut visible = None;
     let mut last = Instant::now();
@@ -296,20 +342,13 @@ fn exchange(
                 || (!anonymous && kind == "auth_ok")
             {
                 stream.send(String::new())?;
-                let mut request = json!({"type":"prompt_request","scene3d":scene,"messages":messages,"conversationId":id,"assistantMessageId":turn,"priority":"normal","temperature":0.25});
-                if !anonymous
+                let local = !anonymous
                     && !scene
                     && (matches!(alternate, Some(Route::Local))
-                        || crate::intent::local(&messages)
+                        || crate::intent::local(messages)
                         || (crate::headless::active()
-                            && std::env::var("HANASAND_COMPACT").as_deref() == Ok("1")))
-                {
-                    request["localActions"] = json!(true);
-                }
-                if !chosen.is_empty() {
-                    request["clientName"] = json!(chosen);
-                }
-                let body = request.to_string();
+                            && std::env::var("HANASAND_COMPACT").as_deref() == Ok("1")));
+                let body = prompt_frame(messages, &id, &turn, scene, local, &chosen)?;
                 let frame = if let Some(key) = proof {
                     key.envelope(
                         e["session"].as_str().ok_or_else(|| {
@@ -352,7 +391,7 @@ fn exchange(
                     && !anonymous
                     && output.content.is_empty()
                     && !crate::interrupt::cancelled()
-                    && request_can_recover(&messages)
+                    && request_can_recover(messages)
                 {
                     let _ = ws.close(None);
                     return exchange(id, messages, false, stream, false, Some(Route::Local));
@@ -496,6 +535,7 @@ fn exchange(
     if can_retry_close(&output.content, effects) {
         return Err(EarlyClose.into());
     }
+    let mut messages = messages.clone();
     ensure!(
         continuation(&mut messages, &output.content, visible, effects),
         "Disconnected · recover"
@@ -503,7 +543,7 @@ fn exchange(
     stream.send("\0Reconnecting".into())?;
     let Some(next) = exchange(
         id,
-        messages,
+        &messages,
         false,
         stream,
         false,

@@ -1,4 +1,5 @@
 [
+  ["0.1.141", "Serialize inference requests without redundant history copies and track time to first visible text."],
   ["0.1.140", "Diagnose permission, dependency and connection errors and block unchanged unsafe retries."],
   ["0.1.139", "Extract failing assertions and check expected values against the original requirement before changing code."],
   ["0.1.138", "Preserve conversational references and corrections through compression and avoid planning for known facts."],

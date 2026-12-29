@@ -335,6 +335,7 @@ pub fn wait<T: Send + 'static>(
                     continue;
                 }
                 if !PRINTED.replace(true) {
+                    crate::bench::record("first visible text", start.elapsed());
                     print!("\r\x1b[2K");
                     renderer.push(&s, start);
                     std::io::stdout().flush()?;
