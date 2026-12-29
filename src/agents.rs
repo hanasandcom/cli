@@ -235,7 +235,7 @@ fn coordinate(
         .collect::<Vec<_>>()
         .join("\n");
     let system = if tasks.len() > 1 {
-        format!("{system}\nTeam assignments for context only. Work on your own task. Prefer file tools, leave shell, extensions, servers and browser state to the coordinator. Never work around a file claim. When your assignment is complete, return a brief plain-text result immediately. Only if another worker needs a finding, share it once with {{\"action\":\"share\",\"message\":\"finding\"}}. Wait for a numbered worker only when needed with {{\"action\":\"wait\",\"for\":1}}.\n{shared}")
+        format!("{system}\nTeam assignments for context only. Work on your own task. Keep each function independent. Do not implement another worker’s transformations. Preserve input order, multiplicity and types unless your specific assignment changes them. Prefer file tools, leave shell, extensions, servers and browser state to the coordinator. Never work around a file claim. When your assignment is complete, return a brief plain-text result immediately. Only if another worker needs a finding, share it once with {{\"action\":\"share\",\"message\":\"finding\"}}. Wait for a numbered worker only when needed with {{\"action\":\"wait\",\"for\":1}}.\n{shared}")
     } else {
         system
     };
