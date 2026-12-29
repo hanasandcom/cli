@@ -21,11 +21,11 @@ class Model(http.server.BaseHTTPRequestHandler):
 server=http.server.ThreadingHTTPServer(('127.0.0.1',0),Model)
 threading.Thread(target=server.serve_forever,daemon=True).start()
 count=0
-def run(*items,fail=False,mode='off'):
+def run(*items,fail=False,mode='off',prompt='Retain original assignment'):
     global answers,history,count
     answers=list(items)
     history=[]
-    p=subprocess.run([cli,'offline','ollama','model','-p','Retain original assignment'],env={**os.environ,'HANASAND_APPROVALS':mode},capture_output=True,text=True,timeout=25)
+    p=subprocess.run([cli,'offline','ollama','model','-p',prompt],env={**os.environ,'HANASAND_APPROVALS':mode},capture_output=True,text=True,timeout=25)
     assert (p.returncode!=0)==fail and not answers,(p.stderr[-600:],p.stdout[-400:],answers)
     count+=1
     return history[-1][-1]['content']
@@ -35,6 +35,11 @@ with tempfile.TemporaryDirectory() as d:
     os.chdir(d)
     os.environ.update(HOME=d,XDG_CONFIG_HOME=d,XDG_DATA_HOME=d,HANASAND_LOCAL_PORT=str(server.server_port),HANASAND_AUTO_UPDATE='0')
     Path('source').write_text('one\ntwo\nthree\n')
+    version=subprocess.check_output([cli,'--version'],text=True).strip()
+    for question in ('hvilken versjon er dette','What version am I running?'):
+        run('Hanasand CLI '+version,prompt=question)
+        assert len(history)==1 and history[0][-1]['content']==question
+        assert 'Hanasand CLI '+version in history[0][0]['content']
     read=dict(action='read',path='source')
     assert 'three' in run("I'll read the file first.\n"+json.dumps(read))
     run(json.dumps(create('one'))+json.dumps(create('two')))

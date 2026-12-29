@@ -258,6 +258,17 @@ mod tests {
         }
     }
     #[test]
+    fn conversational_questions_reach_the_model() {
+        for q in [
+            "hvilken versjon er dette",
+            "What version am I running?",
+            "ja",
+            "What version of Python is installed?",
+        ] {
+            assert_eq!(route(q), q);
+        }
+    }
+    #[test]
     fn preserve_prompts() {
         for text in [
             "delete foo.txt",
