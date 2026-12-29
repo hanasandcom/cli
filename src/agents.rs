@@ -317,7 +317,7 @@ fn coordinate(
         let mut waiting: Vec<Waiting> = vec![];
         let mut turns = vec![0; replies.len()];
         let mut tick = 0;
-        while let Some((index, mut worker, answer, resume)) =
+        'coordinate: while let Some((index, mut worker, answer, resume)) =
             crate::interrupt::receive(&rx, || {
                 use std::io::Write;
                 let elapsed = start.elapsed().as_secs();
@@ -369,7 +369,7 @@ fn coordinate(
                             turns[index] = worker.turns;
                             board.status(index, "changing approach");
                             let _ = resume.send(worker);
-                            continue;
+                            continue 'coordinate;
                         }
                         replies[index] =
                             format!("{} · Stopped after repeated actions", worker.name);
@@ -414,7 +414,7 @@ fn coordinate(
                                 resume,
                                 request: reply,
                             });
-                            continue;
+                            continue 'coordinate;
                         }
                     } else if let Some(t) = &trees {
                         crate::actions::in_tree(&reply, t.path(index))
@@ -507,7 +507,7 @@ fn coordinate(
                                 resume
                                     .send(worker)
                                     .map_err(|_| anyhow::anyhow!("Worker disconnected"))?;
-                                continue;
+                                continue 'coordinate;
                             }
                         }
                     }
