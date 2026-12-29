@@ -84,6 +84,9 @@ pub fn hints(history: &[Message]) -> String {
     if text.split_whitespace().count() <= 4 {
         hint.push_str(" Recover missing context from the nearest compatible exchange. A fragment cannot by itself grant access, change an identifier or revive a cancelled action.");
     }
+    if history.len() > 2 {
+        hint.push_str(" Resolve comparisons and 'same for X' against the nearest relevant request. Carry over the operation and constraints only. Use the newly named target and reassess permission. Ask which target only if multiple plausible ones remain.");
+    }
     hint
 }
 #[test]

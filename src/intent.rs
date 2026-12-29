@@ -563,7 +563,7 @@ fn chain<'a>(turns: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
             break;
         }
         selected.push(s);
-        if !follow_up(s)
+        if (!follow_up(s) && ordinal(s).is_none())
             || (implicit_host(s) && !includes(&words(s), &["it", "den", "det", "them", "that"]))
         {
             break;
@@ -577,8 +577,19 @@ fn focus(turns: &[&str], config: &str) -> Option<String> {
         return None;
     }
     let names = aliases(config);
-    let mut matches = Vec::new();
+    let mut matches = if ordinal(turns[0]).is_some()
+        && !turns[0]
+            .split_whitespace()
+            .any(|w| alias_in_prompt(w, &names).is_some())
+    {
+        pair_reference(turns, &names)?
+    } else {
+        Vec::new()
+    };
     for text in turns {
+        if !matches.is_empty() {
+            break;
+        }
         // Reject an explicitly negated target. Do not let an unknown
         // replacement silently fall back to the prior configured host.
         let mut negative = false;
@@ -824,4 +835,80 @@ fn corrected_targets_and_status_followups() {
     }
     assert!(public("is there documentation online?"));
     assert!(!public("er den fortsatt online?"));
+}
+
+fn ordinal(text: &str) -> Option<&'static str> {
+    let w = words(text);
+    if w.len() > 12 {
+        return None;
+    }
+    if includes(&w, &["former", "first", "første"]) {
+        Some("first")
+    } else if includes(&w, &["latter", "second", "siste"]) {
+        Some("last")
+    } else if includes(&w, &["other", "andre"]) {
+        Some("other")
+    } else {
+        None
+    }
+}
+fn pair_reference<'a>(
+    turns: &[&'a str],
+    names: &std::collections::HashSet<String>,
+) -> Option<Vec<&'a str>> {
+    let choice = ordinal(turns.first()?)?;
+    let mut seen = Vec::new();
+    let mut active = None;
+    for text in turns.iter().skip(1).rev() {
+        if includes(
+            &words(text),
+            &["not", "except", "instead", "ikke", "uten", "meant", "mente"],
+        ) {
+            return None;
+        }
+        let mut mentioned = Vec::new();
+        for word in text.split_whitespace() {
+            if let Some(name) = alias_in_prompt(word, names) {
+                if !seen.iter().any(|s: &&str| s.eq_ignore_ascii_case(name)) {
+                    seen.push(name)
+                }
+                mentioned.push(name);
+            }
+        }
+        if mentioned.len() == 1 {
+            active = mentioned.first().copied()
+        } else if mentioned.len() > 1 {
+            active = None
+        } else if text.starts_with("and ") || text.starts_with("og ") {
+            return None;
+        }
+    }
+    if seen.len() != 2 {
+        return None;
+    }
+    let target = match choice {
+        "first" => seen[0],
+        "last" => seen[1],
+        _ => {
+            let prior = active?;
+            *seen.iter().find(|s| !s.eq_ignore_ascii_case(prior))?
+        }
+    };
+    Some(vec![target])
+}
+#[test]
+fn scoped_pair_reference() {
+    let config = "Host alpha beta gamma\nHost *";
+    let resolve = |q| {
+        focus(
+            &chain([q, "and beta?", "can u see alpha?"].into_iter()),
+            config,
+        )
+    };
+    for q in ["the other one", "den andre", "the former"] {
+        assert!(resolve(q).unwrap().contains("[\"alpha\"]"), "{q}");
+    }
+    assert!(resolve("the latter").unwrap().contains("[\"beta\"]"));
+    assert!(focus(&["the other one", "can u see alpha and beta?"], config).is_none());
+    assert!(focus(&["the former", "can u see alpha beta gamma?"], config).is_none());
 }
