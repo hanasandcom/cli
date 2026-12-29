@@ -479,3 +479,7 @@ Paste a screenshot with Ctrl+V when the terminal forwards that key, or use `/pas
 Use `timings` to rank tool time from the last prompt. `bench COMMAND` executes a repeatable local workload five times and shows median, range and elapsed-time change from its previous run in this session. Use read-only commands.
 
 Use `deliver PROFILE | TASK` with an existing `ship add` profile. The agent implements and verifies first. The CLI requires a completed plan, a successful work action and an explicit ready signal from the agent before running the profile. After deployment it checks health three more times at two-second intervals. A failed probe triggers rollback and verification. This is a bounded monitoring window.
+
+### Optional guest hardware verification
+
+Set `HANASAND_GUEST_PIV_TOOL` to the absolute path of `yubico-piv-tool` to use a YubiKey with a factory F9 certificate and an on-card ECCP256 key in slot 9e configured for PIN-free signing. Each guest request sends the card and slot certificates (which can identify the card) and a signature over a fresh server challenge. The CLI never provisions keys. Unset the variable for ordinary guest access.

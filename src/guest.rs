@@ -167,7 +167,14 @@ impl Proof {
         let signature = self
             .0
             .sign(format!("hanasand-guest-v1\n{token}\n{body}").as_bytes());
-        Ok(serde_json::json!({"body":body,"signature":hex(signature.as_ref())}).to_string())
+        let mut envelope = serde_json::json!({"body":body,"signature":hex(signature.as_ref())});
+        if let Some(tool) = std::env::var_os("HANASAND_GUEST_PIV_TOOL") {
+            envelope["attestation"] =
+                attest_piv(std::path::Path::new(&tool), token).map_err(|_| {
+                    anyhow::anyhow!("Check your YubiKey or unset HANASAND_GUEST_PIV_TOOL.")
+                })?;
+        }
+        Ok(envelope.to_string())
     }
 }
 fn hex(bytes: &[u8]) -> String {
@@ -389,4 +396,52 @@ mod tests {
         assert!(rx.try_recv().is_err());
         Ok(())
     }
+}
+
+// Opt in with an absolute executable path. Never provision a card or request a PIN.
+fn attest_piv(tool: &std::path::Path, token: &str) -> Result<serde_json::Value> {
+    use std::process::{Command, Stdio};
+    use wait_timeout::ChildExt;
+    ensure!(tool.is_absolute(), "Invalid PIV tool path.");
+    let dir = tempfile::tempdir()?;
+    let run = |args: &[&str]| -> Result<()> {
+        let mut child = Command::new(tool)
+            .args(args)
+            .current_dir(dir.path())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let Some(status) = child.wait_timeout(std::time::Duration::from_secs(12))? else {
+            let _ = child.kill();
+            let _ = child.wait();
+            anyhow::bail!("YubiKey timed out.");
+        };
+        ensure!(status.success(), "YubiKey unavailable.");
+        Ok(())
+    };
+    std::fs::write(
+        dir.path().join("challenge"),
+        format!("hanasand-guest-hardware-v1\n{token}"),
+    )?;
+    run(&["-a", "read-certificate", "-s", "f9", "-o", "factory.pem"])?;
+    run(&["-a", "attest", "-s", "9e", "-o", "leaf.pem"])?;
+    run(&[
+        "--sign",
+        "-s",
+        "9e",
+        "-H",
+        "SHA256",
+        "-A",
+        "ECCP256",
+        "-i",
+        "challenge",
+        "-o",
+        "signature",
+    ])?;
+    Ok(serde_json::json!({
+        "factory":std::fs::read_to_string(dir.path().join("factory.pem"))?,
+        "leaf":std::fs::read_to_string(dir.path().join("leaf.pem"))?,
+        "signature":hex(&std::fs::read(dir.path().join("signature"))?)
+    }))
 }
