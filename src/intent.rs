@@ -1011,6 +1011,47 @@ fn conversation_lookup(history: &[crate::chat::Message]) -> bool {
     let Some(previous) = turns.next() else {
         return false;
     };
+    if q.len() <= 140 && previous.len() <= 512 && !public(q) && !q.contains([';', '\n']) {
+        let w = words(q);
+        let prior = words(previous);
+        // A historical question followed by a single replacement subject
+        // asks for the same observation, not a new measurement.
+        if w.len() == 2
+            && matches!(w[0].as_str(), "and" | "og")
+            && recall_question(previous)
+            && !includes(
+                &w,
+                &[
+                    "now", "nå", "live", "status", "today", "run", "deploy", "restart", "test",
+                    "check", "fix", "stop", "sjekk", "kjør",
+                ],
+            )
+            && conversational_turns(history)
+                .skip(2)
+                .take(2)
+                .filter(|s| s.len() <= 1024)
+                .any(|s| words(s).contains(&w[1]))
+        {
+            return true;
+        }
+        if q.ends_with('?')
+            && includes(
+                &prior,
+                &["renamed", "omdøpt", "kaller", "named", "navn", "name"],
+            )
+            && includes(&w, &["name", "navn", "heter", "called"])
+            && w.len() <= 9
+            && !includes(
+                &w,
+                &[
+                    "check", "lookup", "fetch", "verify", "change", "update", "sjekk", "endre",
+                    "find",
+                ],
+            )
+        {
+            return true;
+        }
+    }
     if q.len() < 150 && previous.len() < 512 && !public(q) && !q.contains([';', '\n']) {
         let s = words(q).join(" ");
         let rest = [
@@ -1142,6 +1183,11 @@ fn conversation_lookup(history: &[crate::chat::Message]) -> bool {
         t.first().map(String::as_str),
         Some("which" | "hvilken" | "hvilket")
     ) && (t.iter().any(|w| w.len() >= 4 && prior.contains(w))
+        || (includes(&t, &["step", "stage", "steg", "trinn"])
+            && includes(
+                &prior,
+                &["done", "finished", "pause", "plan", "paused", "ferdig"],
+            ))
         || includes(
             &prior,
             &[
@@ -1176,6 +1222,20 @@ fn conversation_lookup(history: &[crate::chat::Message]) -> bool {
                 "kjør", "sjekk",
             ],
         )
+}
+#[test]
+fn historical_switch() {
+    use crate::chat::Message;
+    let lookup = |q: &str| {
+        conversation_lookup(&[
+            Message::new("user", "alpha and beta were measured".into()),
+            Message::new("user", "how many did alpha have?".into()),
+            Message::new("user", q.into()),
+        ])
+    };
+    assert!(lookup("and beta?"));
+    assert!(!lookup("and now?"));
+    assert!(!lookup("and gamma?"));
 }
 #[test]
 fn recall_scope() {
@@ -1229,6 +1289,9 @@ pub fn forbid_actions(history: &[crate::chat::Message]) -> bool {
 pub fn response_mode(messages: &[crate::chat::Message]) -> &'static str {
     if let Some(mode) = dialogue(messages) {
         return mode;
+    }
+    if conversation_lookup(messages) {
+        return "\nUse the latest relevant evidence in this conversation.";
     }
     if inherited_limit(messages) {
         return "\nThe user limited this exchange to an answer. Continue that scope for comparisons and follow-ups. Avoid all actions.";
