@@ -1,5 +1,5 @@
 [
-  ["0.1.130", "Trace likely symbol uses in dependent files and answer CLI version questions locally."],
+  ["0.1.130", "Trace likely symbol uses in dependent files and ground model responses in the running client and conversation."],
   ["0.1.129", "Remember project decisions and fixes, search notes and rank relevant memories first."],
   ["0.1.128", "Hand off the current chat to verified updates between turns and redirect repeated failures."],
   ["0.1.127", "Adapt worker inference concurrency to available models while keeping interactive calls independent."],

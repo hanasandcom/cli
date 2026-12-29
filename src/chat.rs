@@ -148,6 +148,9 @@ pub fn request_attached(
     deduplicate(&mut clean);
     trim_results(&mut clean);
     crate::goal::pin(original, &mut clean);
+    if let Some(system) = clean.first_mut().filter(|m| m.role == "system") {
+        system.content.insert_str(0,&format!("You are Hanasand AI inside Hanasand CLI {} on {} ({}). These are verified facts about the running client. Resolve references using the conversation. This app and its version mean the running CLI unless another product is named. Answer known facts directly in the user's language, without planning, delegation, permission requests or tool calls. Distinguish the installed CLI from the latest release, model, OS and remote hosts. Short confirmations refer only to the preceding request. Never inspect infrastructure unless the user specifically requests it.\n",crate::VERSION,std::env::consts::OS,std::env::consts::ARCH));
+    }
     let mut messages = serde_json::to_value(&clean)?;
     let auto = if body.is_none()
         && !crate::offline::active()
