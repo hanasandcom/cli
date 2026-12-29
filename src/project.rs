@@ -1,5 +1,5 @@
 use crate::printable;
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Context, Result};
 use sha2::{Digest, Sha256};
 use std::{
     cell::RefCell,
