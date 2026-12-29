@@ -1,4 +1,5 @@
 [
+  ["0.1.188", "View shared allowances with usage and daily consumption with analytics."],
   ["0.1.187", "Preserve conversational constraints across follow-ups and validate the release rotation."],
   ["0.1.186", "Recover interrupted responses without replaying tool effects or restarting completed work."],
   ["0.1.185", "Check first-person test reports against recorded commands after edits."],

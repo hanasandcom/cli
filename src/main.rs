@@ -1,3 +1,4 @@
+mod billing;
 mod actions;
 mod activity;
 mod agents;
@@ -216,6 +217,10 @@ fn run() -> Result<()> {
     }
     let mut initial = local.filter(|s| !s.is_empty());
     match args.as_str() {
+        "/usage" | "/analytics" => {
+            let (client, _, _, _) = auth::start(false)?;
+            return billing::show(&client, args == "/analytics");
+        }
         "/versions" => {
             update::versions();
             return Ok(());
@@ -225,7 +230,7 @@ fn run() -> Result<()> {
             return Ok(());
         }
         "/help" | "--help" | "-h" | "help" => {
-            println!("hanasand -p PROMPT   Run once (signed in)\nhanasand guest -p PROMPT   Run once as guest\nhanasand [prompt]    Start a chat in the current directory\nhanasand offline ollama|llama.cpp MODEL [prompt]   Use local server\nhanasand guest       Try one temporary chat without signing in\nhanasand login       Sign in and start chatting\nhanasand logout      Remove saved login\nhanasand desktop     Install Hanasand Desktop\nhanasand versions    Show CLI versions and release notes\nhanasand update      Check for CLI updates now\nchat                 Start Hanasand AI\nhanasand chats       Pick an account chat\nhanasand resume N    Resume chat N\nhanasand --continue  Continue the most recent chat\nhanasand agent TASK  Start a local subagent");
+            println!("hanasand -p PROMPT   Run once (signed in)\nhanasand guest -p PROMPT   Run once as guest\nhanasand [prompt]    Start a chat in the current directory\nhanasand offline ollama|llama.cpp MODEL [prompt]   Use local server\nhanasand guest       Try one temporary chat without signing in\nhanasand login       Sign in and start chatting\nhanasand logout      Remove saved login\nhanasand desktop     Install Hanasand Desktop\nhanasand usage       Show plan limits and resets\nhanasand analytics   Show daily usage\nhanasand versions    Show CLI versions and release notes\nhanasand update      Check for CLI updates now\nchat                 Start Hanasand AI\nhanasand chats       Pick an account chat\nhanasand resume N    Resume chat N\nhanasand --continue  Continue the most recent chat\nhanasand agent TASK  Start a local subagent");
             return Ok(());
         }
         "/update" | "update" => return update::manual(),
@@ -783,6 +788,12 @@ fn run() -> Result<()> {
                 continue;
             }
             _ => {}
+        }
+        if matches!(prompt.as_str(), "/analytics" | "/usage") && !guest && !offline::active() {
+            if let Err(error) = billing::show(&client.borrow(), prompt == "/analytics") {
+                eprintln!("{error}");
+            }
+            if prompt == "/analytics" { continue; }
         }
         match notify::command(&prompt).and_then(|done| {
             if done {
