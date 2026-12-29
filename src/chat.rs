@@ -900,6 +900,12 @@ pub fn respond(
                     repeats = 1;
                     last_failure = signature
                 }
+                let advice = crate::tasks::diagnosis(&result);
+                if !advice.is_empty() {
+                    queued.clear();
+                    result.push('\n');
+                    result.push_str(advice);
+                }
                 if let Some(witness) = assertion_witness(&result) {
                     queued.clear();
                     result.push('\n');
