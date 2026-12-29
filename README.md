@@ -104,6 +104,8 @@ sh scripts/gate.sh "$out" "$version"
 python3 scripts/sign.py "$out"
 ```
 
+The gate runs native checks alongside all pending live cases. Each live case has a 30-second deadline including container startup. A timeout fails the case. Cleanup can extend the overall runtime. See `native.log` and `acceptance/<version>/summary.json` in the output directory for results. Reruns reuse only passing cases for the same binary and suite.
+
 After the checks pass, sign in with the site owner account at [Download](https://hanasand.com/download). Under Hanasand CLI, open **Publish CLI release**, select the output directory and publish the displayed version. The site checks the installers, Nix archive, release history and six binaries before switching downloads. No website build is needed. Verify the live files against the output and update `nix-assets.json` in this repository for GitHub flake users.
 
 By default, publish tested CLI changes with a new version, deploy the installers to hanasand.com, and verify the live release. Skip publication when explicitly requested.

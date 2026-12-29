@@ -1,5 +1,5 @@
 """Live guest acceptance tests. Usage: python3 scripts/inference.py LINUX_AMD64_BINARY [case ...]"""
-import json,sys,subprocess as sp,time,re,hashlib
+import os,json,sys,subprocess as sp,time,re,hashlib
 from cases115 import register
 from pathlib import Path
 binary=Path(sys.argv[1]).resolve()
@@ -112,12 +112,14 @@ def record(name,ok,start,log='',false_success=False):
     row=dict(case=name,suite=suite,sha256=digest,passed=ok,seconds=round(time.time()-start,2),
              false_success=false_success,recovery_attempted=recovery,recovered=ok and recovery,
              requests=len(attempts),estimated_tokens=sum(int(a)+int(b) for a,b in attempts)//4)
-    with Path('metrics.jsonl').open('a') as f:
+    with Path(os.environ.get('HANASAND_CASE_METRICS','metrics.jsonl')).open('a') as f:
         f.write(json.dumps(row)+'\n')
 
 def run(name):
     prompt,check,files=cases[name]
-    cid=sp.check_output(['docker','run','--platform','linux/amd64','--rm','-d','--cap-drop=ALL','--security-opt=no-new-privileges','--pids-limit=96','--memory=512m','--cpus=1','--user=65534:65534','-e','HOME=/tmp/home','-e','HANASAND_AUTO_UPDATE=0','-v',str(binary)+':/cli:ro','python:3.12-slim','sleep','1250'],text=True).strip()
+    container=os.environ.get('HANASAND_CASE_CONTAINER')
+    named=['--name',container] if container else []
+    cid=sp.check_output(['docker','run',*named,'--platform','linux/amd64','--rm','-d','--cap-drop=ALL','--security-opt=no-new-privileges','--pids-limit=96','--memory=512m','--cpus=1','--user=65534:65534','-e','HOME=/tmp/home','-e','HANASAND_AUTO_UPDATE=0','-v',str(binary)+':/cli:ro','python:3.12-slim','sleep','30' if container else '1250'],text=True).strip()
     def cmd(args,stdin='',timeout=20,env=None):
         return sp.run(['docker','exec','-i',*(env or []),cid,*args],input=stdin,text=True,stdout=sp.PIPE,stderr=sp.STDOUT,timeout=timeout)
     try:

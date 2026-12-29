@@ -1,5 +1,10 @@
 """Run missing live cases once. Failed cases require investigation before a rerun."""
 import hashlib
+import os
+import uuid
+import signal
+import time
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import subprocess
@@ -31,8 +36,49 @@ prior = {r["case"]:r for r in load()}
 missing = [n for n in inference.cases if not passed(prior.get(n))]
 missing.sort(key=lambda n:n not in ("game","workers"))
 if missing and "--verify" not in sys.argv:
-    subprocess.run([sys.executable, "-B", "-u", str(Path(inference.__file__).resolve()),
-                    str(binary), *missing], cwd=folder, check=False)
+    def run_case(name):
+        container = "cli-check-" + uuid.uuid4().hex
+        record = folder / (container + ".jsonl")
+        start = time.monotonic()
+        with (folder / f"{name}.runner.log").open("w") as log:
+            try:
+                result = subprocess.Popen(
+                    [sys.executable, "-B", "-u", str(Path(inference.__file__).resolve()),
+                     str(binary), name], cwd=folder, stdout=log, stderr=subprocess.STDOUT,
+                    env=dict(os.environ, HANASAND_CASE_CONTAINER=container, HANASAND_CASE_METRICS=str(record)),
+                    start_new_session=True)
+                result.wait(timeout=max(0, 30 - (time.monotonic() - start)))
+                if record.exists():
+                    row = json.loads(record.read_text())
+                    record.unlink()
+                    if row["case"] == name and row["sha256"] == inference.digest and row["suite"] == key:
+                        row["passed"] &= result.returncode == 0
+                        return row
+                reason = "runner failed"
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(result.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                result.wait()
+                print("Timed out after 30s", file=log)
+                try:
+                    subprocess.run(["docker", "rm", "-f", container], stdout=log,
+                                   stderr=subprocess.STDOUT, timeout=5)
+                except subprocess.TimeoutExpired:
+                    print("Cleanup timed out", file=log)
+                record.unlink(missing_ok=True)
+                reason = "timeout"
+            return dict(case=name, suite=key, sha256=inference.digest, passed=False,
+                        seconds=30 if reason == "timeout" else round(time.monotonic()-start, 2),
+                        false_success=False, recovery_attempted=False, recovered=False,
+                        requests=0, estimated_tokens=0, failure=reason)
+
+    print(f"Running {len(missing)} live cases in parallel (30s each)", flush=True)
+    with ThreadPoolExecutor(max_workers=len(missing)) as pool:
+        with metrics.open("a") as f:
+            for row in pool.map(run_case, missing):
+                f.write(json.dumps(row) + "\n")
 rows = load()
 latest = {r["case"]:r for r in rows}
 failed = [n for n in inference.cases if not passed(latest.get(n))]
@@ -44,6 +90,6 @@ report = dict(version=version, sha256=inference.digest, suite=key, total=len(inf
               seconds=round(sum(r["seconds"] for r in rows),2),
               estimated_tokens=sum(r["estimated_tokens"] for r in rows))
 (folder / "summary.json").write_text(json.dumps(report,indent=2))
-print(json.dumps(report))
+print(f"{report['passed']}/{report['total']} live cases passed. Details in {folder}")
 if failed:
     raise SystemExit("Live acceptance incomplete")

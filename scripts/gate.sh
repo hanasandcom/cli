@@ -3,17 +3,13 @@ set -eu
 out=$(cd "$1" && pwd)
 shift
 test "$#" -gt 0
-cargo test --locked
+cargo test --locked --quiet
 cargo build --locked
 python3 scripts/regression.py "${CARGO_TARGET_DIR:-target}/debug/hanasand"
-for version in "$@"; do
-    case "$version" in
-        0.1.10[7-9]|0.1.11[0-5]) continue ;;
-    esac
-    python3 -B scripts/reliability.py "$out" "$version"
-done
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+(
+    set -e
 git archive HEAD .github/workflows/candidates.yml scripts/candidate.py scripts/offline-smoke.py scripts/windows_fixture.py | tar -xf - -C "$tmp"
 python3 - "$out" "$tmp" "$@" <<'END'
 from pathlib import Path
@@ -62,9 +58,22 @@ for i in $(seq 1 36); do
     if [ -n "$id" ]; then
         gh run watch "$id" -R "$repo" --interval 10 --exit-status
         for v in "$@"; do diff -qr "candidates/$v" "$out/cli-releases/$v"; done
-        cp candidates/index.json "$out/native-verified.json"
+        cp candidates/index.json "$tmp/native.json"
         exit 0
     fi
     sleep 5
 done
 exit 1
+
+) > "$out/native.log" 2>&1 &
+native_pid=$!
+live_status=0
+for version in "$@"; do
+    case "$version" in
+        0.1.10[7-9]|0.1.11[0-5]) continue ;;
+    esac
+    python3 -B scripts/reliability.py "$out" "$version" || live_status=1
+done
+wait "$native_pid" || { echo "Native checks failed. See $out/native.log" >&2; exit 1; }
+test "$live_status" -eq 0
+cp "$tmp/native.json" "$out/native-verified.json"
