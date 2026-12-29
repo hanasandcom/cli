@@ -228,6 +228,11 @@ pub fn request_attached(
     }
     if body.is_none() {
         crate::intent::ground_confirmation(original, &mut clean);
+        if let Some(subject) = crate::dialogue::contrast_focus(original) {
+            if let Some(last) = clean.last_mut().filter(|m| m.role == "user") {
+                last.content.push_str(&format!("\n[Reference hint: previous focus was {subject:?}. The other item excludes that subject. Give the requested attribute of the remaining item from the earlier exchange. If unclear, clarify.]"));
+            }
+        }
     }
     let mut messages = serde_json::to_value(&clean)?;
     let auto = if body.is_none()

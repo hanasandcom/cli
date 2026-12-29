@@ -176,3 +176,100 @@ fn switch_away_from_recent_focus() {
         assert!(!contrast(q))
     }
 }
+
+/// Identify a single repeated subject in the original pair and the focus turn.
+/// This is a hint for informational questions, never an action target.
+pub fn contrast_focus(history: &[Message]) -> Option<String> {
+    let mut turns = crate::intent::conversational_turns(history);
+    let q = turns.next()?;
+    if history.last()?.content.trim() != q
+        || q.len() > 200
+        || !q.ends_with('?')
+        || !contrast(q)
+        || q.split_whitespace().any(|w| {
+            matches!(
+                w.to_lowercase().trim_matches(['?', ',']),
+                "delete"
+                    | "remove"
+                    | "change"
+                    | "run"
+                    | "deploy"
+                    | "send"
+                    | "restart"
+                    | "stop"
+                    | "start"
+                    | "edit"
+                    | "slett"
+                    | "kjør"
+                    | "endre"
+                    | "stopp"
+            )
+        })
+    {
+        return None;
+    }
+    let focus = turns.next()?;
+    let pair = turns.next()?;
+    if focus.len() > 200 || pair.len() > 1024 || contrast(focus) {
+        return None;
+    }
+    fn tokens(text: &str) -> impl Iterator<Item = String> + '_ {
+        text.split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.chars().count() >= 3 && w.len() <= 40)
+            .map(str::to_lowercase)
+            .filter(|s| {
+                !matches!(
+                    s.as_str(),
+                    "the"
+                        | "and"
+                        | "for"
+                        | "with"
+                        | "was"
+                        | "had"
+                        | "let"
+                        | "first"
+                        | "that"
+                        | "this"
+                        | "what"
+                        | "which"
+                        | "how"
+                        | "our"
+                        | "den"
+                        | "det"
+                        | "var"
+                        | "som"
+                        | "med"
+                        | "har"
+                        | "hva"
+                        | "først"
+                )
+            })
+    }
+    let earlier = tokens(pair).collect::<std::collections::HashSet<_>>();
+    let matches = tokens(focus)
+        .filter(|s| earlier.contains(s))
+        .collect::<std::collections::HashSet<_>>();
+    if matches.len() != 1 {
+        return None;
+    }
+    matches.into_iter().next()
+}
+#[test]
+fn contrast_uses_actual_discussion() {
+    let query = |focus: &str| {
+        contrast_focus(&[
+            Message::new(
+                "user",
+                "The north branch has 23 orders. South has 41.".into(),
+            ),
+            Message::new("user", focus.into()),
+            Message::new("user", "how about the other one?".into()),
+        ])
+    };
+    assert_eq!(
+        query("Let's discuss north first.").as_deref(),
+        Some("north")
+    );
+    assert_eq!(query("compare north and south"), None);
+    assert_eq!(query("new topic"), None);
+}
