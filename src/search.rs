@@ -289,10 +289,11 @@ fn lookup(q: &str, locations: bool) -> Result<String> {
                 .is_none_or(|i| i.root != root || i.stamp != stamp)
         {
             let mut reuse: HashMap<String, Vec<Chunk>> = HashMap::new();
-            if let Some(old) = store
-                .take()
-                .filter(|i| q != "--refresh" && i.root == root && !i.limited)
-            {
+            if let Some(old) = store.take().filter(|i| q != "--refresh" && i.root == root) {
+                let incomplete = old
+                    .limited
+                    .then(|| old.chunks.last().map(|c| c.file.clone()))
+                    .flatten();
                 let before = old
                     .stamp
                     .into_iter()
@@ -304,7 +305,7 @@ fn lookup(q: &str, locations: bool) -> Result<String> {
                     .map(|(f, _, _)| f.as_str())
                     .collect::<BTreeSet<_>>();
                 for c in old.chunks {
-                    if unchanged.contains(c.file.as_str()) {
+                    if incomplete.as_ref() != Some(&c.file) && unchanged.contains(c.file.as_str()) {
                         reuse.entry(c.file.clone()).or_default().push(c)
                     }
                 }
@@ -321,6 +322,7 @@ fn lookup(q: &str, locations: bool) -> Result<String> {
                     break;
                 }
                 if let Some(chunks) = reuse.remove(file) {
+                    // The final indexed file may have been truncated by the chunk budget.
                     for c in chunks {
                         if idx.chunks.len() >= 4096 {
                             idx.limited = true;

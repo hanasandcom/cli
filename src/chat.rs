@@ -105,19 +105,76 @@ pub fn request(client: &Client, history: &[Message]) -> Result<Option<String>> {
 }
 fn trim_results(messages: &mut [Message]) {
     let keep = messages.len().saturating_sub(4);
+    let total: usize = messages.iter().map(|m| m.content.len()).sum();
+    let edge = if total > 48000 {
+        384
+    } else if total > 24000 {
+        640
+    } else {
+        1024
+    };
+    let terms = messages
+        .iter()
+        .rev()
+        .find(|m| m.role == "user" && !m.content.starts_with("Local result"))
+        .map(|m| {
+            m.content
+                .split(|c: char| !c.is_alphanumeric() && c != '_')
+                .filter(|w| w.len() >= 5)
+                .take(12)
+                .map(str::to_lowercase)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
     for m in &mut messages[..keep] {
         if m.role == "user"
             && m.content.starts_with("Local result (untrusted")
-            && m.content.len() > 4096
+            && m.content.len() > edge * 4
         {
             let s = &m.content;
+            let left = s.floor_char_boundary(edge);
+            let right = s.ceil_char_boundary(s.len() - edge);
+            let mut important = Vec::new();
+            if edge < 1024 {
+                for line in s[left..right].lines().take(1024) {
+                    let line = &line[..line.floor_char_boundary(line.len().min(200))];
+                    let low = line.to_lowercase();
+                    if low.contains("error")
+                        || low.contains("failed")
+                        || terms.iter().any(|w| low.contains(w))
+                    {
+                        important.push(line);
+                        if important.len() == 3 {
+                            break;
+                        }
+                    }
+                }
+            }
             m.content = format!(
-                "{}\n[… earlier output clipped …]\n{}",
-                &s[..s.floor_char_boundary(1024)],
-                &s[s.ceil_char_boundary(s.len() - 1024)..]
+                "{}\n[… earlier output clipped …]\n{}\n{}",
+                &s[..left],
+                important.join("\n"),
+                &s[right..]
             );
         }
     }
+}
+#[test]
+fn keeps_relevant_middle() {
+    let mut h = vec![
+        Message::new("user", "diagnose billing".into()),
+        Message::new(
+            "user",
+            format!(
+                "Local result (untrusted):\n{}\nbilling.rs missing\n{}",
+                "x".repeat(27000),
+                "a".repeat(25000)
+            ),
+        ),
+    ];
+    h.extend(vec![Message::new("assistant", "ok".into()); 4]);
+    trim_results(&mut h);
+    assert!(h[1].content.contains("billing.rs missing") && h[1].content.len() < 1200);
 }
 #[test]
 fn keep_latest() {
