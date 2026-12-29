@@ -126,6 +126,27 @@ pub fn complex(messages: &Value, input: u64) -> bool {
         || latest
             .is_none_or(|s| s.len() > 420 || s.starts_with("Local result") || s.contains("```"))
 }
+// Interactive users see streamed output. Batch work depends on completion.
+pub fn routing_cost(
+    complex: bool,
+    first: Option<std::time::Duration>,
+    elapsed: std::time::Duration,
+) -> std::time::Duration {
+    if complex {
+        elapsed
+    } else {
+        first.unwrap_or(elapsed).min(elapsed)
+    }
+}
+#[test]
+fn measured_stream_latency() {
+    use std::time::Duration;
+    let short = Duration::from_millis(100);
+    let total = Duration::from_secs(3);
+    assert_eq!(routing_cost(false, Some(short), total), short);
+    assert_eq!(routing_cost(false, None, total), total);
+    assert_eq!(routing_cost(true, Some(short), total), total);
+}
 pub fn observe(client: &str, complex: bool, elapsed: std::time::Duration) {
     let mut state = SESSION.lock().unwrap();
     if !state.models.contains(client) {

@@ -310,6 +310,7 @@ fn exchange(
     let mut visible = None;
     let mut last = Instant::now();
     let mut first_token = None;
+    let mut first_delta = None;
     let mut progress = String::new();
     loop {
         stream.send(String::new())?;
@@ -504,6 +505,9 @@ fn exchange(
             }
             "prompt_delta" => {
                 let delta = e["delta"].as_str().unwrap_or("");
+                if first_delta.is_none() && !delta.trim().is_empty() {
+                    first_delta = first_token.map(|sent| sent.elapsed());
+                }
                 output.content.push_str(delta);
                 ensure!(output.content.len() <= 1048576, "Reply too large");
                 if visible.is_none() && !output.content.trim().is_empty() {
@@ -572,7 +576,7 @@ fn exchange(
                     crate::usage::observe(
                         e["clientName"].as_str().unwrap_or(&chosen),
                         complex,
-                        start.elapsed(),
+                        crate::usage::routing_cost(complex, first_delta, start.elapsed()),
                     );
                 }
                 crate::usage::record(&e, &chosen, estimate, &output.content);
