@@ -521,6 +521,9 @@ Name an SSH alias in a visibility question, then ask a follow-up such as “how 
 
 ### Context and inference limits
 
+Starting in 0.1.191 the rotating checks include pauses, obsolete tickets, renamed entities and numerical comparisons. A short observation about an unexpected metric permits investigation through read and search actions. Ask explicitly to run a command or make a change. In interactive sessions the CLI preloads supported dependency manifests and checks for changes before use. Workers share findings with dependent tasks, while automatic routing accounts for pending request size.
+
+
 The CLI supplies recent conversation context and matching literal SSH aliases to inference. An alias confirms local configuration only. A new target needs its own evidence. The CLI does not infer connectivity or permission to make changes from an earlier check. Explicit explanation-only requests block proposed actions. Release metrics count these blocked proposals under `blocked_actions`, which covers only this guard.
 
 Short replies use the nearest compatible exchange. For example, “what’s next?” asks for advice and “go for it” refers to a single pending proposal. Corrections replace stale targets. Version and visibility questions still go through inference. When actions are blocked, the standard tool catalogue is omitted from the prompt. Automatic routing compares time to first content for interactive requests and total duration for larger tasks.
@@ -529,7 +532,7 @@ Use `/memory personal save FACT` to save a short account memory and `/memory per
 
 The CLI uses recent response times to adjust worker capacity. It favors a recently used inference peer within a 250 ms margin at equal load. Corrections retire unfinished plan steps and answer-only constraints persist through short comparisons.
 
-Releases 0.1.168 through 0.1.187 and 0.1.189 through 0.1.190 rotate ten of fifty conversational fixtures per release. Each fixture supplies synthetic history and allows one live request. Use `scripts/reliability.py PUBLIC_DIR VERSION --verify` to inspect saved results without repeating a batch.
+Releases 0.1.168 through 0.1.187 and 0.1.189 through 0.1.200 rotate ten of fifty conversational fixtures per release. Each fixture supplies synthetic history and allows one live request. Use `scripts/reliability.py PUBLIC_DIR VERSION --verify` to inspect saved results without repeating a batch.
 
 Dependency context is cached between turns. Use `/index` to refresh after external project changes. Short client and host questions use smaller response budgets, and the local llama.cpp path requests prompt reuse. Cache hits and response times depend on the model server.
 
