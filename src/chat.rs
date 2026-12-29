@@ -289,7 +289,7 @@ pub fn request_attached(
         }
         match crate::live::request(id.clone(), messages, false, &stream) {
             Ok(answer) => Ok(answer),
-            Err(e) if attached => Err(e),
+            Err(e) if attached || e.is::<crate::live::Interrupted>() => Err(e),
             Err(error) if error.is::<crate::live::TerminalFallback>() => {
                 stream.send("\0Answering from terminal context…".into())?;
                 let answer = request_body(client, payload(&clean)?, stream)?;

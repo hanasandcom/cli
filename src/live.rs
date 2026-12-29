@@ -47,14 +47,29 @@ pub fn request(
     stream: &guest::Stream,
 ) -> Result<Option<Message>> {
     for attempt in 0..=1 {
-        let response = exchange(id.clone(), &messages, scene, stream, true, None);
+        let mut fence = ReplayFence::default();
+        ensure!(!crate::interrupt::cancelled(), "Cancelled");
+        let response = exchange(
+            id.clone(),
+            &messages,
+            scene,
+            stream,
+            attempt == 0,
+            None,
+            &mut fence,
+        );
         let Err(error) = &response else {
             return response;
         };
+        if fence.blocked {
+            // Preserve the cause, but never let a continuation failure restart
+            // the original request via either WebSocket or HTTP fallback.
+            return response.map_err(|e| Interrupted(printable(&e.to_string())).into());
+        }
         let reason = error.to_string();
         let unavailable = matches!(error.downcast_ref::<tungstenite::Error>(),Some(tungstenite::Error::Http(res)) if res.status().is_server_error());
         let limited = reason.contains("one-minute chat limit") && reason.contains("not sent");
-        let safe_disconnect = error.is::<EarlyClose>();
+        let safe_disconnect = error.is::<EarlyClose>() || refused_before_start(&reason);
         // Only retry failures known to precede output or side effects.
         if attempt == 1
             || crate::interrupt::cancelled()
@@ -68,11 +83,49 @@ pub fn request(
         let delay = if limited { 61 } else { 1 };
         stream.send(format!("\0Retrying in {delay}s"))?;
         for _ in 0..delay * 4 {
+            ensure!(!crate::interrupt::cancelled(), "Cancelled");
             std::thread::sleep(Duration::from_millis(250));
             stream.send(String::new())?;
         }
     }
     unreachable!()
+}
+#[derive(Debug)]
+pub(crate) struct Interrupted(String);
+impl std::fmt::Display for Interrupted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} Automatic replay stopped. Check progress before using recover.",
+            self.0
+        )
+    }
+}
+impl std::error::Error for Interrupted {}
+
+#[derive(Default)]
+struct ReplayFence {
+    blocked: bool,
+    started: bool,
+}
+impl ReplayFence {
+    fn observe(&mut self, kind: &str, delta: &str) -> bool {
+        self.started |= kind == "prompt_started";
+        let effect = matches!(kind, "prompt_tool" | "prompt_scene" | "prompt_browser");
+        self.blocked |= effect || (kind == "prompt_delta" && !delta.is_empty());
+        effect
+    }
+}
+// Only retry explicit pre-dispatch refusals. An ambiguous failure may
+// originate after a mutation, even when no text has reached the client.
+fn refused_before_start(reason: &str) -> bool {
+    matches!(
+        reason,
+        "The AI tool service disconnected before this request started."
+            | "No model client is connected."
+            | "The model queue is full. This request did not start."
+            | "All operation slots are busy. This request did not start."
+    )
 }
 fn unavailable(s: &str) -> bool {
     let s = s.to_ascii_lowercase();
@@ -97,6 +150,43 @@ impl std::fmt::Display for EarlyClose {
     }
 }
 impl std::error::Error for EarlyClose {}
+fn recoverable_close(code: tungstenite::protocol::frame::coding::CloseCode) -> bool {
+    use tungstenite::protocol::frame::coding::CloseCode::*;
+    matches!(code, Normal | Away | Error | Restart | Again)
+}
+#[test]
+fn restart_scope() {
+    use tungstenite::protocol::frame::coding::CloseCode::*;
+    for code in [Restart, Again, Away] {
+        assert!(recoverable_close(code))
+    }
+    for code in [Policy, Protocol, Unsupported] {
+        assert!(!recoverable_close(code))
+    }
+    assert!(refused_before_start(
+        "The AI tool service disconnected before this request started."
+    ));
+    assert!(!refused_before_start(
+        "The service did not confirm whether the operation finished."
+    ));
+}
+#[test]
+fn replay_fence_survives_nested_failures() {
+    for kind in [
+        "prompt_tool",
+        "prompt_scene",
+        "prompt_browser",
+        "prompt_delta",
+    ] {
+        let mut fence = ReplayFence::default();
+        assert!(!fence.observe("prompt_started", ""));
+        assert!(fence.started);
+        assert!(!fence.blocked);
+        assert_eq!(fence.observe(kind, "partial"), kind != "prompt_delta");
+        fence.observe("prompt_error", "");
+        assert!(fence.blocked);
+    }
+}
 fn can_retry_close(content: &str, effects: bool) -> bool {
     content.is_empty() && !effects
 }
@@ -130,6 +220,7 @@ fn prompt_frame(
     turn: &str,
     scene: bool,
     local: bool,
+    recovery: bool,
     chosen: &str,
 ) -> Result<String> {
     #[derive(serde::Serialize)]
@@ -146,6 +237,8 @@ fn prompt_frame(
         #[serde(skip_serializing_if = "Option::is_none")]
         local_actions: Option<bool>,
         #[serde(skip_serializing_if = "Option::is_none")]
+        recover_response: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
         client_name: Option<&'a str>,
     }
     Ok(serde_json::to_string(&Prompt {
@@ -157,6 +250,7 @@ fn prompt_frame(
         priority: "normal",
         temperature: 0.25,
         local_actions: local.then_some(true),
+        recover_response: recovery.then_some(true),
         client_name: (!chosen.is_empty()).then_some(chosen),
     })?)
 }
@@ -165,12 +259,18 @@ fn wire_fields() {
     let h = json!([{"role":"user","content":"u see the inspur server"}]);
     let frame = |local, name| {
         serde_json::from_str::<Value>(
-            &prompt_frame(&h, "chat", "turn", false, local, name).unwrap(),
+            &prompt_frame(&h, "chat", "turn", false, local, false, name).unwrap(),
         )
         .unwrap()
     };
     let regular = frame(false, "");
     assert!(regular.get("localActions").is_none() && regular.get("clientName").is_none());
+    assert!(regular.get("recoverResponse").is_none());
+    let recovery: Value = serde_json::from_str(
+        &prompt_frame(&h, "chat", "turn", false, true, true, "target").unwrap(),
+    )
+    .unwrap();
+    assert_eq!(recovery["recoverResponse"], true);
     let terminal = frame(crate::intent::local(&h), "target");
     assert_eq!(terminal["messages"], h);
     assert_eq!(terminal["localActions"], true);
@@ -228,6 +328,7 @@ fn exchange(
     stream: &guest::Stream,
     reconnect: bool,
     alternate: Option<Route>,
+    fence: &mut ReplayFence,
 ) -> Result<Option<Message>> {
     let mut effects = scene;
     let anonymous = guest::active();
@@ -314,8 +415,11 @@ fn exchange(
     let mut progress = String::new();
     loop {
         stream.send(String::new())?;
+        if !sent && last.elapsed() >= Duration::from_secs(12) {
+            return Err(EarlyClose.into());
+        }
         ensure!(
-            last.elapsed() < Duration::from_secs(if sent { 240 } else { 12 }),
+            last.elapsed() < Duration::from_secs(240),
             "Model connection timed out"
         );
         if first_token.is_some_and(|start: Instant| start.elapsed() >= Duration::from_secs(90))
@@ -328,6 +432,9 @@ fn exchange(
         }
         let data = match ws.read() {
             Ok(Frame::Text(data)) => data,
+            Ok(Frame::Close(Some(close))) if !recoverable_close(close.code) => {
+                bail!("Service closed the connection ({}).", u16::from(close.code))
+            }
             Ok(Frame::Close(_))
             | Err(tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed) => {
                 break
@@ -378,8 +485,19 @@ fn exchange(
                 stream.send(String::new())?;
                 let local = !anonymous
                     && !scene
-                    && (matches!(alternate, Some(Route::Local)) || direct_inference(messages));
-                let body = prompt_frame(messages, &id, &turn, scene, local, &chosen)?;
+                    && (matches!(alternate, Some(Route::Local | Route::Resume(_)))
+                        || direct_inference(messages));
+                // Request the server's read-only recovery mode even if a
+                // dedicated local inference worker is unavailable.
+                let body = prompt_frame(
+                    messages,
+                    &id,
+                    &turn,
+                    scene,
+                    local,
+                    matches!(alternate, Some(Route::Resume(_))),
+                    &chosen,
+                )?;
                 let frame = if let Some(key) = proof {
                     key.envelope(
                         e["session"].as_str().ok_or_else(|| {
@@ -401,7 +519,7 @@ fn exchange(
             continue;
         }
         last = Instant::now();
-        effects |= matches!(kind, "prompt_tool" | "prompt_scene");
+        effects |= fence.observe(kind, e["delta"].as_str().unwrap_or_default());
         match kind {
             "prompt_error"
                 if retry
@@ -414,7 +532,7 @@ fn exchange(
                 let next = Route::Retry(failed.to_owned());
                 let _ = ws.close(None);
                 stream.send(String::new())?;
-                return exchange(id, messages, scene, stream, false, Some(next));
+                return exchange(id, messages, scene, stream, false, Some(next), fence);
             }
             "prompt_error" | "prompt_complete"
                 if (if kind == "prompt_error" {
@@ -433,7 +551,15 @@ fn exchange(
                     && request_can_recover(messages)
                 {
                     let _ = ws.close(None);
-                    return exchange(id, messages, false, stream, false, Some(Route::Local));
+                    return exchange(
+                        id,
+                        messages,
+                        false,
+                        stream,
+                        false,
+                        Some(Route::Local),
+                        fence,
+                    );
                 }
                 if retry
                     && !effects
@@ -590,7 +716,7 @@ fn exchange(
         reconnect && !crate::interrupt::cancelled(),
         "Disconnected · recover"
     );
-    if can_retry_close(&output.content, effects) {
+    if can_retry_close(&output.content, effects) && !fence.started {
         return Err(EarlyClose.into());
     }
     let mut messages = messages.clone();
@@ -606,6 +732,7 @@ fn exchange(
         stream,
         false,
         Some(Route::Resume(chosen)),
+        fence,
     )?
     else {
         bail!("Disconnected · recover")

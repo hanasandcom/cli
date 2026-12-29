@@ -193,7 +193,7 @@ macOS uses Dictation (English or Norwegian Edit menu, Accessibility permission).
 
 ## Recovery
 
-Use `retry` to reopen interrupted work in the same workspace. `continue` resumes an unfinished turn in the open chat. Connection retries happen before sending a prompt. The CLI verifies local file writes and deletions, flags failed checks and pauses after three consecutive identical failed commands.
+Use `retry` to reopen interrupted work in the same workspace. `continue` resumes an unfinished turn in the open chat. Before sending a prompt, the CLI retries transient connection failures. It can also retry an explicitly refused request or a connection lost before a start event, output or tool activity. The CLI verifies local file writes and deletions, flags failed checks and pauses after three consecutive identical failed commands.
 
 ## Editing
 
@@ -384,7 +384,7 @@ Drag up to six files into a prompt in terminals with bracketed paste. Ctrl+V inc
 
 Select a Hanasand VM with `remote ALIAS /project` using its configured SSH alias. `background TASK` runs tools there. `move-task ID` continues a stopped job on the selected target with its recent log. Use `local` and `move-task ID` to return. Stop active jobs first. Use `workspace sync .` separately to transfer files. The controller runs locally. Retries retain the original destination.
 
-If a plain text response disconnects midstream, the CLI requests one continuation from the received text. It skips automatic continuation after tool or scene events. `recover` resumes the latest matching interrupted turn in this workspace. Check state after interrupted actions.
+If a plain text response disconnects midstream, the CLI can request one read-only continuation from the received text. It skips automatic continuation after tool, browser or scene events. A failed continuation cannot trigger a replay of the original prompt. `recover` resumes the latest matching interrupted turn in this workspace. Check state after interrupted actions.
 
 ## Terminal and workers
 
