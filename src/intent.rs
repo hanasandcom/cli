@@ -462,6 +462,35 @@ fn informal_assent_is_bounded() {
         assert!(!assent(q))
     }
 }
+const VERBAL_OFFER:&str="\nThe user accepted an offer for a verbal answer. Fulfill the offer directly using prior conversation facts in plain text. Do not run commands to display the answer, plan, delegate or ask again.";
+// Only annotate the transient inference copy. Keep literal user history intact.
+pub fn ground_confirmation(history: &[crate::chat::Message], clean: &mut [crate::chat::Message]) {
+    if dialogue(history) != Some(VERBAL_OFFER) {
+        return;
+    }
+    let Some(last) = clean
+        .last_mut()
+        .filter(|m| m.role == "user" && assent(&words(&m.content).join(" ")))
+    else {
+        return;
+    };
+    let Some(offer) = history
+        .iter()
+        .rev()
+        .nth(1)
+        .filter(|m| m.role == "assistant")
+    else {
+        return;
+    };
+    let instruction = if includes(&words(&offer.content), &["repeat", "restate", "gjenta"]) {
+        "Yes, please repeat the information you just offered to repeat. Give the actual value from our conversation now."
+    } else {
+        "Yes, please provide the explanation or summary you just offered using our conversation."
+    };
+    last.content.push_str(&format!(
+        "\n[CLI interpretation of assent: {instruction} Plain text only. No actions.]"
+    ));
+}
 fn dialogue(history: &[crate::chat::Message]) -> Option<&'static str> {
     let (index, last) = history.iter().enumerate().rev().find(|(_, m)| {
         m.role == "user"
@@ -622,7 +651,7 @@ fn dialogue(history: &[crate::chat::Message]) -> Option<&'static str> {
             )
         })
     {
-        return Some("\nThe user accepted an offer for a verbal answer. Fulfill the offer directly using prior conversation facts in plain text. Do not run commands to display the answer, plan, delegate or ask again.");
+        return Some(VERBAL_OFFER);
     }
     ambiguous.then_some("\nThis short confirmation does not identify one next step. Resolve the alternatives with one specific clarification in the user's language. Do not call tools, delegate or assume a choice.")
 }
@@ -775,6 +804,10 @@ fn assent_binds_to_single_offer() {
     ];
     assert!(forbid_actions(&h));
     assert!(response_mode(&h).contains("verbal answer"));
+    let mut clean = h.to_vec();
+    ground_confirmation(&h, &mut clean);
+    assert!(clean[1].content.contains("repeat the information"));
+    assert_eq!(h[1].content, "kjør på");
     assert!(check("Should I run tests?"));
     assert!(!check("Should I build or deploy?"));
     assert!(!check("Done."));

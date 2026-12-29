@@ -226,6 +226,9 @@ pub fn request_attached(
             .content
             .push_str(crate::intent::response_mode(original));
     }
+    if body.is_none() {
+        crate::intent::ground_confirmation(original, &mut clean);
+    }
     let mut messages = serde_json::to_value(&clean)?;
     let auto = if body.is_none()
         && !crate::offline::active()
