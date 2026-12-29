@@ -523,6 +523,7 @@ fn dialogue(history: &[crate::chat::Message]) -> Option<&'static str> {
         .any(|p| normalized.starts_with(p))
             || text.matches('?').count() > 1
             || (!text.contains('?')
+                && !single_proposal(text)
                 && !includes(
                     &words(text),
                     &[
@@ -654,6 +655,56 @@ fn limit_probes() {
         assert!(factual_scope(q).is_none(), "{q}")
     }
 }
+fn single_proposal(text: &str) -> bool {
+    if text.len() > 1200 || text.lines().count() > 4 {
+        return false;
+    }
+    let w = words(text);
+    let phrase = w.join(" ");
+    [
+        "i can ",
+        "i recommend ",
+        "i propose ",
+        "next step ",
+        "jeg kan ",
+        "jeg anbefaler ",
+        "neste steg ",
+    ]
+    .iter()
+    .any(|p| phrase.starts_with(p))
+        && !includes(
+            &w,
+            &[
+                "or",
+                "eller",
+                "alternatively",
+                "either",
+                "perhaps",
+                "maybe",
+                "could",
+                "kanskje",
+                "cannot",
+                "not",
+                "ikke",
+                "unless",
+                "if",
+                "hvis",
+            ],
+        )
+}
+#[test]
+fn act_on_unambiguous_recommendation() {
+    use crate::chat::Message;
+    let mode = |s: &str| {
+        response_mode(&[
+            Message::new("assistant", s.into()),
+            Message::new("user", "go for it".into()),
+        ])
+    };
+    assert!(mode("I recommend running the local tests.").contains("single offer"));
+    assert!(mode("Jeg kan teste eller bygge.").contains("clarification"));
+    assert!(!single_proposal("I can if you specify a host."));
+}
 fn accepted_offer(messages: &[crate::chat::Message]) -> bool {
     let Some((last, earlier)) = messages.split_last() else {
         return false;
@@ -661,9 +712,10 @@ fn accepted_offer(messages: &[crate::chat::Message]) -> bool {
     last.role == "user"
         && last.content.len() <= 100
         && assent(&words(&last.content).join(" "))
-        && earlier
-            .last()
-            .is_some_and(|m| m.role == "assistant" && m.content.trim_end().ends_with('?'))
+        && earlier.last().is_some_and(|m| {
+            m.role == "assistant"
+                && (m.content.trim_end().ends_with('?') || single_proposal(&m.content))
+        })
         && dialogue(messages).is_none()
 }
 #[test]
@@ -698,7 +750,7 @@ pub fn response_mode(messages: &[crate::chat::Message]) -> &'static str {
         return mode;
     }
     if accepted_offer(messages) {
-        return "\nThis brief reply accepts the immediately preceding offer, even across a language switch. Fulfill that single offer now within existing permissions. For an offer to repeat, explain or summarize, give the requested information from the conversation directly. Do not ask again or merely acknowledge readiness.";
+        return "\nThis brief reply accepts the immediately preceding offer, even across a language switch. Fulfill that single offer now within existing permissions. Use already supplied parameters and safe project defaults. Clarify only a missing choice that changes scope, destination or irreversible effects. Verify the outcome. For an offer to repeat, explain or summarize, give the requested information from the conversation directly. Do not ask again or merely acknowledge readiness.";
     }
     let Some(last) = messages.last().filter(|m| m.role == "user") else {
         return "";
