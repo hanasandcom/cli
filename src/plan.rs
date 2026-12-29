@@ -168,6 +168,12 @@ pub fn next() -> Option<String> {
         v
     })
 }
+pub fn revise() {
+    STATE.with_borrow_mut(|s| {
+        s.steps.truncate(s.done);
+        s.verified = false;
+    })
+}
 pub fn unfinished() -> bool {
     STATE.with_borrow(|s| s.done < s.steps.len())
 }

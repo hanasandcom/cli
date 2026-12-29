@@ -19,10 +19,49 @@ pub fn enter(history: &[Message]) -> Guard {
 pub fn active() -> Option<Arc<str>> {
     ACTIVE.with_borrow(Clone::clone)
 }
+fn redirects(text: &str) -> bool {
+    let s = text.trim().to_lowercase();
+    [
+        "instead",
+        "actually",
+        "change of plan",
+        "no,",
+        "i meant",
+        "heller",
+        "nei,",
+        "jeg mente",
+        "dropp",
+        "forget that",
+        "cancel",
+        "stop",
+        "avbryt",
+        "stopp",
+    ]
+    .iter()
+    .any(|p| {
+        s.strip_prefix(p)
+            .is_some_and(|r| r.is_empty() || r.starts_with([' ', '.', ',', '!']))
+    })
+}
+#[test]
+fn changed_direction_keeps_constraints() {
+    let _guard = enter(&[Message::new("user", "Check both without writes".into())]);
+    steer("actually just the second");
+    let text = active().unwrap();
+    assert!(text.contains("without writes") && text.contains("supersedes"));
+    assert!(!redirects("also check the docs"));
+    assert!(!redirects("stopwatch"));
+}
 pub fn steer(text: &str) {
+    let label = if redirects(text) {
+        crate::plan::revise();
+        "User correction supersedes conflicting earlier steps. Keep compatible constraints and completed results"
+    } else {
+        "User update"
+    };
     ACTIVE.with_borrow_mut(|task| {
         let old = task.as_deref().unwrap_or("");
-        *task = Some(Arc::from(format!("{old}\nUser update: {text}")))
+        *task = Some(Arc::from(format!("{old}\n{label}: {text}")))
     });
 }
 pub fn pin(history: &[Message], clean: &mut [Message]) {

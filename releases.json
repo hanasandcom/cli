@@ -1,4 +1,5 @@
 [
+  ["0.1.181", "Retire conflicting plan steps when interrupted while retaining completed work and constraints."],
   ["0.1.180", "Resolve recent file references within the active project and reject ambiguous basenames."],
   ["0.1.179", "Interpret informal confirmations and pauses consistently across English and Norwegian."],
   ["0.1.178", "Prefer recently warmed inference peers within a bounded latency margin."],
