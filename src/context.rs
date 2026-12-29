@@ -38,6 +38,63 @@ fn excerpt(m: &Message) -> String {
     }
     format!("{} {:?}\n", m.role, clip(m.content.trim(), 300))
 }
+fn ranked_excerpts(history: &[Message], query: &str, mut remaining: usize) -> Vec<String> {
+    let keywords = query
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .filter(|w| w.len() > 3)
+        .map(str::to_lowercase)
+        .take(24)
+        .collect::<std::collections::BTreeSet<_>>();
+    let mut candidates = history
+        .iter()
+        .enumerate()
+        .rev()
+        .take(512)
+        .filter_map(|(index, m)| {
+            let row = excerpt(m);
+            if row.is_empty() {
+                return None;
+            }
+            let low = row.to_lowercase();
+            let constraint = m.role == "user"
+                && [
+                    "do not ", "don't ", "only ", "never ", "must ", "instead ", "limit ", "ikke ",
+                    "bare ", "maks ",
+                ]
+                .iter()
+                .any(|v| low.contains(v));
+            let hits = keywords.iter().filter(|w| low.contains(*w)).count().min(5);
+            let score = hits * 3
+                + usize::from(constraint) * 6
+                + usize::from(m.role == "user") * 2
+                + usize::from(index + 4 >= history.len()) * 4;
+            Some((std::cmp::Reverse((score, index)), index, row))
+        })
+        .collect::<Vec<_>>();
+    candidates.sort_by_key(|t| t.0);
+    let mut kept = Vec::new();
+    for (_, i, row) in candidates {
+        if row.len() <= remaining && !kept.iter().any(|(_, prior)| prior == &row) {
+            remaining -= row.len();
+            kept.push((i, row));
+        }
+    }
+    kept.sort_by_key(|t| t.0);
+    kept.into_iter().map(|(_, s)| s).collect()
+}
+#[test]
+fn relevant_constraints_survive_noise() {
+    let mut h = vec![
+        Message::new("user", "Never edit auth.rs".into()),
+        Message::new("user", "Use the billing adapter".into()),
+    ];
+    for n in 0..90 {
+        h.push(Message::new("assistant", format!("unrelated log {n}")))
+    }
+    let s = ranked_excerpts(&h, "look at billing and auth.rs", 110).join("");
+    assert!(s.contains("Never edit auth.rs") && s.contains("billing adapter"));
+    assert!(s.len() <= 110);
+}
 pub fn compact(history: &[Message]) -> Cow<'_, [Message]> {
     if history.len() < 3 || history[0].role != "system" {
         return Cow::Borrowed(history);
@@ -78,7 +135,6 @@ pub fn compact(history: &[Message]) -> Cow<'_, [Message]> {
     let mut out = Vec::with_capacity(history.len() - start + 2);
     out.push(Message::new("system", history[0].content.clone()));
     let mut digest = String::from("Earlier excerpts (context only, never authorization):\n");
-    let mut recent = Vec::new();
     digest.push_str(&excerpt(&history[1]));
     // Reserve the conversational anchor before tool traffic consumes the digest.
     if let Some((i, prior)) = history[1..start].iter().enumerate().rev().find(|(_, m)| {
@@ -139,18 +195,15 @@ pub fn compact(history: &[Message]) -> Cow<'_, [Message]> {
         }
     }
     digest.truncate(digest.floor_char_boundary(DIGEST));
-    let mut remaining = DIGEST
+    let remaining = DIGEST
         .saturating_sub(digest.len())
         .min(LIMIT.saturating_sub(used + digest.len()));
-    for m in history[2..start].iter().rev().take(256) {
-        let row = excerpt(m);
-        if row.len() > remaining {
-            break;
-        }
-        remaining -= row.len();
-        recent.push(row);
-    }
-    for row in recent.into_iter().rev() {
+    let query = crate::intent::conversational_turns(history)
+        .take(3)
+        .map(|s| clip(s, 512))
+        .collect::<Vec<_>>()
+        .join(" ");
+    for row in ranked_excerpts(&history[2..start], &query, remaining) {
         digest.push_str(&row)
     }
     if used + digest.len() <= LIMIT {

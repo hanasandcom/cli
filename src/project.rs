@@ -342,11 +342,20 @@ impl Project {
         rows.sort_by_cached_key(|line| {
             let low = line.to_lowercase();
             std::cmp::Reverse((
+                line.starts_with("[link "),
                 words.iter().filter(|w| low.contains(*w)).count(),
                 line.starts_with("[preferences]") || line.starts_with("[preference "),
             ))
         });
-        rows.join("\n")
+        let mut kept = Vec::new();
+        let mut budget = 2048;
+        for row in rows {
+            if row.len() + 1 <= budget {
+                budget -= row.len() + 1;
+                kept.push(row);
+            }
+        }
+        kept.join("\n")
     }
     fn learn(&mut self, tag: &str, text: &str) -> Result<()> {
         let prefix = format!("[learned {tag}] ");
