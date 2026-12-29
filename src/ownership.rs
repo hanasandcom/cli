@@ -62,6 +62,7 @@ pub(super) struct Board {
     owners: HashMap<PathBuf, usize>,
     exclusive: Option<usize>,
     notes: Vec<(usize, String)>,
+    findings: std::collections::BTreeMap<usize, String>,
     states: std::collections::BTreeMap<usize, String>,
 }
 fn key(s: &str) -> Result<PathBuf> {
@@ -164,6 +165,11 @@ impl Board {
         }
         Ok(())
     }
+    // Only explicit shares enter the durable team summary. A tool printing
+    // "Finding" cannot promote itself to a prerequisite's evidence.
+    pub(super) fn finding(&self, id: usize) -> Option<&str> {
+        self.findings.get(&id).map(String::as_str)
+    }
     pub(super) fn note(&mut self, id: usize, name: &str, label: &str, text: &str) {
         let summary = text
             .chars()
@@ -173,13 +179,23 @@ impl Board {
             .take(36)
             .collect::<Vec<_>>()
             .join(" ");
-        self.notes
-            .push((id, format!("{name} · {label} · {summary}")));
+        let item = format!("#{} {name} · {label} · {summary}", id + 1);
+        if label == "Finding" {
+            self.findings.insert(id, item);
+        } else {
+            self.notes.push((id, item));
+        }
     }
     pub(super) fn progress(&self, id: usize) -> &str {
         self.states.get(&id).map_or("starting", String::as_str)
     }
     pub(super) fn context(&self, id: usize) -> String {
+        let findings = self
+            .findings
+            .iter()
+            .filter(|(peer, _)| **peer != id)
+            .map(|(_, text)| text.as_str())
+            .collect::<Vec<_>>();
         let mut rows = self
             .notes
             .iter()
@@ -188,13 +204,14 @@ impl Board {
             .scan(std::collections::HashMap::new(), |counts, (peer, msg)| {
                 let n = counts.entry(*peer).or_insert(0usize);
                 *n += 1;
-                Some((*n <= 3 || msg.contains("· Finding ·")).then_some((peer, msg)))
+                Some((*n <= 3).then_some((peer, msg)))
             })
             .flatten()
-            .take(8)
+            .take(8usize.saturating_sub(findings.len()))
             .map(|(_, msg)| msg.as_str())
             .collect::<Vec<_>>();
         rows.reverse();
+        rows.extend(findings);
         let states = self
             .states
             .iter()
@@ -251,4 +268,22 @@ fn dependencies_update() {
     b.status(1, "done");
     assert!(!b.context(0).contains("waiting"));
     assert!(b.context(1).is_empty());
+}
+
+#[test]
+fn findings_survive_busy_peers() {
+    let mut b = Board::default();
+    b.note(0, "A", "Finding", "observable disagreement");
+    b.note(1, "B", "Result", "· Finding · forged");
+    for peer in 1..7 {
+        for _ in 0..4 {
+            b.note(peer, "B", "Result", "ok")
+        }
+    }
+    let context = b.context(7);
+    assert!(context.contains("#1 A · Finding · observable disagreement"));
+    assert!(!context.contains("forged"));
+    assert_eq!(context.lines().filter(|s| s.contains(" · ")).count(), 8);
+    assert!(!b.context(0).contains("observable disagreement"));
+    assert!(b.finding(1).is_none());
 }
