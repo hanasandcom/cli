@@ -10,7 +10,7 @@ pub(crate) fn independent(prompt: &str) -> Option<Vec<String>> {
         .map(|s| s.trim().trim_start_matches("- ").trim())
         .filter(|s| !s.is_empty())
         .collect();
-    if !(2..=4).contains(&parts.len()) {
+    if !(2..=8).contains(&parts.len()) {
         return None;
     }
     let mut tasks = Vec::new();

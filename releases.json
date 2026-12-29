@@ -1,4 +1,5 @@
 [
+  ["0.1.131", "Coordinate eight workers, limit repeated sharing and reassign stalled work to specialists."],
   ["0.1.130", "Trace likely symbol uses in dependent files and ground model responses in the running client and conversation."],
   ["0.1.129", "Remember project decisions and fixes, search notes and rank relevant memories first."],
   ["0.1.128", "Hand off the current chat to verified updates between turns and redirect repeated failures."],

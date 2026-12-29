@@ -72,7 +72,7 @@ Local chats from 0.1.3 upload on first sign-in with this version. The CLI syncs 
 /agents Review README.md for outdated commands | Check Cargo.toml for unused dependencies
 ```
 
-Up to four workers can request model replies in parallel. Each gets a separate assignment. Multiple workers at a clean Git root use detached worktrees and merge after verification. Other workspaces coordinate edits through file claims. The CLI shows the worker name and icon before each local action, and queues local actions so they run one at a time. Completed reports are part of the chat history.
+Up to eight workers share adaptive inference slots. Each gets a separate assignment. Multiple workers at a clean Git root use detached worktrees and merge after verification. Other workspaces coordinate edits through file claims. The CLI shows the worker name and icon before each local action, and queues local actions so they run one at a time. Completed reports are part of the chat history.
 
 ## Updates
 

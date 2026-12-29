@@ -12,7 +12,7 @@ pub(crate) use ownership::independent;
 use reqwest::blocking::Client;
 use std::{env, sync::mpsc, thread};
 
-pub const ROSTER: &str = "◆ Ingrid   ● Lars   ▲ Astrid   ✦ Olav";
+pub const ROSTER: &str = "◆ Ingrid   ● Lars   ▲ Astrid   ✦ Olav   ◈ Nora   ◉ Amir   ◇ Ada   ▣ Ivar";
 const MAX_ACTIONS: usize = chat::TURN_LIMIT;
 
 pub struct Report {
@@ -43,6 +43,8 @@ struct Worker {
     failed_action: String,
     failures: usize,
     pivots: usize,
+    shares: usize,
+    reassigned: bool,
 }
 
 impl Worker {
@@ -67,6 +69,8 @@ impl Worker {
             failed_action: String::new(),
             failures: 0,
             pivots: 0,
+            shares: 0,
+            reassigned: false,
         }
     }
 
@@ -182,7 +186,7 @@ fn coordinate(
     }
     ensure!(
         (1..=names.len()).contains(&tasks.len()) && tasks.iter().all(|t| !t.trim().is_empty()),
-        "Provide one to four nonempty tasks."
+        "Provide one to eight nonempty tasks."
     );
     for (i, task) in tasks.iter_mut().enumerate() {
         let (role, body) = specialize(task);
@@ -231,7 +235,7 @@ fn coordinate(
         .collect::<Vec<_>>()
         .join("\n");
     let system = if tasks.len() > 1 {
-        format!("{system}\nTeam assignments for context only. Work on your own task. Prefer file tools, leave shell, extensions, servers and browser state to the coordinator. Never work around a file claim. Publish useful findings with {{\"action\":\"share\",\"message\":\"finding\"}}. Wait for a numbered worker only when needed with {{\"action\":\"wait\",\"for\":1}}.\n{shared}")
+        format!("{system}\nTeam assignments for context only. Work on your own task. Prefer file tools, leave shell, extensions, servers and browser state to the coordinator. Never work around a file claim. When your assignment is complete, return a brief plain-text result immediately. Only if another worker needs a finding, share it once with {{\"action\":\"share\",\"message\":\"finding\"}}. Wait for a numbered worker only when needed with {{\"action\":\"wait\",\"for\":1}}.\n{shared}")
     } else {
         system
     };
@@ -376,7 +380,12 @@ fn coordinate(
                     }
                     let action = if crate::plan::pending() {
                         Some(Err(anyhow::anyhow!("Redirected by user")))
+                    } else if msg["action"] == "share" && worker.shares >= 1 {
+                        Some(Err(anyhow::anyhow!(
+                            "Already shared. Finish the assignment or return your final report."
+                        )))
                     } else if msg["action"] == "share" {
+                        worker.shares += 1;
                         Some(
                             match msg["message"]
                                 .as_str()
@@ -443,6 +452,20 @@ fn coordinate(
                                 }
                             } else {
                                 worker.failures = 0
+                            }
+                            if worker.failures == 2 && !worker.reassigned && replies.len() > 1 {
+                                worker.reassigned = true;
+                                let specialist =
+                                    if outcome.contains("conflict") || outcome.contains("claim") {
+                                        "Integration"
+                                    } else {
+                                        "Diagnostics"
+                                    };
+                                let previous = worker.name.clone();
+                                worker.name = format!("{} · {specialist}", names[index]);
+                                worker.history[0].content.push_str(&format!("\\nTake over {previous}'s unresolved assignment as {specialist}. Retain its original scope and file ownership. Use peer evidence to change approach, never repeat side effects. Report a blocker if ownership is disputed."));
+                                worker.log("Reassigned", specialist);
+                                board.note(index, &previous, "Handoff", specialist);
                             }
                             if worker.failures >= 3 {
                                 worker.log("Stopped", "Repeated failure");
@@ -617,7 +640,7 @@ mod tests {
     }
     #[test]
     fn rejects_invalid_assignments() {
-        for tasks in [vec![], vec![" ".into()], vec!["task".into(); 5]] {
+        for tasks in [vec![], vec![" ".into()], vec!["task".into(); 9]] {
             assert!(coordinate(tasks, |_| panic!(), |_| panic!()).is_err());
         }
     }
