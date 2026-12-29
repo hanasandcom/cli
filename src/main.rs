@@ -14,6 +14,7 @@ mod context;
 mod debugger;
 mod desktop;
 mod dev;
+mod dialogue;
 mod display;
 mod document;
 mod drafts;

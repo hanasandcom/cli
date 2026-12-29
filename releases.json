@@ -1,4 +1,5 @@
 [
+  ["0.1.168", "Interpret mixed-language version questions and measure first-turn intent on rotating conversations."],
   ["0.1.167", "Fail closed on shared approval chats and validate the cross-device release rotation."],
   ["0.1.166", "Schedule the longest dependency chains first and serialize exclusive resources within adaptive capacity."],
   ["0.1.165", "Share selected project decisions and service links across devices with owner checks and previewed imports."],

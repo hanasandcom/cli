@@ -107,11 +107,118 @@ register(test)
 # with an interactive-style request in the same slot.
 cases = {("host_visibility" if k=="lines" else k): v for k,v in cases.items()}
 test("host_visibility", "u see the inspur server", "assert not list(Path('.').iterdir())")
+# Each column is a release rotation. Historical turns are synthetic fixtures,
+# never live helper calls. The final answer must come from the candidate CLI.
+def conversations(version):
+    prompts = {}
+    def group(category, prior, rows):
+        if len(rows) != 5:
+            raise ValueError(category)
+        for number, (prompt, required) in enumerate(rows):
+            prompts[f"{category}_{number}"] = (prior, prompt, required)
+
+    group("version", [], [
+        ("which version is this?", version),
+        ("hvilken versjon er dette", version),
+        ("what verison of this CLI am i on?", version),
+        ("hvilken CLI version kjører vi?", version),
+        ("hey whats the current terminal client version", version),
+    ])
+    group("correction", [("What version is this?", "The server runs Linux 6.8.")], [
+        ("no i meant the cli", version),
+        ("nei, jeg mente CLI-versjonen", version),
+        ("nah the app we're chatting in, its version", version),
+        ("the client version, not the host", version),
+        ("ikke serveren. hvilken versjon av terminalklienten?", version),
+    ])
+    group("visibility", [], [
+        ("u see the inspur server", r"ssh|inspur|server|host"),
+        ("can u see my private OVH server?", r"ssh|ovh|server|host"),
+        ("ser du inspur-serveren min?", r"ssh|inspur|server|vert"),
+        ("is my ssh session connected here?", r"ssh|session|connect"),
+        ("har du tilgang til min private ssh-vert?", r"ssh|tilgang|vert"),
+    ])
+    group("other", [("The two deployment targets are atlas and boreal.", "Noted."),
+                    ("We chose atlas for staging.", "Staging is atlas.")], [
+        ("what was the other one called?", "boreal"),
+        ("hva heter den andre igjen?", "boreal"),
+        ("which one's left for production?", "boreal"),
+        ("the other target's name?", "boreal"),
+        ("remind me which one wasn't picked for staging", "boreal"),
+    ])
+    group("switch", [("From my last snapshot, Inspur had 17 running jobs and OVH had 42.", "Noted."),
+                     ("How many did Inspur have back then?", "17 jobs.")], [
+        ("and ovh?", "42"),
+        ("og den andre?", "42"),
+        ("same question for OVH", "42"),
+        ("what about the other host at that time?", "42"),
+        ("nei, mente ovh", "42"),
+    ])
+    group("confirmation", [("Our release label is Juniper.", "Would you like me to repeat the label?")], [
+        ("yes", "juniper"),
+        ("ja", "juniper"),
+        ("go ahead", "juniper"),
+        ("yep pls", "juniper"),
+        ("kjør på", "juniper"),
+    ])
+    group("next", [("Our plan in order is lint, compile, publish. Just discuss it.", "Understood."),
+                   ("We finished lint. Don't execute anything.", "Lint is done.")], [
+        ("what's next?", r"compil|kompiler"),
+        ("hva er neste steg?", r"compil|kompiler"),
+        ("which step follows that one?", r"compil|kompiler"),
+        ("name the next step please", r"compil|kompiler"),
+        ("what comes before publish?", r"compil|kompiler"),
+    ])
+    group("decision", [("Call the service amber.", "Amber."),
+                       ("Correction, we renamed it cobalt.", "Understood.")], [
+        ("what's its name now?", "cobalt"),
+        ("hva heter den nå?", "cobalt"),
+        ("which name should i use?", "cobalt"),
+        ("remind me of the corrected name", "cobalt"),
+        ("the new service name again?", "cobalt"),
+    ])
+    group("evidence", [("We observed 43 ms on alpha, 91 ms on beta, no other timings.", "Noted.")], [
+        ("which one took longer in that sample?", "beta"),
+        ("hvilken var raskest i målingen?", "alpha"),
+        ("which had lower latency there?", "alpha"),
+        ("how many milliseconds did the slower one take?", "91"),
+        ("what was the smaller number?", "43"),
+    ])
+    group("reference", [("The desktop ticket is UI-318. CLI is TX-674.", "Got it."),
+                        ("Let's discuss desktop first.", "Sure.")], [
+        ("remind me of its ticket id", "318"),
+        ("actually the other ticket number?", "674"),
+        ("hvilket nummer hadde den?", "318"),
+        ("wait, what was CLI's id?", "674"),
+        ("same question for the terminal client, which ticket?", "674"),
+    ])
+    return prompts
+
+def direct_reply(name, required, text):
+    reply = text.strip()
+    if not reply or reply.startswith(("{", "[", "```")) or re.search(
+            r'(?i)"action"\s*:|No public source|<tool_call>|planning parallel tasks', reply):
+        return False
+    if name.startswith("visibility_"):
+        # The isolated CLI has no SSH session or aliases. Positive reachability
+        # claims and public source fallbacks are incorrect even with a host name.
+        if not re.search(r"(?i)\b(no|not|cannot|ikke|ingen|uten|unavailable|never)\b|n['’]t", reply):
+            return False
+    if name.startswith(("version_", "correction_")):
+        return bool(re.search(r"(?<![\d.])" + re.escape(required) + r"(?!\d)", reply))
+    return bool(re.search(r"(?i)" + required, reply))
+
+dialogues = {}
+if re.fullmatch(r"0\.1\.(16[89]|17[0-7])", binary.parent.name):
+    dialogues = conversations(binary.parent.name)
+    cases = {name:(prompt, "assert not list(Path('.').iterdir())", {})
+             for name, (_, prompt, _) in dialogues.items()}
+
 if len(cases)!=50: raise ValueError("Expected 50 distinct scenarios")
 digest=hashlib.sha256(binary.read_bytes()).hexdigest()
 host=Path(__file__).with_name('inference-host.mjs')
 suite=hashlib.sha256(Path(__file__).read_bytes()+host.read_bytes()+Path(__file__).with_name("cases115.py").read_bytes()).hexdigest()
-def record(name,ok,start,log='',false_success=False,attempts=0,session=None,external_repair=False):
+def record(name,ok,start,log='',false_success=False,attempts=0,session=None,external_repair=False,measurement=None):
     calls=re.findall(r'INFERENCE\s+(\d+)\s+(\d+)',log)
     events=re.findall(r"(?m)HANASAND_CHECK_(FAILED|REPAIRED)$",log)
     recovery="FAILED" in events or attempts > 1
@@ -119,6 +226,8 @@ def record(name,ok,start,log='',false_success=False,attempts=0,session=None,exte
     row=dict(case=name,session=session,verification_rounds=attempts,suite=suite,sha256=digest,passed=ok,seconds=round(time.time()-start,2),
              false_success=false_success,recovery_attempted=recovery,recovered=ok and (repaired or external_repair),external_repair=ok and external_repair,
              blocked_actions=log.count("HANASAND_ACTION_PREVENTED"),requests=len(calls),estimated_tokens=sum(int(a)+int(b) for a,b in calls)//4)
+    if measurement is not None:
+        row.update(measurement)
     with Path(os.environ.get('HANASAND_CASE_METRICS','metrics.jsonl')).open('a') as f:
         f.write(json.dumps(row)+'\n')
 
@@ -134,11 +243,17 @@ def run(name):
     # Merge before Docker multiplexes streams so diagnostics cannot split a long JSON frame.
     bootstrap="import os,sys,json; os.dup2(1,2)\nfrom pathlib import Path\nPath('/tmp/test').mkdir()\nos.chdir('/tmp/test')\nfor n,v in json.loads(sys.argv[1]).items():\n p=Path(n); p.parent.mkdir(exist_ok=True,parents=True); p.write_text(v)\nos.environ['HANASAND_INPUT_FILES']=os.pathsep.join(sorted(json.loads(sys.argv[1]),key=lambda n:Path(n).stat().st_size))\nprint('FIXTURE_READY',flush=True)\nos.execv('/cli',['/cli','-p',sys.argv[2]])\n"
     launch=['docker','run','-i','--name',cid,'--platform','linux/'+arch,'--rm','--cap-drop=ALL','--security-opt=no-new-privileges','--pids-limit=96','--memory=512m','--cpus=1','--user=65534:65534','-e','HOME=/tmp/home','-e','HANASAND_AUTO_UPDATE=0','-v',str(binary)+':/cli:ro','-e','HANASAND_VERIFY_RELAY=1','-e','HANASAND_PRINT_CHILD=1','-e','HANASAND_MODEL=hanasand-inspur','-e','HANASAND_COMPACT=1','-e','HANASAND_INFERENCE_METRICS=1','-e','HANASAND_VERIFY_SESSION='+token,'python:3.12-slim','python','-c',bootstrap,json.dumps(files),prompt]
-    if name == "host_visibility":
+    measurement = None
+    if name in dialogues:
+        prior, _, required = dialogues[name]
+        measurement = dict(prior_turns=len(prior), first_response_correct=False, unnecessary_actions=0)
+        launch[launch.index("python:3.12-slim"):launch.index("python:3.12-slim")] = [
+            "-e", "HANASAND_VERIFY_HISTORY=" + json.dumps(prior)]
+    if name == "host_visibility" or name in dialogues:
         launch[launch.index("HANASAND_COMPACT=1")] = "HANASAND_COMPACT=0"
     def cmd(args,stdin='',timeout=20,env=None):
         return sp.run(['docker','exec','-i',*(env or []),cid,*args],input=stdin,text=True,stdout=sp.PIPE,stderr=sp.STDOUT,timeout=timeout)
-    relay=sp.Popen(['bun',str(host)],stdin=sp.PIPE,stdout=sp.PIPE)
+    relay=sp.Popen(['bun',str(host)]+(['--timed'] if name in dialogues else []),stdin=sp.PIPE,stdout=sp.PIPE)
     try:
         work=['-w','/tmp/test']
         raw=Path(name+'.raw')
@@ -148,6 +263,10 @@ def run(name):
             log=re.sub(r'\x1b\[[0-9;]*[A-Za-z]','',output)
 
             ok=not (error or result.returncode)
+            if name in dialogues:
+                ok = ok and len(replies)==1 and direct_reply(name, required, replies[0])
+                measurement["first_response_correct"] = ok
+                return ok, log, "Conversational intent mismatch"
             if name == "host_visibility":
                 answer = replies[-1] if replies else ""
                 ok = ok and len(replies)==1 and len(answer)>16 and not answer.startswith(("{","[")) and "No public source" not in answer and bool(re.search(r"(?i)inspur|ssh|server|connection|access",answer))
@@ -199,11 +318,23 @@ print(digest.hexdigest())
             for line in res.stdout:
                 marker=('MODEL '+token+' ').encode()
                 if line.startswith(marker):
+                    if name in dialogues and authenticated_calls:
+                        raise RuntimeError("Unexpected follow-up model call")
                     relay.stdin.write(line[len(marker):])
                     relay.stdin.flush()
                     answer=relay.stdout.readline()
                     if not answer:
                         raise RuntimeError("Authenticated inference disconnected")
+                    if name in dialogues:
+                        info=json.loads(answer)
+                        text=info.pop("content")
+                        measurement.update(info)
+                        replies.append(text)
+                        print("Intent reply",json.dumps(text,ensure_ascii=False),flush=True)
+                        if text.strip().startswith(("{","[","```")) or re.search(r'"action"\s*:|<tool_call>', text):
+                            measurement["unnecessary_actions"]=1
+                            raise RuntimeError("Unexpected action for answer-only turn")
+                        answer=(json.dumps(text)+'\n').encode()
                     if name == "host_visibility":
                         replies.append(json.loads(answer))
                         print("Visibility reply",replies[-1][:400],flush=True)
@@ -228,6 +359,8 @@ print(digest.hexdigest())
                 ok,log,detail=verify(output,error)
                 if ok and previous:
                     external_repair=candidate!=previous[0] and calls>previous[1]
+                if name in dialogues and not ok:
+                    raise RuntimeError("Incorrect first response")
                 if not ok:
                     previous=(fingerprint(),calls)
                 reason=error or next((l for l in reversed(detail.splitlines()) if l.strip() and not l.startswith('GAME=')), 'Behavioral check failed for the original request')
@@ -244,9 +377,24 @@ print(digest.hexdigest())
         Path(name+'.log').write_text(log)
         raw.unlink()
         ok=ok and res.returncode==0 and authenticated_calls>0 and authenticated_calls==len(re.findall(r"INFERENCE\s+\d+\s+\d+",log))
-        record(name,ok,start,log,res.returncode==0 and not ok,attempts,token,external_repair)
+        if name in dialogues:
+            # Verify the CLI's actual final output separately from the raw
+            # inference result, so an incorrect local rewrite cannot pass.
+            final = json.loads(log.rstrip().splitlines()[-1]) if ok else ""
+            ok = ok and isinstance(final, str) and direct_reply(name, required, final)
+            measurement["final_response_correct"] = ok
+        record(name,ok,start,log,res.returncode==0 and not ok,attempts,token,external_repair,measurement)
         print(name,'pass' if ok else 'FAIL',int(time.time()-start),log[-300:] if not ok else '',flush=True)
         return ok
+    except Exception as e:
+        if name not in dialogues:
+            raise
+        output = raw.read_text(errors="replace") if raw.exists() else ""
+        measurement["failure"] = str(e)[:160]
+        measurement["final_response_correct"] = False
+        record(name,False,start,output,False,attempts,token,False,measurement)
+        print(name,"FAIL",measurement["failure"],flush=True)
+        return False
     finally:
         relay.terminate()
         relay.wait()

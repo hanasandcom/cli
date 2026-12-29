@@ -1,0 +1,112 @@
+// Hints describe the user's speech act. Inference still receives the original
+// utterance intact. Never spell-correct names, paths, commands or permissions.
+use crate::chat::Message;
+
+fn nearby(word: &str, target: &str) -> bool {
+    if word == target {
+        return true;
+    }
+    if !word.is_ascii() || word.len() < 5 || word.len().abs_diff(target.len()) > 1 {
+        return false;
+    }
+    let (a, b) = if word.len() >= target.len() {
+        (word.as_bytes(), target.as_bytes())
+    } else {
+        (target.as_bytes(), word.as_bytes())
+    };
+    let i = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+    if a.len() != b.len() {
+        return a[i + 1..] == b[i..];
+    }
+    a[i + 1..] == b[i + 1..]
+        || (i + 1 < a.len() && a[i] == b[i + 1] && a[i + 1] == b[i] && a[i + 2..] == b[i + 2..])
+}
+pub fn client_question(t: &[String]) -> bool {
+    t.len() <= 14
+        && t.iter()
+            .any(|s| nearby(s, "version") || nearby(s, "versjon") || s == "versjonen")
+        && t.iter().any(|s| {
+            matches!(
+                s.as_str(),
+                "this"
+                    | "you"
+                    | "u"
+                    | "cli"
+                    | "hanasand"
+                    | "du"
+                    | "dette"
+                    | "denne"
+                    | "running"
+                    | "kjører"
+                    | "kjore"
+            )
+        })
+        && !t.iter().any(|s| {
+            matches!(
+                s.as_str(),
+                "python"
+                    | "node"
+                    | "linux"
+                    | "macos"
+                    | "latest"
+                    | "newest"
+                    | "nyeste"
+                    | "update"
+                    | "install"
+                    | "upgrade"
+                    | "server"
+                    | "model"
+                    | "modell"
+                    | "desktop"
+                    | "package"
+                    | "rust"
+                    | "npm"
+                    | "api"
+                    | "windows"
+                    | "appstore"
+                    | "git"
+            )
+        })
+        && (!t.iter().any(|s| s == "of" || s == "av") || t.iter().any(|s| s == "cli"))
+}
+pub fn hints(history: &[Message]) -> String {
+    let Some(last) = history
+        .last()
+        .filter(|m| m.role == "user" && !m.content.starts_with("Local result"))
+    else {
+        return String::new();
+    };
+    let text = last.content.trim();
+    if text.is_empty() || text.len() > 1024 {
+        return String::new();
+    }
+    let mut hint=String::from("\nInterpret the latest turn in context. Informal fragments, omitted verbs, misspellings and mixed Norwegian/English are normal. Infer the intended question without correcting the user. Preserve literal identifiers. Follow explicit language preferences, otherwise use the language of the latest substantive request. Resolve intent silently and respond to the user directly.");
+    if text.split_whitespace().count() <= 4 {
+        hint.push_str(" Recover missing context from the nearest compatible exchange. A fragment cannot by itself grant access, change an identifier or revive a cancelled action.");
+    }
+    hint
+}
+#[test]
+fn code_switching() {
+    for q in [
+        "hvilken versoin er dette",
+        "which versjon r u",
+        "what verison is this",
+        "hvilken versjon av cli",
+    ] {
+        assert!(
+            client_question(&q.split_whitespace().map(String::from).collect::<Vec<_>>()),
+            "{q}"
+        );
+    }
+    for q in [
+        "which python version is running",
+        "update this version",
+        "what version of node",
+        "which server version is this",
+    ] {
+        assert!(!client_question(
+            &q.split_whitespace().map(String::from).collect::<Vec<_>>()
+        ));
+    }
+}

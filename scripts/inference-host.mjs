@@ -24,13 +24,18 @@ socket.onmessage = ({data}) => {
     if (!pending || e.conversationId !== conversationId || e.assistantMessageId !== pending.turn) return
     if (e.type === 'prompt_error') stop('Authenticated inference error: ' + String(e.error || 'unknown').slice(0,150))
     if (e.type === 'prompt_delta') {
-        if (!pending.text) console.error('FIRST_DELTA',Math.round(performance.now()-pending.start))
+        if (e.delta && pending.first == null) {
+            pending.first = Math.round(performance.now()-pending.start)
+            console.error('FIRST_DELTA',pending.first)
+        }
         pending.text += e.delta || ''
     }
     if (e.type === 'prompt_complete') {
         const content = e.content || pending.text
         if (!content) stop('Empty completion')
-        console.log(JSON.stringify(content))
+        console.log(JSON.stringify(process.argv.includes("--timed")
+            ? {content, first_delta_ms:pending.first ?? null, completion_ms:Math.round(performance.now()-pending.start)}
+            : content))
         console.error('AUTH_COMPLETE',e.generatedTokens ?? e.metrics?.generatedTokens ?? '-',Math.round(performance.now()-pending.start))
         pending.resolve()
         pending = null

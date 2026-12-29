@@ -100,6 +100,19 @@ Use the fewest tokens possible. Aim for under 200 tokens. Preserve the requested
         ),
         Message::new("user", prompt.into()),
     ];
+    // Only the isolated release relay can supply historical user/assistant
+    // pairs. Fixtures cannot replace the system instruction or final request.
+    if relay().is_some() {
+        if let Ok(raw) = env::var("HANASAND_VERIFY_HISTORY") {
+            env::remove_var("HANASAND_VERIFY_HISTORY");
+            ensure!(raw.len() <= 8192, "Oversized relay history");
+            let pairs: Vec<(String, String)> = serde_json::from_str(&raw)?;
+            let prior = pairs
+                .into_iter()
+                .flat_map(|(q, a)| [Message::new("user", q), Message::new("assistant", a)]);
+            h.splice(1..1, prior);
+        }
+    }
     // Keep the guest lock, conversation, history and working tree alive while
     // an external verifier checks the candidate. Never execute verifier output.
     let verifier = (guest || relay().is_some())

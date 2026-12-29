@@ -43,6 +43,12 @@ if len(missing) != 10:
     raise SystemExit("Expected exactly 10 release cases")
 
 if "--verify" not in sys.argv:
+    if metrics.exists():
+        raise SystemExit("Existing rotation. Use --verify to inspect results without new requests.")
+    try:
+        (folder / "rotation.started").touch(exist_ok=False)
+    except FileExistsError:
+        raise SystemExit("Rotation already started. No additional live requests allowed.")
     batch = uuid.uuid4().hex
     batch_start = time.monotonic()
     deadline = time.monotonic() + 60

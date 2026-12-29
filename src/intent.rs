@@ -210,22 +210,7 @@ fn follow_up(text: &str) -> bool {
     )
 }
 fn about_client(text: &str) -> bool {
-    let terms = words(text);
-    terms.len() <= 14
-        && includes(&terms, &["version", "versjon", "versjonen"])
-        && includes(
-            &terms,
-            &[
-                "this", "you", "cli", "hanasand", "du", "dette", "denne", "running", "kjører",
-            ],
-        )
-        && !includes(
-            &terms,
-            &[
-                "of", "av", "python", "node", "linux", "macos", "latest", "newest", "nyeste",
-                "update",
-            ],
-        )
+    crate::dialogue::client_question(&words(text))
 }
 fn turn(messages: &Value) -> impl Iterator<Item = &str> {
     messages

@@ -212,6 +212,7 @@ pub fn request_attached(
     }
     if let Some(system) = clean.first_mut().filter(|m| m.role == "system") {
         system.content.push_str(&crate::intent::guidance());
+        system.content.push_str(&crate::dialogue::hints(original));
         if let Some(fact) = crate::intent::alias_evidence(original) {
             system.content.push_str(&fact);
         }
