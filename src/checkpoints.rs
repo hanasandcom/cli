@@ -13,6 +13,11 @@ use std::{
 use tempfile::{NamedTempFile, TempDir};
 
 static ROOT: OnceLock<PathBuf> = OnceLock::new();
+static TEMP_ROOT: OnceLock<PathBuf> = OnceLock::new();
+
+fn journal_root() -> Option<&'static PathBuf> {
+    ROOT.get().or_else(|| TEMP_ROOT.get())
+}
 
 pub fn init(account: &str) -> Result<Option<TempDir>> {
     let guest = if account.is_empty() {
@@ -31,7 +36,8 @@ pub fn init(account: &str) -> Result<Option<TempDir>> {
                 .join(format!("{:x}", Sha256::digest(scope)))
         }
     };
-    ROOT.set(dir)
+    let root = if guest.is_some() { &TEMP_ROOT } else { &ROOT };
+    root.set(dir)
         .map_err(|_| anyhow::anyhow!("Checkpoints already initialized"))?;
     Ok(guest)
 }
@@ -263,12 +269,12 @@ impl Journal {
 
 fn journal() -> Result<Journal> {
     #[cfg(test)]
-    if ROOT.get().is_none() {
+    if journal_root().is_none() {
         // Unit tests exercise actions without running interactive setup.
         thread_local! { static TMP:TempDir=tempfile::tempdir().unwrap(); }
         return TMP.with(|d| Journal::open(d.path()));
     }
-    Journal::open(ROOT.get().context("Checkpoints unavailable")?)
+    Journal::open(journal_root().context("Checkpoints unavailable")?)
 }
 
 pub fn change(path: &Path, expected: Option<&[u8]>, new: Option<&[u8]>) -> Result<()> {

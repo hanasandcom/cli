@@ -16,6 +16,10 @@ thread_local! {static PRINTED:Cell<bool>=const{Cell::new(false)};}
 pub fn active() -> bool {
     ACTIVE.load(Ordering::Acquire)
 }
+pub fn signed_in(lock: File) {
+    ACTIVE.store(false, Ordering::Release);
+    drop(lock);
+}
 pub fn printed() -> bool {
     PRINTED.get()
 }

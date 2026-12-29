@@ -224,13 +224,45 @@ pub fn start(allow_guest: bool) -> Result<(Client, bool, String, String)> {
             None => return guest(),
         },
     };
+    activate(session, saved.as_ref(), &path, fresh)
+}
+
+pub fn in_chat(account: &str) -> Result<(Client, bool, String, String)> {
+    let path = session_path()?;
+    let session = prompt_login(false)?.context("Sign in required")?;
+    check_account(account, &session.id)?;
+    activate(session, None, &path, true)
+}
+
+fn check_account(current: &str, next: &str) -> Result<()> {
+    ensure!(
+        !next.is_empty() && (current.is_empty() || current == next),
+        "Sign in with the same account to keep this chat."
+    );
+    Ok(())
+}
+
+#[test]
+fn login_preserves_account_boundary() {
+    assert!(check_account("", "alice").is_ok());
+    assert!(check_account("alice", "alice").is_ok());
+    assert!(check_account("alice", "bob").is_err());
+    assert!(check_account("", "").is_err());
+}
+
+fn activate(
+    session: Session,
+    saved: Option<&Session>,
+    path: &Path,
+    fresh: bool,
+) -> Result<(Client, bool, String, String)> {
     let authenticated = client(Some(&session))?;
     #[cfg(windows)]
-    let migrate = crate::win_session::previous(&path).is_none();
+    let migrate = crate::win_session::previous(path).is_none();
     #[cfg(not(windows))]
     let migrate = false;
-    if migrate || saved.as_ref() != Some(&session) {
-        save(&path, &session)?;
+    if migrate || saved != Some(&session) {
+        save(path, &session)?;
     }
     *CURRENT.lock().unwrap() =
         Some(serde_json::json!({"type":"auth","id":session.id,"token":session.token}));

@@ -253,25 +253,25 @@ fn run() -> Result<()> {
         update::background();
     }
     let cwd = env::current_dir()?;
-    let (client, _, account, label) = if offline::active() {
+    let (client, _, mut account, mut label) = if offline::active() {
         (offline::client()?, false, String::new(), offline::label())
     } else if matches!(args.as_str(), "guest" | "--guest") {
         auth::guest()?
     } else {
         auth::start(args != "login")?
     };
-    let guest = account.is_empty();
+    let mut guest = account.is_empty();
     if guest && initial.as_deref() == Some("/continue") {
         anyhow::bail!("Guest chats expire on exit. Start a new chat with hanasand guest.")
     }
     let _checkpoint_guard = checkpoints::init(&account)?;
 
-    let _guest_lock = if guest && !offline::active() {
+    let mut guest_lock = if guest && !offline::active() {
         Some(guest::acquire()?)
     } else {
         None
     };
-    let client = std::rc::Rc::new(std::cell::RefCell::new(client));
+    let mut client = std::rc::Rc::new(std::cell::RefCell::new(client));
     let mut library = history::Library::open(&account, sync::Cloud(client.clone()))?;
 
     ctrlc::set_handler(interrupt::cancel)?;
@@ -378,16 +378,41 @@ fn run() -> Result<()> {
             println!("Offline");
             continue;
         }
-        if matches!(prompt.as_str(), "/restart" | "login" | "/login") {
+        if matches!(prompt.as_str(), "login" | "/login") {
+            let (signed, _, id, name) = match auth::in_chat(&account) {
+                Ok(session) => session,
+                Err(e) => {
+                    if !interrupt::take() {
+                        eprintln!("{}", printable(&e.to_string()));
+                    }
+                    continue;
+                }
+            };
+            if guest {
+                let next_client = std::rc::Rc::new(std::cell::RefCell::new(signed));
+                let next = history::Library::open(&id, sync::Cloud(next_client.clone()))?;
+                project::open(&cwd, &id)?;
+                let _ = checkpoints::init(&id)?;
+                guest::signed_in(guest_lock.take().expect("guest lock"));
+                guest = false;
+                account = id;
+                library = next;
+                client = next_client;
+            } else {
+                client.replace(signed);
+            }
+            label = name;
+            println!("Signed in as {label}");
+            continue;
+        }
+        if prompt == "/restart" {
             web::close();
             dev::shutdown();
             drop(library);
-            drop(_guest_lock);
+            drop(guest_lock);
             drop(_checkpoint_guard);
             let mut cmd = std::process::Command::new(&executable);
-            if prompt != "/restart" {
-                cmd.arg("login");
-            } else if let Some(args) = offline::args() {
+            if let Some(args) = offline::args() {
                 cmd.args(args);
             } else if guest {
                 cmd.arg("guest");
