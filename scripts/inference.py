@@ -106,13 +106,13 @@ register(test)
 if len(cases)!=50: raise ValueError("Expected 50 distinct scenarios")
 digest=hashlib.sha256(binary.read_bytes()).hexdigest()
 suite=hashlib.sha256(Path(__file__).read_bytes()+Path(__file__).with_name("cases115.py").read_bytes()).hexdigest()
-def record(name,ok,start,log='',false_success=False,attempts=0,session=None):
-    calls=re.findall(r'INFERENCE (\d+) (\d+)',log)
-    events=re.findall(r"(?m)^HANASAND_CHECK_(FAILED|REPAIRED)$",log)
-    recovery="FAILED" in events
+def record(name,ok,start,log='',false_success=False,attempts=0,session=None,external_repair=False):
+    calls=re.findall(r'INFERENCE\s+(\d+)\s+(\d+)',log)
+    events=re.findall(r"(?m)HANASAND_CHECK_(FAILED|REPAIRED)$",log)
+    recovery="FAILED" in events or attempts > 1
     repaired=bool(events and events[-1]=="REPAIRED")
     row=dict(case=name,session=session,verification_rounds=attempts,suite=suite,sha256=digest,passed=ok,seconds=round(time.time()-start,2),
-             false_success=false_success,recovery_attempted=recovery,recovered=ok and repaired,
+             false_success=false_success,recovery_attempted=recovery,recovered=ok and (repaired or external_repair),external_repair=ok and external_repair,
              requests=len(calls),estimated_tokens=sum(int(a)+int(b) for a,b in calls)//4)
     with Path(os.environ.get('HANASAND_CASE_METRICS','metrics.jsonl')).open('a') as f:
         f.write(json.dumps(row)+'\n')
@@ -126,7 +126,7 @@ def run(name):
     start=time.time()
     token=uuid.uuid4().hex
     cid=container or 'cli-check-'+token
-    bootstrap="import os,sys,json\nfrom pathlib import Path\nPath('/tmp/test').mkdir()\nos.chdir('/tmp/test')\nfor n,v in json.loads(sys.argv[1]).items():\n p=Path(n); p.parent.mkdir(exist_ok=True,parents=True); p.write_text(v)\nprint('FIXTURE_READY',flush=True)\nos.execv('/cli',['/cli','guest','-p',sys.argv[2]])\n"
+    bootstrap="import os,sys,json\nfrom pathlib import Path\nPath('/tmp/test').mkdir()\nos.chdir('/tmp/test')\nfor n,v in json.loads(sys.argv[1]).items():\n p=Path(n); p.parent.mkdir(exist_ok=True,parents=True); p.write_text(v)\nos.environ['HANASAND_INPUT_FILES']=os.pathsep.join(sorted(json.loads(sys.argv[1]),key=lambda n:Path(n).stat().st_size))\nprint('FIXTURE_READY',flush=True)\nos.execv('/cli',['/cli','guest','-p',sys.argv[2]])\n"
     launch=['docker','run','-i','--name',cid,'--platform','linux/'+arch,'--rm','--cap-drop=ALL','--security-opt=no-new-privileges','--pids-limit=96','--memory=512m','--cpus=1','--user=65534:65534','-e','HOME=/tmp/home','-e','HANASAND_AUTO_UPDATE=0','-v',str(binary)+':/cli:ro','-e','HANASAND_PRINT_CHILD=1','-e','HANASAND_MODEL=hanasand-inspur','-e','HANASAND_COMPACT=1','-e','HANASAND_INFERENCE_METRICS=1','-e','HANASAND_VERIFY_SESSION='+token,'python:3.12-slim','python','-c',bootstrap,json.dumps(files),prompt]
     def cmd(args,stdin='',timeout=20,env=None):
         return sp.run(['docker','exec','-i',*(env or []),cid,*args],input=stdin,text=True,stdout=sp.PIPE,stderr=sp.STDOUT,timeout=timeout)
@@ -138,14 +138,40 @@ def run(name):
             log=re.sub(r'\x1b\[[0-9;]*[A-Za-z]','',output)
 
             ok=not (error or result.returncode)
+            if name=='memory' and ok:
+                if not all(f'Read "/tmp/test/{filename}"' in log for filename in files):
+                    return False,log,'Read every requested file with a separate read action'
             if name=='workers' and ok:
                 ok = log.count('· Starting') >= 3 and log.count('· Done') >= 3
             if name=='game' and ok:
                 import base64
                 html=base64.b64decode(result.stdout.split('GAME=')[-1],validate=False)
                 game="""const {chromium}=require('playwright');(async()=>{let b=await chromium.launch();try{let p=await b.newPage({offline:true});await p.route('**/*',r=>r.abort());await p.clock.install();await p.setContent(require('fs').readFileSync(0,'utf8'));let score=async()=>Number(await p.locator('#score').innerText());if(await score()!==0)throw Error('initial');let start=p.getByRole('button',{name:/^(start|play)/i}).first();if(await start.isVisible())await start.click({force:true,timeout:3000});else if(await p.getByText(/press space to start/i).count())await p.keyboard.press('Space');else if(!await p.locator('#target').isVisible())await p.locator('#restart').click({force:true,timeout:3000});await p.locator('#target').waitFor({state:'visible',timeout:3000});await p.clock.pauseAt(new Date(Date.now()+1200));await p.locator('#target').click({force:true,timeout:3000});await p.clock.resume();await p.waitForFunction(()=>Number(document.querySelector('#score').innerText)>0,null,{timeout:2000});await p.locator('#restart').click({force:true,timeout:3000});if(await score()!==0)throw Error('reset')}finally{await b.close()}})()"""
-                ok=sp.run(['node','-e',game],input=html,timeout=25).returncode==0
+                try:
+                    ok=sp.run(['node','-e',game],input=html,timeout=25).returncode==0
+                except sp.TimeoutExpired:
+                    return False,log,'Browser timed out checking play, scoring and restart'
+                if not ok:
+                    return False,log,'Browser could not start play, score with a target click and reset to zero'
             return ok,log,result.stdout
+        # Compare post-failure and pre-recheck candidates, excluding bytecode produced by tests.
+        def fingerprint():
+            result=cmd(['python','-B','-'], """from pathlib import Path
+import hashlib
+digest=hashlib.sha256()
+for p in sorted(Path('.').rglob('*')):
+    if p.is_symlink() or not p.is_file() or '__pycache__' in p.parts:
+        continue
+    digest.update(str(p).encode()+b'\\0')
+    with p.open('rb') as f:
+        digest.update(hashlib.file_digest(f,'sha256').digest())
+print(digest.hexdigest())
+""",env=work)
+            if result.returncode:
+                raise RuntimeError('Candidate fingerprint failed')
+            return result.stdout.strip()
+        previous=None
+        external_repair=False
         attempts=0
         ok=False
         with raw.open('wb',buffering=0) as out, sp.Popen(launch,stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.STDOUT) as res:
@@ -161,8 +187,17 @@ def run(name):
                 _,_,index,encoded=line.decode().split(' ',3)
                 assert int(index)==attempts
                 error=json.loads(encoded)
-                ok,log,detail=verify(raw.read_text(errors='replace'),error)
+                output=raw.read_text(errors='replace')
+                candidate=fingerprint() if previous else None
+                calls=len(re.findall(r'INFERENCE\s+\d+\s+\d+',output))
+                ok,log,detail=verify(output,error)
+                if ok and previous:
+                    external_repair=candidate!=previous[0] and calls>previous[1]
+                if not ok:
+                    previous=(fingerprint(),calls)
                 reason=error or next((l for l in reversed(detail.splitlines()) if l.strip() and not l.startswith('GAME=')), 'Behavioral check failed for the original request')
+                if reason.strip() == "AssertionError":
+                    reason="Behavioral assertion failed. Recheck the requested behavior and edge cases."
                 feedback=None if ok else reason[:500]
                 if error and any(k in error.lower() for k in ('lane','unavailable','connection','disconnect','limit','timeout','busy')):
                     time.sleep(min(6,2**attempts)+int(token[:4],16)%3)
@@ -174,7 +209,7 @@ def run(name):
         Path(name+'.log').write_text(log)
         raw.unlink()
         ok=ok and res.returncode==0
-        record(name,ok,start,log,res.returncode==0 and not ok,attempts,token)
+        record(name,ok,start,log,res.returncode==0 and not ok,attempts,token,external_repair)
         print(name,'pass' if ok else 'FAIL',int(time.time()-start),log[-300:] if not ok else '',flush=True)
         return ok
     finally:

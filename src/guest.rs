@@ -111,7 +111,7 @@ pub fn wait<T: Send + 'static>(
     let mut last_draw = std::time::Instant::now();
     loop {
         let frame = start.elapsed().as_millis() / 110;
-        if foreground && !PRINTED.get() && tick < frame {
+        if foreground && !PRINTED.get() && tick < frame && !crate::headless::active() {
             tick = frame;
             print!(
                 "\r\x1b[2K{}",

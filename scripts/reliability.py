@@ -35,10 +35,10 @@ def load():
 def passed(row):
     return row and row["passed"] and row["requests"] > 0 and not row["false_success"]
 
-prior = {r["case"]:r for r in load()}
-missing = [n for n in inference.cases if not passed(prior.get(n))]
-missing.sort(key=lambda n:n not in ("game","workers"))
-if missing and "--verify" not in sys.argv:
+missing = list(inference.cases)
+if "--verify" not in sys.argv:
+    batch = uuid.uuid4().hex
+    batch_start = time.monotonic()
     deadline = time.monotonic() + 60
     def run_case(name):
         container = "cli-check-" + uuid.uuid4().hex
@@ -76,7 +76,7 @@ if missing and "--verify" not in sys.argv:
                 record.unlink(missing_ok=True)
                 reason = "timeout"
             output = raw.read_text(errors="replace") if raw.exists() else ""
-            calls = re.findall(r"INFERENCE (\d+) (\d+)", output)
+            calls = re.findall(r"INFERENCE\s+(\d+)\s+(\d+)", output)
             rounds = len(re.findall(r"(?m)^VERIFY ", output))
             return dict(case=name, suite=key, sha256=inference.digest, passed=False,
                         verification_rounds=rounds,
@@ -89,13 +89,17 @@ if missing and "--verify" not in sys.argv:
         with metrics.open("a") as f:
             for task in as_completed([pool.submit(run_case, n) for n in missing]):
                 row = task.result()
+                row["batch"] = batch
+                row["finished_at"] = round(time.monotonic() - batch_start, 3)
                 f.write(json.dumps(row) + "\n")
                 f.flush()
 rows = load()
-latest = {r["case"]:r for r in rows}
+batch = rows[-1].get("batch") if rows else None
+rows = [r for r in rows if batch and r.get("batch") == batch]
+latest = {r["case"]:r for r in rows if r["finished_at"] < 60}
 failed = [n for n in inference.cases if not passed(latest.get(n))]
 retries = [r for r in rows if r["recovery_attempted"]]
-report = dict(version=version, sha256=inference.digest, suite=key, total=len(inference.cases),
+report = dict(batch=batch, elapsed=max((r["finished_at"] for r in rows), default=0), version=version, sha256=inference.digest, suite=key, total=len(inference.cases),
               passed=len(inference.cases)-len(failed),failed=failed, attempts=len(rows),
               false_successes=sum(r["false_success"] for r in rows),
               recovery_attempts=len(retries),recoveries=sum(r["recovered"] for r in retries),

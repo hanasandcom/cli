@@ -203,7 +203,8 @@ pub fn request_attached(
         }
     })?;
     if let (Some(size), Some(reply)) = (measure, &answer.0) {
-        eprintln!("INFERENCE {} {}", size, reply.content.len());
+        let record = format!("INFERENCE {} {}\n", size, reply.content.len());
+        std::io::Write::write_all(&mut std::io::stderr(), record.as_bytes())?;
     }
     Ok(crate::live::remember(answer))
 }
@@ -283,6 +284,36 @@ fn request_body(
     )
 }
 
+fn missing_pytest(command: &str, report: &str) -> bool {
+    let last = command.trim().lines().last().unwrap_or_default().trim();
+    let mut words = last.split_whitespace();
+    matches!(words.next(), Some("python" | "python3"))
+        && words.next() == Some("-m")
+        && words.next() == Some("pytest")
+        && report.trim_end().ends_with(": No module named pytest")
+}
+fn passed_python_suite(command: &str, report: &str) -> bool {
+    let mut words = command.split_whitespace();
+    if !matches!(words.next(), Some("python" | "python3")) || words.next() != Some("-m") {
+        return false;
+    }
+    match words.next() {
+        Some("unittest") => {
+            report.trim_end().ends_with("\nOK")
+                && report.lines().any(|line| {
+                    line.strip_prefix("Ran ")
+                        .and_then(|n| n.split_whitespace().next()?.parse::<usize>().ok())
+                        .is_some_and(|n| n > 0)
+                })
+        }
+        Some("pytest") => report
+            .lines()
+            .last()
+            .is_some_and(|l| l.contains(" passed") && !l.contains(" failed")),
+        _ => false,
+    }
+}
+
 pub const TURN_LIMIT: usize = 128;
 pub fn check_failed(s: &str) -> bool {
     let first = s.lines().next().unwrap_or("");
@@ -336,6 +367,7 @@ pub fn respond(
     let mut needs_check = false;
     let mut repairs = 0;
     let mut repair_pending = false;
+    let mut missing_runner = false;
     let mut checks_to_repeat = std::collections::HashMap::<String, bool>::new();
     let mut retried = false;
     let mut plan_retries = 0u8;
@@ -679,7 +711,12 @@ pub fn respond(
         }
         if kind["action"] == "run" && crate::plan::verification_command(command) {
             if !tool_failed && check_failed(&result) {
-                checks_to_repeat.insert(command.to_owned(), false);
+                if missing_pytest(command, &result) {
+                    missing_runner = true;
+                    result.push_str("\nRunner unavailable. Run the equivalent unittest suite. Do not repeat file writes.");
+                } else {
+                    checks_to_repeat.insert(command.to_owned(), false);
+                }
                 if !crate::remote::active() {
                     repair_pending = true;
                 }
@@ -688,6 +725,9 @@ pub fn respond(
                 }
             } else if passed && (result.starts_with("Exit 0\n") || result.starts_with("Success\n"))
             {
+                if passed_python_suite(command, &result) {
+                    missing_runner = false;
+                }
                 if checks_to_repeat.remove(command) == Some(true) && metrics {
                     eprintln!("HANASAND_CHECK_REPAIRED");
                 }
@@ -734,6 +774,7 @@ pub fn respond(
             } else {
                 repeats = 0;
                 if visual.is_none()
+                    && !missing_runner
                     && checks_to_repeat.is_empty()
                     && (result.starts_with("Success\n")
                         || result.contains("\nSuccess\n")
@@ -774,6 +815,24 @@ pub fn respond(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn unavailable_runner_requires_a_real_suite() {
+        let cmd = "cat > test.py <<'EOF'\nEOF\npython -m pytest tests";
+        assert!(missing_pytest(
+            cmd,
+            "exit status: 1\n/usr/bin/python: No module named pytest"
+        ));
+        assert!(!missing_pytest(cmd, "exit status: 1\nAssertionError"));
+        assert!(passed_python_suite(
+            "python -m unittest discover",
+            "Success\nRan 5 tests in 0.1s\n\nOK\n"
+        ));
+        assert!(!passed_python_suite(
+            "python -m unittest",
+            "Success\nRan 0 tests in 0s\nOK"
+        ));
+        assert!(!passed_python_suite("echo OK", "Success\nOK"));
+    }
     fn reply(status: &str) -> Result<Option<Reply>> {
         Ok(Some(Reply {
             status: status.into(),

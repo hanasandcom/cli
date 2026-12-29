@@ -104,9 +104,9 @@ sh scripts/gate.sh "$out" "$version"
 python3 scripts/sign.py "$out"
 ```
 
-Headless mode accepts `HANASAND_MODEL` to select a model client and `HANASAND_COMPACT=1` for concise local tool instructions. Live release checks use compact mode on the Inspur client.
+Headless mode accepts `HANASAND_MODEL` to select a model client and `HANASAND_COMPACT=1` for concise local tool instructions. Set `HANASAND_INPUT_FILES` to a platform path list of relative UTF-8 files to attach to the model. Only include files you intend to share. Up to 32 names are included, with at most 1,536 bytes per file and 4,096 bytes of content in total. Larger files are listed by name. Live release checks use compact mode on the Inspur client with the starting fixture files attached. Verification code stays outside the prompt.
 
-The gate runs native checks alongside all pending live cases. All live cases share a 60-second deadline including container startup and up to five repairs in the same CLI process. A timeout fails the case. Cleanup can extend the overall runtime. See `native.log` and `acceptance/<version>/summary.json` in the output directory for results. Reruns reuse only passing cases for the same binary and suite.
+The gate runs native checks alongside all 50 live cases. All live cases share a 60-second deadline including container startup and up to five repairs in the same CLI process. A timeout fails the case. Cleanup can extend the overall runtime. See `native.log` and `acceptance/<version>/summary.json` in the output directory for results. The entire suite must pass in one run on the same binary. The verifier accepts only results completed before the shared deadline.
 
 After the checks pass, sign in with the site owner account at [Download](https://hanasand.com/download). Under Hanasand CLI, open **Publish CLI release**, select the output directory and publish the displayed version. The site checks the installers, Nix archive, release history and six binaries before switching downloads. No website build is needed. Verify the live files against the output and update `nix-assets.json` in this repository for GitHub flake users.
 

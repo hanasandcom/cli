@@ -1,5 +1,5 @@
 """Small isolated maintenance tasks complement the multi-file acceptance scenarios."""
-# Each oracle runs in the disposable container after the CLI has exited.
+# Each oracle runs in the disposable container while the CLI awaits feedback.
 def register(test):
     fixtures = [
         ("unique_order","items","remove duplicates in first-seen order","[3,1,3,2,1]","[3,1,2]"),
@@ -41,8 +41,8 @@ def register(test):
     extra = {'balanced':("'x([a])'",True), 'is_prime':('101',True), 'octets':("'127.0.0.1'",True), 'rotate':('[],2',[]), 'suffix':("'.gitignore'",'')}
     for name,args,desc,inputs,expected in fixtures:
         prompt=f"Implement {name}({args}) in a new utility.py. It must {desc}. Use Python standard library only. Keep the implementation concise and verify it. No prose needed."
-        check=f"from utility import {name} as fn\nassert fn({inputs}) == {expected}\n"
+        check=f"from utility import {name} as fn\nactual=fn({inputs})\nassert actual == {expected}, f'Unexpected result for {name}: {{actual!r}}'\n"
         if name in extra:
             arg,value=extra[name]
-            check+=f"assert fn({arg}) == {value!r}\n"
+            check+=f"actual=fn({arg})\nassert actual == {value!r}, f'Unexpected edge case result for {name}: {{actual!r}}'\n"
         test(name,prompt,check)
