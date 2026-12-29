@@ -1377,7 +1377,24 @@ fn chain<'a>(turns: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
         if s.len() > 512 || public(s) {
             break;
         }
+        if !selected.is_empty()
+            && matches!(
+                words(s).first().map(String::as_str),
+                Some("explain" | "forklar" | "describe" | "beskriv")
+            )
+            && !host_question(s)
+        {
+            break;
+        }
         selected.push(s);
+        // A short health comparison can follow a visibility question even
+        // when the user omits both the server name and a pronoun.
+        if matches!(
+            words(s).join(" ").as_str(),
+            "and now" | "og nå" | "same check" | "samme sjekk" | "what about now" | "how about now"
+        ) {
+            continue;
+        }
         if (!follow_up(s) && ordinal(s).is_none())
             || (implicit_host(s) && !includes(&words(s), &["it", "den", "det", "them", "that"]))
         {
@@ -1385,6 +1402,16 @@ fn chain<'a>(turns: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
         }
     }
     selected
+}
+#[test]
+fn status_fragment_keeps_host() {
+    let turns = chain(["same check", "can u see alpha server"].into_iter());
+    assert!(focus(&turns, "Host alpha").unwrap().contains("alpha"));
+    assert!(focus(
+        &chain(["same check", "explain this", "can u see alpha server"].into_iter()),
+        "Host alpha"
+    )
+    .is_none());
 }
 fn focus(turns: &[&str], config: &str) -> Option<String> {
     let subject = turns.last()?;

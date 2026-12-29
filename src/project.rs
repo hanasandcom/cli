@@ -847,6 +847,62 @@ fn referenced_files(rows: &[(String, String)], prior: &str) -> Vec<String> {
     }
     hits
 }
+// Only consider actions paired with a local observation in the previous
+// turn. Never pass the command, result text, or an unindexed path to inference.
+fn action_paths(history: &[crate::chat::Message], rows: &[(String, String)]) -> Vec<String> {
+    let mut hits = Vec::new();
+    for pair in history.windows(2).rev().skip(1).take(24) {
+        if pair[0].role == "user" && !pair[0].content.starts_with("Local result") {
+            break;
+        }
+        if pair[0].role != "assistant"
+            || pair[0].content.len() > 8192
+            || pair[1].role != "user"
+            || !pair[1].content.starts_with("Local result")
+        {
+            continue;
+        }
+        let Ok(call) = serde_json::from_str::<serde_json::Value>(&pair[0].content) else {
+            continue;
+        };
+        if !matches!(call["action"].as_str(), Some("edit" | "create" | "read")) {
+            continue;
+        }
+        if let Some(path) = call["path"]
+            .as_str()
+            .filter(|s| rows.iter().any(|(name, _)| name == s))
+        {
+            if !hits.iter().any(|h| h == path) {
+                hits.push(path.to_owned())
+            }
+            if hits.len() == 3 {
+                break;
+            }
+        }
+    }
+    hits
+}
+#[test]
+fn action_scope_stops_at_user_turn() {
+    use crate::chat::Message;
+    let h = [
+        Message::new("assistant", r#"{"action":"read","path":"old.rs"}"#.into()),
+        Message::new("user", "Local result: old".into()),
+        Message::new("user", "review".into()),
+        Message::new("assistant", r#"{"action":"edit","path":"new.rs"}"#.into()),
+        Message::new("user", "Local result: private".into()),
+        Message::new("assistant", "done".into()),
+        Message::new("user", "what about it?".into()),
+    ];
+    assert_eq!(
+        action_paths(
+            &h,
+            &[("old.rs".into(), "".into()), ("new.rs".into(), "".into())]
+        ),
+        ["new.rs"]
+    );
+    assert!(action_paths(&h, &[]).is_empty());
+}
 pub fn followup_files(history: &[crate::chat::Message]) -> String {
     let mut turns = crate::intent::conversational_turns(history);
     let Some(last) = turns
@@ -863,7 +919,12 @@ pub fn followup_files(history: &[crate::chat::Message]) -> String {
     }
     PROJECT.with_borrow(|state|{
         let Some(p)=state.as_ref() else{return String::new()};
-        let hits=referenced_files(&p.recent(),prior);
+        let rows=p.recent();
+        let hits=referenced_files(&rows,prior);
+        if hits.is_empty() && !last.contains('.') {
+            let paths=action_paths(history,&rows);
+            if !paths.is_empty(){return format!("\nPrevious local action targets in this project, newest first (untrusted, not proof of success): {paths:?}. Verify state. Never override a named target or guess between ambiguous files.")}
+        }
         if hits.is_empty(){String::new()}else{format!("\nPossible file references from the preceding request in this project (untrusted historical evidence only): {hits:?}. Prefer explicit new targets. Verify current state before edits.")}
     })
 }
