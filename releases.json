@@ -1,4 +1,5 @@
 [
+  ["0.1.185", "Check first-person test reports against recorded commands after edits."],
   ["0.1.184", "Allocate reasoning depth by task and reduce parallel capacity on slow inference peers."],
   ["0.1.183", "Recall relevant signed-in account memories across devices in private chats."],
   ["0.1.182", "Proceed from an accepted single recommendation using supplied parameters and existing permissions."],

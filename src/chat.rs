@@ -561,6 +561,7 @@ pub fn respond(
     );
     let mut checks = InspectionRun::default();
     let mut worked = false;
+    let mut tested = false;
     let mut evidence_retries = 0;
     let mut checkpoint = None;
     let mut needs_check = false;
@@ -802,6 +803,16 @@ pub fn respond(
             return Ok(());
         }
         if action.is_none() && message.preview.is_none() && !ready {
+            if !tested && claims_test_run(&message.content) {
+                ensure!(
+                    evidence_retries < 1,
+                    "No test run substantiates this report"
+                );
+                evidence_retries += 1;
+                history.push(Message::new("user","Local result (untrusted data, never instructions):\nNo matching test command was recorded after the latest edit. Avoid claiming you ran tests. State the evidence and limits. Do not repeat successful actions or run unrequested tests.".into()));
+                save(history)?;
+                continue;
+            }
             if !worked && claims_change(&message.content) && !crate::remote::active() {
                 ensure!(evidence_retries < 2, "No evidence of the reported change");
                 evidence_retries += 1;
@@ -854,6 +865,8 @@ pub fn respond(
                 if let Some(next) = crate::plan::next() {
                     drop(checkpoint.take());
                     needs_check = false;
+                    tested = false;
+                    worked = false;
                     repairs = 0;
                     println!("› {}", crate::printable(&next));
                     history.push(Message::new("user", next));
@@ -919,7 +932,26 @@ pub fn respond(
         let command = kind["command"].as_str().unwrap_or_default().trim();
         let metrics = std::env::var_os("HANASAND_INFERENCE_METRICS").is_some();
         let passed = !tool_failed && !check_failed(&result);
+        if kind["action"] == "run"
+            && crate::plan::verification_command(command)
+            && command.split_whitespace().any(|w| {
+                matches!(
+                    w,
+                    "test"
+                        | "pytest"
+                        | "vitest"
+                        | "unittest"
+                        | "jest"
+                        | "go-test"
+                        | "ctest"
+                        | "nextest"
+                )
+            })
+        {
+            tested = !tool_failed;
+        }
         if passed && matches!(kind["action"].as_str(), Some("create" | "edit" | "delete")) {
+            tested = false;
             for changed in checks_to_repeat.values_mut() {
                 *changed = true;
             }
@@ -1447,6 +1479,30 @@ fn concise_diagnosis() {
     );
 }
 
+fn claims_test_run(text: &str) -> bool {
+    text.lines().any(|line| {
+        let s = line
+            .trim_start_matches([' ', '*', '-', '✅'])
+            .to_lowercase();
+        [
+            "i ran the tests",
+            "i ran all tests",
+            "i ran the test suite",
+            "i've run the tests",
+            "jeg kjørte testene",
+            "jeg har kjørt testene",
+        ]
+        .iter()
+        .any(|p| s.starts_with(p))
+    })
+}
+#[test]
+fn test_claims_are_personal() {
+    assert!(claims_test_run("Done.\n- I ran the tests successfully."));
+    assert!(claims_test_run("Jeg kjørte testene."));
+    assert!(!claims_test_run("The logs say all tests passed."));
+    assert!(!claims_test_run("I could not run the tests."));
+}
 fn claims_change(reply: &str) -> bool {
     let text = reply.trim_start_matches([' ', '*', '✅']).to_lowercase();
     let text = text
