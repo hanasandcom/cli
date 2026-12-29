@@ -230,9 +230,9 @@ fn choose(state: &Session, preferred: String, complex: bool) -> String {
                 let warm = state.warm[usize::from(complex)]
                     .as_ref()
                     .is_some_and(|(peer, at)| peer == *m && at.elapsed().as_secs() < 30);
-                // Bound the cache preference to a quarter of measured latency.
+                // Bound the cache preference to half of measured latency.
                 // A warmed fast peer should not tie an unsampled one.
-                let credit = if warm { (latency / 4).min(250) } else { 0 };
+                let credit = if warm { (latency / 2).min(250) } else { 0 };
                 (pending, latency.saturating_sub(credit))
             })
             .cloned()
@@ -435,4 +435,17 @@ fn usage() {
     s.add(&Value::Null, "b", 50, "hello");
     assert!(s.rows["b"].estimated);
     assert_eq!(s.rows["b"].priced, 0);
+}
+
+#[test]
+fn warm_peer_does_not_hide_unmeasured_capacity() {
+    let mut state = Session::default();
+    state.models.extend(["a".into(), "b".into()]);
+    state.warm[0] = Some(("a".into(), std::time::Instant::now()));
+    state.latency.insert("a".into(), [Some(200), None]);
+    assert_eq!(choose(&state, "auto".into(), false), "b");
+    state.latency.insert("b".into(), [Some(170), None]);
+    assert_eq!(choose(&state, "auto".into(), false), "a");
+    state.latency.insert("b".into(), [Some(90), None]);
+    assert_eq!(choose(&state, "auto".into(), false), "b");
 }
