@@ -148,7 +148,7 @@ fn exchange(
     } else {
         "wss://api.hanasand.com/api/client/ws/gpt"
     };
-    let device = anonymous.then(guest::device_id).transpose()?;
+    let device = anonymous.then(guest::device_id);
     let mut ws = connect_retry(
         || {
             use std::net::{TcpStream, ToSocketAddrs};

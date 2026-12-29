@@ -23,40 +23,116 @@ pub fn signed_in(lock: File) {
 pub fn printed() -> bool {
     PRINTED.get()
 }
-// Anonymous only. Never put a hardware identifier in a URL or send it to the API.
-pub fn device_id() -> Result<String> {
-    let path = crate::auth::session_path()?.with_file_name("guest-device");
-    device_at(&path)
+// Only the guest transport uses this application-specific pseudonym. Never
+// persist or transmit the OS identifier. Missing IDs share the server IP limit.
+pub fn device_id() -> &'static str {
+    static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    ID.get_or_init(|| {
+        machine_identity()
+            .as_deref()
+            .and_then(fingerprint)
+            .unwrap_or_else(|| "unavailable".into())
+    })
 }
 
-fn device_at(path: &std::path::Path) -> Result<String> {
-    let read = || -> Result<String> {
-        let id = std::fs::read_to_string(path)?;
-        Ok(uuid::Uuid::parse_str(id.trim())?.to_string())
+fn fingerprint(raw: &str) -> Option<String> {
+    use ring::hmac;
+    let id = uuid::Uuid::parse_str(raw.trim()).ok()?;
+    if id.is_nil() || id.as_bytes().iter().all(|b| *b == 255) {
+        return None;
+    }
+    let key = hmac::Key::new(hmac::HMAC_SHA256, b"com.hanasand.cli/guest-device/v2");
+    let tag = hmac::sign(&key, id.as_bytes());
+    let mut result = String::from("v2.");
+    for byte in tag.as_ref() {
+        use std::fmt::Write;
+        write!(&mut result, "{byte:02x}").ok()?;
+    }
+    Some(result)
+}
+
+#[cfg(target_os = "macos")]
+fn machine_identity() -> Option<String> {
+    let output = std::process::Command::new("/usr/sbin/ioreg")
+        .args(["-rd1", "-c", "IOPlatformExpertDevice"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8(output.stdout)
+        .ok()?
+        .lines()
+        .find_map(|line| {
+            let (name, value) = line.split_once('=')?;
+            (name.trim() == "\"IOPlatformUUID\"").then(|| value.trim().trim_matches('"').to_owned())
+        })
+}
+
+#[cfg(target_os = "linux")]
+fn machine_identity() -> Option<String> {
+    [
+        "/etc/machine-id",
+        "/var/lib/dbus/machine-id",
+        "/sys/class/dmi/id/product_uuid",
+    ]
+    .iter()
+    .filter_map(|path| std::fs::read_to_string(path).ok())
+    .find(|id| fingerprint(id).is_some())
+}
+
+#[cfg(windows)]
+fn machine_identity() -> Option<String> {
+    use windows_sys::Win32::System::Registry::*;
+    let mut buf = [0u16; 64];
+    let mut bytes = std::mem::size_of_val(&buf) as u32;
+    // SAFETY: the two inputs are static NUL-terminated wide strings. RegGetValueW
+    // writes at most the supplied byte count to the aligned UTF-16 buffer.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            windows_sys::w!("SOFTWARE\\Microsoft\\Cryptography"),
+            windows_sys::w!("MachineGuid"),
+            RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY,
+            std::ptr::null_mut(),
+            buf.as_mut_ptr().cast(),
+            &mut bytes,
+        )
     };
-    if path.try_exists()? {
-        return read();
+    if status != 0 {
+        return None;
     }
-    let parent = path.parent().context("Missing config directory")?;
-    std::fs::create_dir_all(parent)?;
-    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
-    let id = uuid::Uuid::new_v4().to_string();
-    tmp.write_all(id.as_bytes())?;
-    match tmp.persist_noclobber(path) {
-        Ok(_) => Ok(id),
-        Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => read(),
-        Err(e) => Err(e.error.into()),
-    }
+    String::from_utf16(&buf[..buf.iter().position(|c| *c == 0)?]).ok()
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+fn machine_identity() -> Option<String> {
+    None
 }
 
 #[test]
-fn guest_identity_survives_restarts() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let file = dir.path().join("device");
-    let id = device_at(&file)?;
-    assert_eq!(id, device_at(&file)?);
-    assert_ne!(id, device_at(&dir.path().join("other"))?);
-    Ok(())
+fn guest_fingerprint_is_independent_of_profile_and_uuid_format() {
+    let raw = "197a3fb0-4ec5-4392-a652-ebe303cc7c14";
+    let first = fingerprint(raw).unwrap();
+    assert_eq!(first.len(), 67);
+    assert!(first.starts_with("v2."));
+    assert!(!first.contains(raw));
+    assert_eq!(
+        Some(first.clone()),
+        fingerprint("197A3FB04EC54392A652EBE303CC7C14\n")
+    );
+    assert_ne!(
+        Some(first),
+        fingerprint("197a3fb0-4ec5-4392-a652-ebe303cc7c15")
+    );
+    for bad in [
+        "",
+        "uninitialized",
+        "00000000000000000000000000000000",
+        "ffffffffffffffffffffffffffffffff",
+    ] {
+        assert!(fingerprint(bad).is_none());
+    }
 }
 
 pub fn acquire() -> Result<File> {

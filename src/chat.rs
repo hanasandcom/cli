@@ -279,7 +279,7 @@ fn request_body(
             let request = if crate::guest::active() {
                 request
                     .header(reqwest::header::ACCEPT, "application/x-hanasand-guest")
-                    .header("x-hanasand-device", crate::guest::device_id()?)
+                    .header("x-hanasand-device", crate::guest::device_id())
                     .timeout(std::time::Duration::from_secs(240))
             } else {
                 request
