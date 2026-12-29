@@ -135,6 +135,61 @@ fn guest_fingerprint_is_independent_of_profile_and_uuid_format() {
     }
 }
 
+// Per-process key. A signed server challenge binds one request to this socket.
+// This proves possession of the session key, not hardware attestation.
+pub struct Proof(ring::signature::Ed25519KeyPair);
+impl Proof {
+    pub fn current() -> Result<&'static Self> {
+        static KEY: std::sync::OnceLock<Option<Proof>> = std::sync::OnceLock::new();
+        KEY.get_or_init(|| {
+            let data =
+                ring::signature::Ed25519KeyPair::generate_pkcs8(&ring::rand::SystemRandom::new())
+                    .ok()?;
+            ring::signature::Ed25519KeyPair::from_pkcs8(data.as_ref())
+                .ok()
+                .map(Proof)
+        })
+        .as_ref()
+        .context("Could not start guest session.")
+    }
+    pub fn public(&self) -> String {
+        use ring::signature::KeyPair;
+        hex(self.0.public_key().as_ref())
+    }
+    pub fn envelope(&self, token: &str, body: &str) -> Result<String> {
+        ensure!(
+            token.len() == 76
+                && token
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-')),
+            "Invalid guest session."
+        );
+        let signature = self
+            .0
+            .sign(format!("hanasand-guest-v1\n{token}\n{body}").as_bytes());
+        Ok(serde_json::json!({"body":body,"signature":hex(signature.as_ref())}).to_string())
+    }
+}
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        write!(&mut out, "{b:02x}").unwrap();
+    }
+    out
+}
+
+#[test]
+fn signed_prompt_binds_token_and_body() -> Result<()> {
+    let proof = Proof::current()?;
+    let value: serde_json::Value = serde_json::from_str(&proof.envelope(&"x".repeat(76), "hei")?)?;
+    assert_eq!(value["body"], "hei");
+    assert_eq!(proof.public().len(), 64);
+    assert_eq!(value["signature"].as_str().unwrap().len(), 128);
+    assert!(proof.envelope("bad", "hei").is_err());
+    Ok(())
+}
+
 pub fn acquire() -> Result<File> {
     let path = crate::auth::session_path()?.with_file_name("guest.lock");
     std::fs::create_dir_all(path.parent().unwrap())?;

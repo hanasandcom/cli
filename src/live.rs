@@ -149,6 +149,7 @@ fn exchange(
         "wss://api.hanasand.com/api/client/ws/gpt"
     };
     let device = anonymous.then(guest::device_id);
+    let proof = anonymous.then(guest::Proof::current).transpose()?;
     let mut ws = connect_retry(
         || {
             use std::net::{TcpStream, ToSocketAddrs};
@@ -167,6 +168,11 @@ fn exchange(
                 request
                     .headers_mut()
                     .insert("x-hanasand-device", id.parse()?);
+            }
+            if let Some(key) = proof {
+                request
+                    .headers_mut()
+                    .insert("x-hanasand-guest-key", key.public().parse()?);
             }
             let (ws, _) = client_tls(request, tcp).map_err(|e| match e {
                 tungstenite::HandshakeError::Failure(e) => anyhow::Error::new(e),
@@ -263,7 +269,18 @@ fn exchange(
                 if !chosen.is_empty() {
                     request["clientName"] = json!(chosen);
                 }
-                ws.send(Frame::text(request.to_string()))?;
+                let body = request.to_string();
+                let frame = if let Some(key) = proof {
+                    key.envelope(
+                        e["session"].as_str().ok_or_else(|| {
+                            anyhow::anyhow!("Guest session unavailable. Try again shortly.")
+                        })?,
+                        &body,
+                    )?
+                } else {
+                    body
+                };
+                ws.send(Frame::text(frame))?;
                 sent = true;
                 last = Instant::now();
             }
