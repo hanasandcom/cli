@@ -116,7 +116,7 @@ pub fn hints(history: &[Message]) -> String {
     }
     if history.len() > 2 {
         if text.split_whitespace().count() <= 6 {
-            hint.push_str(" Resolve pronouns against the most recent unambiguous object. A bare confirmation refers only to the latest pending proposal. Never repeat completed work or revive a superseded proposal. If ambiguous ask a single focused question.");
+            hint.push_str(" For a target-only follow-up, inherit the last requested read and replace the old target. Never infer a write from an omitted verb. Resolve pronouns against the most recent unambiguous object. A bare confirmation refers only to the latest pending proposal. Never repeat completed work or revive a superseded proposal. If ambiguous ask a single focused question.");
         }
         hint.push_str(" Resolve comparisons, omitted verbs and language switches against the nearest relevant request. Preserve metric, units and time period unless corrected. Carry over only the operation and constraints. Use the newly named target and reassess permission. Ask which target only if multiple plausible ones remain.");
     }
