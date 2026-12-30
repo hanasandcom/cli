@@ -23,7 +23,10 @@ reply = json.loads(result.stdout)
 assert reply["model"] == model and reply["choices"][0]["finish_reason"] == "stop"
 t = reply["timings"]
 assert t["predicted_n"] > 32 and t["predicted_per_second"] > 0
-print(json.dumps(dict(content=reply["choices"][0]["message"]["content"],served_model=model,
+text = reply["choices"][0]["message"]["content"]
+if version == "248":
+    assert t.get("draft_n", 0) > 0 and 0 <= t.get("draft_n_accepted",-1) <= t["draft_n"], "Draft model inactive"
+print(json.dumps(dict(content=text,served_model=model,answer_words=len(text.split()),
     generated_tokens=t["predicted_n"],decode_tps=t["predicted_per_second"],
     draft_tokens=t.get("draft_n"),accepted_tokens=t.get("draft_n_accepted"),
     completion_ms=round((time.monotonic()-start)*1000))),flush=True)
