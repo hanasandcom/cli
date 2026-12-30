@@ -273,7 +273,7 @@ pub fn request_attached(
         if let Some(subject) = crate::dialogue::contrast_focus(original) {
             if let Some(last) = clean.last_mut().filter(|m| m.role == "user") {
                 last.content.push_str(&format!(
-                    "\n[Other excludes {subject:?}. Resolve from the most recent applicable pair only. Exclude closed, archived or superseded alternatives unless specifically requested. Preserve identifiers exactly or clarify.]"
+                    "\n[Correction of focus. Ignore the previous selection {subject:?} when answering. Use only the remaining member of the latest pair and its own associated value. Do not repeat the excluded member or its value. Exclude closed, archived or superseded alternatives unless specifically requested. Preserve identifiers exactly or clarify.]"
                 ));
             }
         }

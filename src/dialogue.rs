@@ -261,7 +261,11 @@ fn contrast(text: &str) -> bool {
     for word in parts {
         if matches!(
             (prev.as_str(), word.as_str()),
-            ("the", "other") | ("den", "andre") | ("det", "andre")
+            ("the", "other")
+                | ("den", "andre")
+                | ("det", "andre")
+                | ("de", "andre")
+                | ("the", "alternative")
         ) {
             return true;
         }
@@ -290,7 +294,9 @@ pub fn contrast_focus(history: &[Message]) -> Option<String> {
     let q = turns.next()?;
     if history.last()?.content.trim() != q
         || q.len() > 200
-        || !q.ends_with('?')
+        || (!q.ends_with('?')
+            && !q.to_lowercase().starts_with("actually ")
+            && !q.to_lowercase().starts_with("mente "))
         || !contrast(q)
         || q.split_whitespace().any(|w| {
             matches!(
