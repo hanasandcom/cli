@@ -1,4 +1,5 @@
 [
+  ["0.1.262", "Audit every rotation for ten attempts, failures and both tool deadlines."],
   ["0.1.261", "Fit conservative routing thresholds offline from adjudicated mistakes and reject regressions on held-out tasks."],
   ["0.1.260", "Track progress and completion independently for concurrent authorized reads."],
   ["0.1.259", "Keep stable routing guidance ahead of the per-session SSH scope for prefix reuse."],

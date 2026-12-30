@@ -11,6 +11,8 @@ def summarize(folder):
             r["requests"]!=1 or any(r.get(k)!=summary[k] for k in ("batch","suite","sha256"))
             for r in rows):
         raise ValueError("Incomplete or inconsistent ten-case rotation")
+    if summary["attempts"] != 10 or summary["passed"] != sum(bool(r["passed"]) for r in rows):
+        raise ValueError("Attempt or pass count mismatch")
     first = [r["first_delta_ms"] for r in rows if r.get("first_delta_ms") is not None]
     tools = {r["case"]:r.get("first_tool_ms") for r in rows if r["case"].startswith(("read_","live_status_"))}
     # Keep the one-user benchmark distinct from mixed, concurrent production turns.
@@ -22,7 +24,10 @@ def summarize(folder):
             rates.setdefault(r["served_model"],[]).append(r["decode_tps"])
     def within(values,limit):
         return sum(type(ms) in (int,float) and 0<=ms<limit for ms in values)
-    return dict(isolated=isolated,text_under_500ms=within(first,500), tools_under_250ms=within(tools.values(),250),
+    return dict(isolated=isolated,
+                failed_cases=[r["case"] for r in rows if not r["passed"]],
+                tool_deadline_met=len(tools)==2 and within(tools.values(),2000)==2,
+                text_under_500ms=within(first,500), tools_under_250ms=within(tools.values(),250),
                 tools_under_2s=within(tools.values(),2000), slowest_text_ms=max(first,default=None),
                 version=summary["version"], passed=summary["passed"], first_tool_ms=tools,
                 first_text_samples=len(first), first_text_median_ms=statistics.median(first) if first else None,
