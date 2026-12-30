@@ -26,6 +26,7 @@ assert t["predicted_n"] > 32 and t["predicted_per_second"] > 0
 text = reply["choices"][0]["message"]["content"]
 if version == "248":
     assert t.get("draft_n", 0) > 0 and 0 <= t.get("draft_n_accepted",-1) <= t["draft_n"], "Draft model inactive"
+print("Answer words",len(text.split()),"within length",90<=len(text.split())<=130,file=sys.stderr)
 print(json.dumps(dict(content=text,served_model=model,answer_words=len(text.split()),
     generated_tokens=t["predicted_n"],decode_tps=t["predicted_per_second"],
     draft_tokens=t.get("draft_n"),accepted_tokens=t.get("draft_n_accepted"),
