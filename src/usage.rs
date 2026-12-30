@@ -7,6 +7,8 @@ use std::{
 #[derive(Default)]
 struct Stats {
     requests: usize,
+    measured: usize,
+    rates: Vec<f64>,
     input: u64,
     output: u64,
     estimated: bool,
@@ -541,6 +543,14 @@ impl Session {
         row.input = row.input.saturating_add(i);
         row.output = row.output.saturating_add(o);
         row.requests += 1;
+        if let Some(speed) = decode_rate(event) {
+            row.measured += 1;
+            if row.rates.len() < 128 {
+                row.rates.push(speed);
+            } else {
+                row.rates[(row.measured - 1) % 128] = speed;
+            }
+        }
         row.estimated |= a || b;
         if let Some(cost) = event["usage"]["costUsd"]
             .as_f64()
@@ -578,6 +588,24 @@ pub fn estimate(messages: &Value) -> u64 {
         .sum::<usize>()
         .div_ceil(4) as u64
 }
+fn speed_summary(stats: &Stats) -> String {
+    let mut samples = stats.rates.clone();
+    if samples.is_empty() {
+        return String::new();
+    }
+    samples.sort_by(f64::total_cmp);
+    let mid = samples.len() / 2;
+    let median = (samples[mid] + samples[(samples.len() - 1) / 2]) / 2.;
+    format!("  ·  {median:.1} tok/s median ({} measured)", samples.len())
+}
+#[test]
+fn median_excludes_unmeasured_and_singletons() {
+    let mut s = Session::default();
+    for (tokens, rate) in [(8, 10.), (40, 120.), (1, 900.), (5, 0.)] {
+        s.add(&serde_json::json!({"metrics":{"servedModel":"compact","generatedTokens":tokens,"decodeTps":rate}}),"auto",10,"ok");
+    }
+    assert!(speed_summary(&s.rows["compact"]).contains("65.0 tok/s median (2 measured)"));
+}
 pub fn command(prompt: &str) -> Result<bool> {
     let raw = prompt.strip_prefix('/').unwrap_or(prompt);
     let mut state = SESSION.lock().unwrap();
@@ -602,11 +630,12 @@ pub fn command(prompt: &str) -> Result<bool> {
                 )
             };
             println!(
-                "{model}  {} {}  {mark}{} in  {mark}{} out  {price}",
+                "{model}  {} {}  {mark}{} in  {mark}{} out  {price}{}",
                 r.requests,
                 if r.requests == 1 { "call" } else { "calls" },
                 r.input,
-                r.output
+                r.output,
+                speed_summary(r)
             );
         }
     } else if raw == "models" {

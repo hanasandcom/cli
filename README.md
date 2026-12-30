@@ -536,6 +536,10 @@ Set `HANASAND_TRACE_LATENCY=1` to log elapsed milliseconds from prompt submissio
 
 Each release rotation allows ten cases and no retries. Run `scripts/reliability.py PUBLIC_DIR VERSION --verify` to inspect saved results. Starting with 0.1.222, the suite times a local read against a random file value. Each rotation also requests live Inspur status through the authenticated tool broker. These cases require a verified start in under two seconds. The relay uses an authenticated socket, so the remote measurement excludes initial sign-in and interactive draft sync. The read fixture stops once the CLI returns verified file contents to the next request boundary, without sending a second inference request.
 
+A tilde before the streaming rate marks a character-based estimate. When the provider reports measured generation timings, the last display uses the measured rate. `/usage` shows the median of the last 128 measured rates per serving model. One-token routing decisions are excluded. Use `python3 scripts/latency-report.py PUBLIC_DIR/acceptance/VERSION` to summarize an existing rotation without generating traffic.
+
+The local workload model estimates the cost of a turn from text shape. It cannot answer requests, grant permissions or execute actions. Its training samples are numeric summaries of retired synthetic exercises. Regenerate the coefficients with `python3 scripts/train_workload.py`. The inference server retains reusable prefixes in memory while capacity permits. A worker restart or eviction can invalidate a prefix.
+
 Dependency context is cached between turns. Use `/index` to refresh after external project changes. Short client and host questions use smaller response budgets, and the local llama.cpp path requests prompt reuse. Cache hits and response times depend on the model server.
 
 ### Continue an unsent message

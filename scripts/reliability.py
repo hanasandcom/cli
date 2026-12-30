@@ -34,6 +34,10 @@ def load():
 def passed(row):
     if not row or not row["passed"] or row["requests"] <= 0 or row["false_success"]:
         return False
+    if row["case"].startswith("explain_"):
+        return (row["requests"] == 1 and row.get("served_model") == "hanasand-compact"
+                and row.get("unnecessary_actions") == 0 and row.get("first_response_correct") is True
+                and (row.get("decode_tps") or 0) > 0)
     if row["case"].startswith("live_status_") or row["case"].startswith("read_"):
         return (row["requests"] == 1 and row.get("first_response_correct") is True
                 and row.get("unnecessary_actions") == 0 and row.get("blocked_actions") == 0
