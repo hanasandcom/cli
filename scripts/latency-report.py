@@ -17,7 +17,11 @@ def summarize(folder):
     for r in rows:
         if (r.get("generated_tokens") or 0)>=2 and (r.get("decode_tps") or 0)>0 and r.get("served_model"):
             rates.setdefault(r["served_model"],[]).append(r["decode_tps"])
-    return dict(version=summary["version"], passed=summary["passed"], first_tool_ms=tools,
+    def within(values,limit):
+        return sum(type(ms) in (int,float) and 0<=ms<limit for ms in values)
+    return dict(text_under_500ms=within(first,500), tools_under_250ms=within(tools.values(),250),
+                tools_under_2s=within(tools.values(),2000), slowest_text_ms=max(first,default=None),
+                version=summary["version"], passed=summary["passed"], first_tool_ms=tools,
                 first_text_samples=len(first), first_text_median_ms=statistics.median(first) if first else None,
                 decode_tps={name:dict(samples=len(values),median=statistics.median(values)) for name,values in rates.items()})
 
