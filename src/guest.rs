@@ -221,6 +221,20 @@ pub enum Update {
     Draft(crate::chat::Message, u64),
 }
 pub struct Stream(Sender<Update>);
+fn redraw_window(bytes: usize) -> Duration {
+    Duration::from_millis(if bytes > 4096 {
+        4
+    } else if bytes > 512 {
+        8
+    } else {
+        12
+    })
+}
+#[test]
+fn large_stream_chunks_do_not_stall() {
+    assert!(redraw_window(5000) < redraw_window(16));
+    assert!(!redraw_window(0).is_zero());
+}
 impl Stream {
     pub fn send(&self, text: String) -> Result<()> {
         self.0
@@ -309,7 +323,7 @@ pub fn wait<T: Send + 'static>(
         let timeout = if pending.is_empty() {
             Duration::from_millis(50)
         } else {
-            Duration::from_millis(12).saturating_sub(last_draw.elapsed())
+            redraw_window(pending.len()).saturating_sub(last_draw.elapsed())
         };
         if !pending.is_empty() && (timeout.is_zero() || pending.len() >= 8192) {
             renderer.push(&pending, start);
