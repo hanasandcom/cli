@@ -16,6 +16,7 @@ pub fn active() -> bool {
 }
 const CHILD: &str = "HANASAND_PRINT_CHILD";
 pub fn run(prompt: &str) -> Result<()> {
+    crate::latency::begin();
     ensure!(!prompt.trim().is_empty(), "Missing prompt");
     if env::var_os(CHILD).is_none() {
         let mut child = Command::new(env::current_exe()?)

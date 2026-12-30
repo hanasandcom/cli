@@ -509,6 +509,7 @@ fn exchange(
                     body
                 };
                 ws.send(Frame::text(frame))?;
+                crate::latency::mark("sent");
                 sent = true;
                 first_token = Some(Instant::now());
                 last = Instant::now();
@@ -586,6 +587,9 @@ fn exchange(
                 )?;
             }
             "prompt_tool" => {
+                if e["toolExecutionStarted"] == true {
+                    crate::latency::mark("remote_start_received");
+                }
                 let label = e["toolProgressLabel"]
                     .as_str()
                     .or(e["toolId"].as_str())
@@ -632,6 +636,7 @@ fn exchange(
             "prompt_delta" => {
                 let delta = e["delta"].as_str().unwrap_or("");
                 if first_delta.is_none() && !delta.trim().is_empty() {
+                    crate::latency::mark("content");
                     first_delta = first_token.map(|sent| sent.elapsed());
                 }
                 output.content.push_str(delta);

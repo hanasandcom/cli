@@ -266,6 +266,9 @@ fn apply(action: Action) -> Result<String> {
         crate::display::diff(deleted.as_deref(), None);
         return Ok("Deleted".into());
     }
+    if matches!(action, Action::Read { .. }) {
+        crate::latency::mark("read");
+    }
     let data = read_text(&path)?;
     if let Action::Edit { old, content, .. } = action {
         let first = data.find(&old);
@@ -516,6 +519,7 @@ pub(crate) fn run_stream(
         .stdout(writer.try_clone()?)
         .stderr(writer)
         .spawn()?;
+    crate::latency::mark("process");
     drop(shell);
     // Drain both streams through one pipe. A background process may retain
     // the write end after the shell exits, so do not wait indefinitely for EOF.

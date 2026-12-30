@@ -277,8 +277,10 @@ pub fn wait<T: Send + 'static>(
     let foreground = std::thread::current().name() == Some("main");
     let watch = crate::interrupt::Watch::start();
     let (done, result) = mpsc::channel();
+    let timing = crate::latency::current();
     let (alive, stop) = mpsc::channel::<()>();
     std::thread::spawn(move || {
+        crate::latency::install(timing);
         let _guard = active().then(|| LANE.lock().unwrap_or_else(|e| e.into_inner()));
         if stop.try_recv() == Err(mpsc::TryRecvError::Disconnected) {
             return;

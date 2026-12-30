@@ -32,6 +32,7 @@ mod headless;
 mod history;
 #[cfg(unix)]
 mod isolation;
+mod latency;
 mod live;
 mod lsp;
 mod mesh;
@@ -389,6 +390,7 @@ fn run() -> Result<()> {
         if interrupt::take() {
             prompt = menu(&label)?
         }
+        latency::begin();
         if !drafts::confirm(&prompt) {
             continue;
         }
