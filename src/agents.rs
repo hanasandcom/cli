@@ -426,7 +426,7 @@ fn coordinate(
         .collect::<Vec<_>>()
         .join("\n");
     let mut system = if tasks.len() > 1 {
-        format!("{system}\nTeam assignments for context only. Work on your own task. Keep each function independent. Do not implement another worker’s transformations. Preserve input order, multiplicity and types unless your specific assignment changes them. Prefer file tools, leave shell, extensions, servers and browser state to the coordinator. Never work around a file claim. When your assignment is complete, return a brief plain-text result immediately. Only if another worker needs a finding, share it once with {{\"action\":\"share\",\"message\":\"finding\"}}. Wait for a numbered worker only when needed with {{\"action\":\"wait\",\"for\":1}}.\n{shared}")
+        format!("{system}\nTeam assignments for context only. Begin independent authorized reads immediately. Wait only for a real dependency. Work on your own task. Keep each function independent. Do not implement another worker’s transformations. Preserve input order, multiplicity and types unless your specific assignment changes them. Prefer file tools, leave shell, extensions, servers and browser state to the coordinator. Never work around a file claim. When your assignment is complete, return a brief plain-text result immediately. Only if another worker needs a finding, share it once with {{\"action\":\"share\",\"message\":\"finding\"}}. Wait for a numbered worker only when needed with {{\"action\":\"wait\",\"for\":1}}.\n{shared}")
     } else {
         system
     };
@@ -448,6 +448,9 @@ fn coordinate(
         for (index, task) in tasks.into_iter().enumerate() {
             board.status(index, "queued");
             let mut worker = Worker::new(names[index].to_owned(), task, &system);
+            if !crate::intent::deep_request(&worker.history[1].content) {
+                crate::dialogue::concise_protocol(&mut worker.history[0].content);
+            }
             if let Some(t) = &trees {
                 worker.history[0].content.push_str(&format!("\nYou have a separate Git worktree at {:?}. Use relative paths and run your own tests here. Do not commit.",t.path(index)))
             }
@@ -455,7 +458,9 @@ fn coordinate(
             let ask = &ask;
             let (start, ready) = mpsc::channel();
             schedule.pending.push(Some(Pending { worker, start }));
+            let timing = crate::latency::current();
             scope.spawn(move || {
+                crate::latency::install(timing);
                 // No inference permit is held by a task awaiting prerequisites.
                 let Ok(mut worker)=ready.recv() else {return};
                 let _goal=crate::goal::enter(&worker.history);
