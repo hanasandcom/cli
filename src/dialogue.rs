@@ -165,10 +165,11 @@ pub fn compact_system(system: &mut String, include_directory: bool) {
             }
         }
     }
+    // Keep the reusable instruction prefix ahead of the per-session scope.
     system.insert_str(
         0,
         &format!(
-            "{DIRECT}Verified running Hanasand CLI {} ({}/{}). SSH session {:?}. Follow corrections and language.\n",
+            "{DIRECT}Follow corrections and language. Verified running Hanasand CLI {} ({}/{}). SSH session {:?}.\n",
             crate::VERSION,
             std::env::consts::OS,
             std::env::consts::ARCH,
