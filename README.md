@@ -532,7 +532,9 @@ Use `/memory personal save FACT` to save a short account memory and `/memory per
 
 The CLI uses recent response times to adjust worker capacity. It favors a recently used inference peer within a 250 ms margin at equal load. Corrections retire unfinished plan steps and answer-only constraints persist through short comparisons.
 
-Releases 0.1.168 through 0.1.187 and 0.1.189 through 0.1.200 rotate ten of fifty conversational fixtures per release. Each fixture supplies synthetic history and allows one live request. Use `scripts/reliability.py PUBLIC_DIR VERSION --verify` to inspect saved results without repeating a batch.
+Set `HANASAND_TRACE_LATENCY=1` to log elapsed milliseconds from prompt submission on stderr. The CLI records the first request sent, the first content delta, and the first instrumented operation. File opens, search scans, symbol scans, shell and SSH launches, and verified remote start notifications are instrumented. Remote timing includes notification transit. A progress label or plan does not count as execution. These markers omit prompt text, paths and commands.
+
+Each release rotation allows ten cases and no retries. Run `scripts/reliability.py PUBLIC_DIR VERSION --verify` to inspect saved results. Starting with 0.1.221, the suite times a local read against a random file value. The 0.1.221 rotation also requests live Inspur status through the authenticated tool broker. These cases require a verified start in under two seconds. The relay uses an authenticated socket, so the remote measurement excludes initial sign-in and interactive draft sync. The read fixture stops once the CLI returns verified file contents to the next request boundary, without sending a second inference request.
 
 Dependency context is cached between turns. Use `/index` to refresh after external project changes. Short client and host questions use smaller response budgets, and the local llama.cpp path requests prompt reuse. Cache hits and response times depend on the model server.
 

@@ -97,6 +97,7 @@ impl Target {
             .stderr(Stdio::inherit())
             .spawn()
             .context("OpenSSH required")?;
+        crate::latency::mark("ssh_process");
         let watch = crate::interrupt::Watch::start();
         let start = Instant::now();
         loop {

@@ -15,6 +15,21 @@ class RotationTests(unittest.TestCase):
         self.assertTrue(all(len(group) == 10 for group in groups))
         self.assertEqual(sorted(sum(groups[:5], [])), cases)
 
+    def test_tool_fixture_count(self):
+        import tempfile
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as temp:
+            binary = Path(temp) / "0.1.221" / "hanasand-linux-arm64"
+            binary.parent.mkdir()
+            binary.touch()
+            with patch.object(sys, "argv", ["inference.py", str(binary)]):
+                import inference
+                selected = release_cases(inference.cases, "0.1.221")
+                self.assertEqual(len(selected), 10)
+                self.assertIn("live_status", selected)
+                self.assertIn("read_0", selected)
+                self.assertEqual(inference.cases["live_status"][0], "hvordan går det med inspur")
+
     def test_all_rejected_before_reading_binary(self):
         result = subprocess.run(
             [sys.executable, "-B", str(Path(__file__).with_name("reliability.py")),

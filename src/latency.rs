@@ -33,7 +33,9 @@ pub fn mark(stage: &'static str) {
         let slot = match stage {
             "sent" => &t.sent,
             "content" => &t.content,
-            "read" | "process" | "remote_start_received" => &t.tool,
+            "read" | "search" | "symbols" | "process" | "ssh_process" | "remote_start_received" => {
+                &t.tool
+            }
             _ => return,
         };
         if slot.set(()).is_ok() {

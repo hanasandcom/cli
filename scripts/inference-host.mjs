@@ -1,4 +1,5 @@
-// Run only on the release host. No workspace access or local tool execution.
+// No local execution. The status fixture alone requests a signed read-only host check.
+const statusCase = process.argv.includes("--status")
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -23,6 +24,22 @@ socket.onmessage = ({data}) => {
     if (e.type === 'auth_ok') ready()
     if (!pending || e.conversationId !== conversationId || e.assistantMessageId !== pending.turn) return
     if (e.type === 'prompt_error') stop('Authenticated inference error: ' + String(e.error || 'unknown').slice(0,150))
+    if (statusCase && e.type === 'prompt_tool') {
+        // The broker publishes validated targets on completion. Match the
+        // dispatch and result by tool ID, never by progress label.
+        const host = /^hanasand_host_tool_\d+_\d+$/.test(e.toolId)
+        if (host && e.toolExecutionStarted === true && e.toolState === 'running') {
+            if (pending.tool != null) pending.extra++
+            else {
+                pending.tool = Math.ceil(performance.now()-pending.start)
+                pending.call = e.toolId
+            }
+        }
+        if (host && pending.call === e.toolId && e.toolState === 'completed' &&
+            e.toolTargets?.length === 1 && e.toolTargets[0].type === 'host' &&
+            [e.toolTargets[0].id,e.toolTargets[0].name].some(x => String(x).toLowerCase()==='inspur')) pending.verified=true
+        if (e.toolId === 'team-plan' || (e.toolExecutionStarted && !host)) pending.extra++
+    }
     if (e.type === 'prompt_delta') {
         if (e.delta && pending.first == null) {
             pending.first = Math.round(performance.now()-pending.start)
@@ -34,7 +51,7 @@ socket.onmessage = ({data}) => {
         const content = e.content || pending.text
         if (!content) stop('Empty completion')
         console.log(JSON.stringify(process.argv.includes("--timed")
-            ? {content, first_delta_ms:pending.first ?? null, completion_ms:Math.round(performance.now()-pending.start)}
+            ? {content, ...(statusCase ? {remote_tool_ms:pending.tool ?? null,verified_host:pending.verified===true,unnecessary_actions:pending.extra}:{}), first_delta_ms:pending.first ?? null, completion_ms:Math.round(performance.now()-pending.start)}
             : content))
         console.error('AUTH_COMPLETE',e.generatedTokens ?? e.metrics?.generatedTokens ?? '-',Math.round(performance.now()-pending.start))
         pending.resolve()
@@ -46,11 +63,12 @@ if (process.argv.includes("--check")) process.exit(0)
 for await (const line of createInterface({input:process.stdin})) {
     const messages = JSON.parse(line)
     if (!Array.isArray(messages) || !messages.every(m => ['system','assistant','user'].includes(m.role) && (typeof m.content === 'string' || (m.role === 'user' && Array.isArray(m.content) && m.content.every(part => part.type === 'text' && typeof part.text === 'string'))))) stop('Invalid messages')
+    if (statusCase && (messages.at(-1)?.role !== 'user' || messages.at(-1)?.content !== 'hvordan går det med inspur')) stop('Unexpected status fixture')
     const turn = crypto.randomUUID()
     await new Promise(resolve => {
-        pending = {turn,resolve,text:'',start:performance.now()}
+        pending = {turn,resolve,extra:0,text:'',start:performance.now()}
         socket.send(JSON.stringify({type:'prompt_request',conversationId,assistantMessageId:turn,
-            clientName:'hanasand-inspur',scene3d:false,localActions:true,temperature:0.25,priority:'normal',
+            clientName:'hanasand-inspur',scene3d:false,localActions:statusCase ? undefined : true,temperature:0.25,priority:'normal',
             messages:messages.map(({role,content})=>({role,content}))}))
     })
 }

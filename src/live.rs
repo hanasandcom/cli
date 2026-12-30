@@ -197,6 +197,11 @@ fn failover_scope() {
     assert!(!unavailable("Quota exceeded"));
 }
 #[test]
+fn health_request_is_not_local_recall() {
+    let h = serde_json::json!([{"role":"user","content":"hei"},{"role":"assistant","content":"Hei!"},{"role":"user","content":"hvordan går det med inspur"}]);
+    assert!(!direct_inference(&h));
+}
+#[test]
 fn only_clean_live_disconnects_are_retried() {
     assert!(can_retry_close("", false));
     assert!(!can_retry_close("", true));

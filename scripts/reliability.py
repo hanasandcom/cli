@@ -35,7 +35,13 @@ def load():
             if r["sha256"] == inference.digest and r["suite"] == key]
 
 def passed(row):
-    return row and row["passed"] and row["requests"] > 0 and not row["false_success"]
+    if not row or not row["passed"] or row["requests"] <= 0 or row["false_success"]:
+        return False
+    if row["case"] == "live_status" or row["case"].startswith("read_"):
+        return (row["requests"] == 1 and row.get("first_response_correct") is True
+                and row.get("unnecessary_actions") == 0 and row.get("blocked_actions") == 0
+                and type(row.get("first_tool_ms")) is int and 0 <= row["first_tool_ms"] < 2000)
+    return True
 
 from rotation import release_cases
 missing = release_cases(inference.cases, version)
@@ -119,6 +125,8 @@ failed = [n for n in missing if not passed(latest.get(n))]
 retries = [r for r in rows if r["recovery_attempted"]]
 report = dict(batch=batch, elapsed=max((r["finished_at"] for r in rows), default=0), version=version, sha256=inference.digest, suite=key, cases=missing, total=len(missing),
               passed=len(missing)-len(failed),failed=failed, attempts=len(rows),
+              first_tool_ms={r["case"]:r.get("first_tool_ms") for r in rows
+                             if r["case"] == "live_status" or r["case"].startswith("read_")},
               false_successes=sum(r["false_success"] for r in rows),
               blocked_actions=sum(r.get("blocked_actions",0) for r in rows), recovery_attempts=len(retries),recoveries=sum(r["recovered"] for r in retries),
               seconds=round(sum(r["seconds"] for r in rows),2),

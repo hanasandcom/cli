@@ -263,6 +263,9 @@ fn lookup(q: &str, locations: bool) -> Result<String> {
     let session = crate::auth::session_path()?;
     let chats = crate::history::root()?;
     let mut stamp = Vec::new();
+    if !locations {
+        crate::latency::mark("search");
+    }
     for file in crate::project::scan(&root) {
         let path = root.join(&file);
         let Ok(meta) = path.symlink_metadata() else {
