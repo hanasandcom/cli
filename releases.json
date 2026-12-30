@@ -1,4 +1,5 @@
 [
+  ["0.1.230", "React immediately to interactive latency overruns and recover on faster samples."],
   ["0.1.229", "Precompute project matches during typing from the existing memory index."],
   ["0.1.228", "Clarify implicit switches of subject and recognize short correction fragments."],
   ["0.1.227", "Adapt reasoning to the originating request and diagnostic evidence for short tool results."],
