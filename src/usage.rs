@@ -18,6 +18,7 @@ struct Stats {
 struct Session {
     selected: String,
     busy: BTreeMap<String, usize>,
+    availability: BTreeMap<String, (u64, std::time::Instant)>,
     cooldown: BTreeMap<String, std::time::Instant>,
     models: BTreeSet<String>,
     rows: BTreeMap<String, Stats>,
@@ -40,12 +41,36 @@ pub fn discover(event: &Value) {
     {
         if let Some(s) = name(&item["name"]) {
             state.models.insert(s.into());
+            if let Some(free) = item["availableRequests"].as_u64() {
+                state
+                    .availability
+                    .insert(s.into(), (free, std::time::Instant::now()));
+            }
         }
     }
 }
 // Bound only inference. A worker waiting for a peer must never own a permit.
 static WORKERS: Mutex<usize> = Mutex::new(0);
 static READY: std::sync::Condvar = std::sync::Condvar::new();
+fn free_slots(state: &Session, model: &str) -> Option<u64> {
+    state
+        .availability
+        .get(model)
+        .filter(|(_, seen)| seen.elapsed().as_secs() < 5)
+        .map(|(free, _)| *free)
+}
+#[test]
+fn prefer_live_capacity() {
+    let mut s = Session::default();
+    s.models.extend(["a".into(), "b".into()]);
+    s.availability
+        .insert("a".into(), (0, std::time::Instant::now()));
+    assert_eq!(choose(&s, "auto".into(), false), "b");
+    assert_eq!(capacity(&s), 2);
+    assert_eq!(choose(&s, "a".into(), false), "a");
+    s.availability.get_mut("a").unwrap().1 -= std::time::Duration::from_secs(7);
+    assert_eq!(capacity(&s), 4);
+}
 fn capacity(state: &Session) -> usize {
     let available = state
         .models
@@ -60,11 +85,8 @@ fn capacity(state: &Session) -> usize {
             let slow = state.latency.get(model).is_some_and(|v| {
                 v[0].is_some_and(|ms| ms >= 2000) || v[1].is_some_and(|ms| ms > 30000)
             });
-            if slow {
-                1usize
-            } else {
-                2
-            }
+            let limit = if slow { 1usize } else { 2 };
+            free_slots(state, model).map_or(limit, |n| limit.min(n as usize))
         })
         .sum::<usize>();
     if state.models.is_empty() {
@@ -320,7 +342,8 @@ fn select_peer(state: &Session, preferred: String, complex: bool, conversation: 
                         .is_none_or(|t| t.elapsed().as_secs() >= 30)
             })
             .min_by_key(|m| {
-                let pending = state.busy.get(*m).copied().unwrap_or(0);
+                let pending = state.busy.get(*m).copied().unwrap_or(0)
+                    + usize::from(free_slots(state, m) == Some(0)) * 8;
                 // Try unmeasured peers once, then compare like-sized requests.
                 let latency = state
                     .latency
