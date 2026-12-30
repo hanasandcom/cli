@@ -217,6 +217,15 @@ pub fn request_attached(
         } else {
             if direct {
                 crate::dialogue::answer_prompt(&mut system.content);
+            } else if body.is_none()
+                && original.last().is_some_and(|m| {
+                    m.role == "user"
+                        && m.content.len() <= 256
+                        && !m.content.starts_with("Local result")
+                        && !crate::intent::deep_request(&m.content)
+                })
+            {
+                crate::dialogue::concise_protocol(&mut system.content);
             }
             static IDENTITY: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
                 format!("You are Hanasand AI inside Hanasand CLI {} on {} ({}). These are verified facts about the running client. Resolve references using the conversation. This app and its version mean the running CLI unless another product is named. Answer known facts directly in the user's language, without planning, delegation, permission requests or tool calls. Distinguish the installed CLI from the latest release, model, OS and remote hosts. Short confirmations refer only to the preceding request. Never inspect infrastructure unless the user specifically requests it.\n",crate::VERSION,std::env::consts::OS,std::env::consts::ARCH)

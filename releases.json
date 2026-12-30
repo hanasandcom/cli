@@ -1,4 +1,5 @@
 [
+  ["0.1.215", "Reduce first turn protocol overhead while retaining tool schemas and user policy."],
   ["0.1.214", "Keep single inspections out of plan and delegation workflows."],
   ["0.1.213", "Select a scoped first read for implied live status requests."],
   ["0.1.212", "Trace submission, inference and first observed execution separately."],
