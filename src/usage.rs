@@ -175,7 +175,7 @@ fn unresolved(messages: &Value) -> bool {
     let Some(turns) = messages.as_array() else {
         return false;
     };
-    let [.., previous, reply, current] = turns else {
+    let [.., previous, reply, current] = turns.as_slice() else {
         return false;
     };
     if previous["role"] != "user" || reply["role"] != "assistant" || current["role"] != "user" {
