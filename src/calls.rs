@@ -40,6 +40,72 @@ fn normalize(mut value: Value) -> Result<String> {
     Ok(value.to_string())
 }
 
+// A delta is provisional. Validate a small native read ahead of completion,
+// without touching the filesystem. Later bytes, a replacement reply or a
+// different envelope must go through the regular decoder.
+#[derive(Clone)]
+pub(crate) struct PreparedRead {
+    source: String,
+    normalized: String,
+}
+
+impl PreparedRead {
+    pub(crate) fn prepare(text: &str) -> Option<Self> {
+        if text.len() > 8192 || !text.trim_start().starts_with('{') {
+            return None;
+        }
+        use crate::actions::Action;
+        match serde_json::from_str::<Action>(text).ok()? {
+            Action::Read { .. } | Action::Search { .. } | Action::Symbols { .. } => {}
+            _ => return None,
+        }
+        let mut decoded = decode(text).ok()?;
+        let normalized = decoded.pop_front()?;
+        decoded.is_empty().then(|| Self {
+            source: text.to_owned(),
+            normalized,
+        })
+    }
+
+    pub(crate) fn confirm(self, authoritative: &str) -> Option<String> {
+        (self.source == authoritative).then_some(self.normalized)
+    }
+}
+
+#[test]
+fn streamed_read_requires_identical_final_content() {
+    let read = r#"{"action":"read","path":"f}ø"}"#;
+    for (index, _) in read.char_indices() {
+        assert!(PreparedRead::prepare(&read[..index]).is_none());
+    }
+    for invalid in [
+        r#"{"action":"delete","path":"x"}"#,
+        r#"{"action":"read","path":"a","path":"b"}"#,
+        r#"{"action":"read"}"#,
+        &format!("{read}{read}"),
+        &format!("{read} sample"),
+    ] {
+        assert!(PreparedRead::prepare(invalid).is_none());
+        assert!(PreparedRead::prepare(read)
+            .unwrap()
+            .confirm(invalid)
+            .is_none());
+    }
+    for valid in [
+        read,
+        r#"{"action":"search","query":"ok"}"#,
+        r#"{"action":"symbols","query":"load"}"#,
+    ] {
+        assert_eq!(
+            PreparedRead::prepare(valid)
+                .unwrap()
+                .confirm(valid)
+                .unwrap(),
+            decode(valid).unwrap()[0]
+        );
+    }
+}
+
 // Consume the complete envelope. Never search quoted examples or file contents for nested actions.
 pub fn decode(text: &str) -> Result<VecDeque<String>> {
     let mut s = text.trim();

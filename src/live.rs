@@ -408,6 +408,7 @@ fn exchange(
     let chosen = slot.0.clone();
 
     let mut output = Message::new("assistant", String::new());
+    let mut prepared_read = None;
     let mut visible = None;
     let mut last = Instant::now();
     let mut first_token = None;
@@ -641,6 +642,9 @@ fn exchange(
                 }
                 output.content.push_str(delta);
                 ensure!(output.content.len() <= 1048576, "Reply too large");
+                if !effects && prepared_read.is_none() && delta.trim_end().ends_with('}') {
+                    prepared_read = crate::calls::PreparedRead::prepare(&output.content);
+                }
                 if visible.is_none() && !output.content.trim().is_empty() {
                     let start = output.content.trim_start();
                     if ["```json", "```\n{", "<tool_call>"]
@@ -709,6 +713,9 @@ fn exchange(
                         complex,
                         crate::usage::routing_cost(complex, first_delta, start.elapsed()),
                     );
+                }
+                if !effects && output.preview.is_none() {
+                    output.prepared_read = prepared_read.map(Box::new);
                 }
                 crate::usage::record(&e, &chosen, estimate, &output.content);
                 let _ = ws.close(None);

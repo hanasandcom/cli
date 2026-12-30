@@ -12,6 +12,8 @@ pub struct Message {
     pub preview: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub targets: Option<serde_json::Value>,
+    #[serde(skip)]
+    pub(crate) prepared_read: Option<Box<crate::calls::PreparedRead>>,
 }
 impl Message {
     pub fn new(role: &str, content: String) -> Self {
@@ -20,6 +22,7 @@ impl Message {
             content,
             preview: None,
             targets: None,
+            prepared_read: None,
         }
     }
 }
@@ -663,6 +666,7 @@ pub fn respond(
             signal["action"] != "ship",
             "Deployment requires completed verification"
         );
+        let mut confirmed_read = false;
         // A visualization caption is display data, even when it resembles JSON.
         if !queued_call && message.preview.is_none() && !ready {
             let decoded = if message
@@ -670,6 +674,13 @@ pub fn respond(
                 .contains("The requested tool call was invalid")
             {
                 Err(anyhow::anyhow!("Invalid tool call"))
+            } else if let Some(read) = message
+                .prepared_read
+                .take()
+                .and_then(|r| r.confirm(&message.content))
+            {
+                confirmed_read = true;
+                Ok(std::collections::VecDeque::from([read]))
             } else {
                 crate::calls::decode(&message.content)
             };
@@ -741,7 +752,10 @@ pub fn respond(
             None
         } else {
             crate::plan::accept(&mut message).or_else(|| {
-                if crate::policy::direct()
+                // A confirmed read cannot change the workspace. Delay the
+                // potentially expensive Git snapshot until a mutation.
+                if !confirmed_read
+                    && crate::policy::direct()
                     && checkpoint.is_none()
                     && message
                         .content
@@ -1339,6 +1353,37 @@ mod tests {
             |s| (s != "Done").then(|| Ok("ok".into())),
         )?;
         assert_eq!(i, 23);
+        Ok(())
+    }
+    #[test]
+    fn streamed_read_dispatches_once_and_respects_scope() -> Result<()> {
+        let call = r#"{"action":"read","path":"notes"}"#;
+        for (prompt, expected) in [("Read notes", 1), ("Answer only, do not use tools", 0)] {
+            let mut history = vec![Message::new("user", prompt.into())];
+            let mut dispatched = 0;
+            respond(
+                &mut history,
+                |messages| {
+                    if messages.len() > 1 {
+                        return Ok("Done".into());
+                    }
+                    let mut reply = Message::new("assistant", call.into());
+                    reply.prepared_read =
+                        Some(Box::new(crate::calls::PreparedRead::prepare(call).unwrap()));
+                    assert!(serde_json::to_value(&reply)?.get("prepared_read").is_none());
+                    Ok(crate::live::remember((Some(reply), crate::viewer::Resume::Fresh)).unwrap())
+                },
+                |_| Ok(()),
+                |action| {
+                    if action != call {
+                        return None;
+                    }
+                    dispatched += 1;
+                    Some(Ok("read result".into()))
+                },
+            )?;
+            assert_eq!(dispatched, expected);
+        }
         Ok(())
     }
     #[test]
