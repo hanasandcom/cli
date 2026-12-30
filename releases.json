@@ -1,12 +1,7 @@
 [
   ["0.1.261", "Fit conservative routing thresholds offline from adjudicated mistakes and reject regressions on held-out tasks."],
-  ["0.1.260", "Track progress and completion independently for concurrent authorized reads."],
-  ["0.1.259", "Keep stable routing guidance ahead of the per-session SSH scope for prefix reuse."],
   ["0.1.258", "Escalate repeated two-word questions without treating repeated confirmations as new actions."],
-  ["0.1.257", "Carry the previous read across target and language changes without inheriting writes."],
-  ["0.1.256", "Verify a single signed host argument and reject unrelated tool receipts."],
   ["0.1.255", "Separate graph-optimized single-user decode measurements from concurrent routing traffic."],
-  ["0.1.254", "Record answer length compliance alongside matched Q3 and Q4 generation rates."],
   ["0.1.253", "Measure isolated single-stream 0.6B decoding inside the ten-case rotation."],
   ["0.1.252", "Switch simple requests to a verified 0.6B response and measure the actual serving model."],
   ["0.1.251", "Report first-text and tool deadline hits alongside measured model throughput."],
