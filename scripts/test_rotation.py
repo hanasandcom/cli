@@ -49,11 +49,11 @@ class RotationTests(unittest.TestCase):
             binary.touch()
             with patch.object(sys, "argv", ["inference.py", str(binary)]):
                 import inference
-        for n in range(232,242):
+        for n in range(232,252):
             v=f"0.1.{n}"
             self.assertTrue(inference.dialogue_release(v))
             group=release_cases(inference.conversations(v), v)
-            self.assertEqual(sum(name.startswith("q4_") for name in group),int(234<=n<=236))
+            self.assertEqual(sum(name.startswith("q4_") for name in group),int(234<=n<=236 or 247<=n<=250))
             for kind in ["explain_", "live_status_", "read_"]:
                 self.assertEqual(sum(name.startswith(kind) for name in group),1)
 

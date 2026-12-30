@@ -242,7 +242,7 @@ def conversations(version):
         for n,(question,expected) in enumerate(explanations):
             del prompts[f"other_{n}"]
             prompts[f"explain_{n}"] = ([],question,expected)
-    if version in ("0.1.234", "0.1.235", "0.1.236"):
+    if version in ("0.1.234", "0.1.235", "0.1.236", "0.1.247", "0.1.248", "0.1.249", "0.1.250"):
         for n in range(5):
             del prompts[f"next_{n}"]
             prompts[f"q4_{n}"] = ([], "Explain to a beginner in 90 to 130 words how DNS caching works. Include the role of a resolver, an example with a TTL of 300 seconds, why a site may still use an old IP after a change, and what happens after expiry. Use plain English, no code.", r"(?s)(?=.*resolver)(?=.*300)(?=.*(?:expire|expiry|expires|expiration|TTL))")

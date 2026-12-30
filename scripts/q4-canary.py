@@ -5,8 +5,8 @@ import sys
 import time
 
 version = sys.argv[1]
-assert version in ("234", "235", "236")
-model = "hanasand-q4-" + version
+assert version in ("234", "235", "236", "247", "248", "249", "250")
+model = ("hanasand-small-" if int(version)>=247 else "hanasand-q4-") + version
 question = "Explain to a beginner in 90 to 130 words how DNS caching works. Include the role of a resolver, an example with a TTL of 300 seconds, why a site may still use an old IP after a change, and what happens after expiry. Use plain English, no code."
 messages = json.loads(input())
 assert messages[-1] == {"role":"user", "content":question}
