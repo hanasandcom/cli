@@ -1,4 +1,5 @@
 [
+  ["0.1.234", "Bound local reasoning by task complexity and request stronger inference for deep explanations."],
   ["0.1.233", "Show measured speculative and standard decoding speeds separately from estimated streaming rates."],
   ["0.1.232", "Expose the measured serving model and verify automatic explanation routing in capped rotations."],
   ["0.1.231", "Check the exact two-second dispatch boundary and record model decode speed separately."],

@@ -147,6 +147,32 @@ pub fn reserve(preferred: String, failed: Option<&str>, complex: bool) -> Slot {
     *state.busy.entry(model.clone()).or_default() += cost;
     Slot(model, cost)
 }
+pub fn reasoning_budget(messages: &Value, input: u64) -> u64 {
+    let Some(text) = messages
+        .as_array()
+        .and_then(|a| a.last())
+        .and_then(|m| m["content"].as_str())
+    else {
+        return 2048;
+    };
+    if crate::intent::deep_request(text) || text.contains("```") || text.len() > 1600 {
+        return 2048;
+    }
+    if input >= 4096 || text.len() > 420 {
+        return 768;
+    }
+    if text.starts_with("Local result") && !crate::chat::diagnostics(text).is_empty() {
+        return 512;
+    }
+    0
+}
+#[test]
+fn bounded_reasoning() {
+    let m = |s: &str| serde_json::json!([{"role":"user","content":s}]);
+    assert_eq!(reasoning_budget(&m("hello"), 20), 0);
+    assert_eq!(reasoning_budget(&m("explain this"), 5000), 768);
+    assert_eq!(reasoning_budget(&m("debug a race condition"), 100), 2048);
+}
 pub fn needs_reasoning(messages: &Value, input: u64) -> bool {
     if !complex(messages, input) {
         return false;
@@ -200,7 +226,7 @@ pub fn complex(messages: &Value, input: u64) -> bool {
                     .is_some_and(|s| s.starts_with(crate::dialogue::DIRECT))
         })
     {
-        return input >= 4096;
+        return reasoning_budget(messages, input) > 0;
     }
     input >= 4096
         || latest.is_none_or(|s| {

@@ -96,6 +96,9 @@ impl Model {
             json!({"model":self.name,"messages":messages,"stream":true,"temperature":0.2});
         if self.provider != "ollama" {
             body["cache_prompt"] = json!(true);
+            let budget = crate::usage::reasoning_budget(messages, crate::usage::estimate(messages));
+            body["reasoning_budget_tokens"] = json!(budget);
+            body["chat_template_kwargs"] = json!({"enable_thinking":budget>0});
         }
         if let Some(s) = messages
             .as_array()

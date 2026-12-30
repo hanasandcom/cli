@@ -1,0 +1,29 @@
+"""One synthetic answer on the release's isolated Inspur configuration."""
+import json
+import subprocess
+import sys
+import time
+
+version = sys.argv[1]
+assert version in ("234", "235", "236")
+model = "hanasand-q4-" + version
+question = "Explain to a beginner in 90 to 130 words how DNS caching works. Include the role of a resolver, an example with a TTL of 300 seconds, why a site may still use an old IP after a change, and what happens after expiry. Use plain English, no code."
+messages = json.loads(input())
+assert messages[-1] == {"role":"user", "content":question}
+# The benchmark forwards no system context, history or environment data.
+body = dict(model=model, messages=[
+    dict(role="system",content="Answer without tools. Follow the user's language and instructions precisely."),
+    dict(role="user",content=question)], temperature=0, max_tokens=320, stream=False,
+    chat_template_kwargs={"enable_thinking":False},cache_prompt=False)
+start = time.monotonic()
+result = subprocess.run(["ssh","-o","BatchMode=yes","inspur",
+    "curl --noproxy '*' -fsS --max-time 25 -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:5513/v1/chat/completions"],
+    input=json.dumps(body), text=True, capture_output=True, timeout=30, check=True)
+reply = json.loads(result.stdout)
+assert reply["model"] == model and reply["choices"][0]["finish_reason"] == "stop"
+t = reply["timings"]
+assert t["predicted_n"] > 32 and t["predicted_per_second"] > 0
+print(json.dumps(dict(content=reply["choices"][0]["message"]["content"],served_model=model,
+    generated_tokens=t["predicted_n"],decode_tps=t["predicted_per_second"],
+    draft_tokens=t.get("draft_n"),accepted_tokens=t.get("draft_n_accepted"),
+    completion_ms=round((time.monotonic()-start)*1000))),flush=True)

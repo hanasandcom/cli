@@ -25,7 +25,7 @@ folder = root / "acceptance" / version
 folder.mkdir(parents=True, exist_ok=True)
 metrics = folder / "metrics.jsonl"
 suite = hashlib.sha256()
-for path in ("inference.py","inference-host.mjs","cases115.py","rotation.py"):
+for path in ("inference.py","inference-host.mjs","cases115.py","rotation.py","q4-canary.py"):
     suite.update(Path(__file__).with_name(path).read_bytes())
 key = suite.hexdigest()
 def load():
@@ -110,11 +110,18 @@ if "--verify" not in sys.argv:
                         false_success=False, recovery_attempted=False, recovered=False,
                         blocked_actions=output.count("HANASAND_ACTION_PREVENTED"),requests=len(calls), estimated_tokens=sum(int(a)+int(b) for a,b in calls)//4, failure=reason)
 
-    print(f"Running {len(missing)} live cases in parallel (60s total)", flush=True)
+    print(f"Running {len(missing)} live cases (60s total)", flush=True)
     with ThreadPoolExecutor(max_workers=len(missing)) as pool:
         with metrics.open("a") as f:
-            for task in as_completed([pool.submit(run_case, n) for n in missing]):
-                row = task.result()
+            # Reserve a single paired benchmark slot after the ordinary batch.
+            def results():
+                jobs = [pool.submit(run_case,n) for n in missing if not n.startswith("q4_")]
+                for task in as_completed(jobs):
+                    yield task.result()
+                for n in missing:
+                    if n.startswith("q4_"):
+                        yield run_case(n)
+            for row in results():
                 row["batch"] = batch
                 row["finished_at"] = round(time.monotonic() - batch_start, 3)
                 f.write(json.dumps(row) + "\n")
