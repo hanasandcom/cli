@@ -271,7 +271,8 @@ if re.fullmatch(r"0\.1\.(16[89]|17[0-9]|18[0-79]|19[0-9]|20[0-9]|21[0-9]|22[0-9]
 if len(cases)!=50: raise ValueError("Expected 50 distinct scenarios")
 digest=hashlib.sha256(binary.read_bytes()).hexdigest()
 host=Path(__file__).with_name('inference-host.mjs')
-suite=hashlib.sha256(Path(__file__).read_bytes()+host.read_bytes()+Path(__file__).with_name("cases115.py").read_bytes()).hexdigest()
+suite=hashlib.sha256(b"".join(Path(__file__).with_name(filename).read_bytes()
+    for filename in ("inference.py","inference-host.mjs","cases115.py","rotation.py","q4-canary.py"))).hexdigest()
 def record(name,ok,start,log='',false_success=False,attempts=0,session=None,external_repair=False,measurement=None):
     calls=re.findall(r'INFERENCE\s+(\d+)\s+(\d+)',log)
     events=re.findall(r"(?m)HANASAND_CHECK_(FAILED|REPAIRED)$",log)
@@ -426,6 +427,7 @@ print(digest.hexdigest())
                             if info.get("remote_tool_ms") is not None:
                                 info["first_tool_ms"]=info["prepare_ms"]+info["remote_tool_ms"]
                         measurement.update(info)
+                        if explanation: print("Explanation metadata",info,flush=True)
                         if explanation and (info.get("served_model") != "hanasand-compact" or
                                 info.get("unnecessary_actions") or not info.get("decode_tps") or len(text.split()) < 8):
                             raise RuntimeError("Compact generation unverified, too short or used tools")

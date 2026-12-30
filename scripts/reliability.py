@@ -24,10 +24,7 @@ import inference
 folder = root / "acceptance" / version
 folder.mkdir(parents=True, exist_ok=True)
 metrics = folder / "metrics.jsonl"
-suite = hashlib.sha256()
-for path in ("inference.py","inference-host.mjs","cases115.py","rotation.py","q4-canary.py"):
-    suite.update(Path(__file__).with_name(path).read_bytes())
-key = suite.hexdigest()
+key = inference.suite
 def load():
     if not metrics.exists():
         return []
