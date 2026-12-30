@@ -234,10 +234,25 @@ pub fn compact(history: &[Message]) -> Cow<'_, [Message]> {
         );
         return Cow::Owned(compact(&bounded).into_owned());
     }
+    let budget = if history.last().is_some_and(|m| {
+        m.role == "user"
+            && m.content.len() <= 200
+            && !m.content.starts_with("Local result")
+            && !crate::intent::deep_request(&m.content)
+    }) && history
+        .iter()
+        .rev()
+        .take(4)
+        .all(|m| !m.content.contains("```") && !m.content.starts_with("Local result"))
+    {
+        LIMIT.min(24000)
+    } else {
+        LIMIT
+    };
     let mut used = 0;
     let mut start = history.len();
     for (i, m) in history.iter().enumerate().skip(1).rev() {
-        if used + m.content.len() > LIMIT - DIGEST && i + 1 < history.len() {
+        if used + m.content.len() > budget - DIGEST && i + 1 < history.len() {
             break;
         }
         used += m.content.len();
@@ -249,7 +264,7 @@ pub fn compact(history: &[Message]) -> Cow<'_, [Message]> {
                 .iter()
                 .map(|m| m.content.len())
                 .sum::<usize>()
-            <= LIMIT
+            <= budget
     {
         return Cow::Borrowed(history);
     }
@@ -348,7 +363,7 @@ pub fn compact(history: &[Message]) -> Cow<'_, [Message]> {
     digest.truncate(digest.floor_char_boundary(DIGEST));
     let remaining = DIGEST
         .saturating_sub(digest.len())
-        .min(LIMIT.saturating_sub(used + digest.len()));
+        .min(budget.saturating_sub(used + digest.len()));
     let query = crate::intent::conversational_turns(history)
         .take(3)
         .map(|s| clip(s, 512))
@@ -357,7 +372,7 @@ pub fn compact(history: &[Message]) -> Cow<'_, [Message]> {
     for row in ranked_excerpts(&history[2..start], &query, remaining) {
         digest.push_str(&row)
     }
-    if used + digest.len() <= LIMIT {
+    if used + digest.len() <= budget {
         out.push(Message::new("user", digest))
     }
     out.extend(
@@ -471,4 +486,16 @@ fn whole_identifier_outranks_substring() {
     assert!(ranked_excerpts(&h, "port config", 35)
         .join("")
         .contains("port config"));
+}
+
+#[test]
+fn short_recall_compacts_older_turns() {
+    let mut h = vec![
+        Message::new("system", "system".into()),
+        Message::new("assistant", "a".repeat(28000)),
+        Message::new("user", "which one?".into()),
+    ];
+    assert!(matches!(compact(&h), Cow::Owned(_)));
+    h[2].content = "Local result: ok".into();
+    assert!(matches!(compact(&h), Cow::Borrowed(_)));
 }

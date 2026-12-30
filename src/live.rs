@@ -385,10 +385,8 @@ fn exchange(
     };
     let device = anonymous.then(guest::device_id);
     let proof = anonymous.then(guest::Proof::current).transpose()?;
-    let auth = (!anonymous)
-        .then(crate::auth::socket_auth)
-        .transpose()?
-        .map(|a| a.to_string());
+    let identity = (!anonymous).then(crate::auth::socket_auth).transpose()?;
+    let auth = identity.as_ref().map(Value::to_string);
     let scope = auth
         .as_deref()
         .filter(|_| !scene && reconnect && alternate.is_none() && !id.is_empty())
@@ -579,9 +577,9 @@ fn exchange(
                     body
                 };
                 ensure!(!crate::interrupt::cancelled(), "Cancelled");
-                if let Some(expected) = &auth {
+                if let Some(expected) = &identity {
                     ensure!(
-                        crate::auth::socket_auth()?.to_string() == *expected,
+                        crate::auth::socket_auth()? == *expected,
                         "Session changed. Retry."
                     );
                 }
