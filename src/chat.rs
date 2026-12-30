@@ -214,7 +214,13 @@ pub fn request_attached(
         let direct = crate::intent::forbid_actions(original);
         let file_scope = !direct
             && body.is_none()
-            && original.len() == 2
+            && original.len() >= 2
+            && !original
+                .iter()
+                .rev()
+                .skip(1)
+                .take(2)
+                .any(|m| m.content.starts_with("Local result"))
             && original.last().is_some_and(|m| {
                 m.role == "user" && crate::dialogue::file_context(&mut system.content, &m.content)
             });

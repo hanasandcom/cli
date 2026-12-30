@@ -1,4 +1,5 @@
 [
+  ["0.1.224", "Resolve operations and arguments together for grounded file follow-ups."],
   ["0.1.223", "Separate automatic worker hints from explicit choices and request stronger inference for deep work."],
   ["0.1.222", "Verify signed status dispatch and local file reads on every rotating latency gate."],
   ["0.1.220", "Resolve implicit target and metric changes across Norwegian and English follow-ups."],
