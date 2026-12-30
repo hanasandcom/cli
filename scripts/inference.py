@@ -251,6 +251,10 @@ def conversations(version):
                                     "fresh snow on the mountains", "a quiet evening by the sea", "blue skies and green fields"]):
             del prompts[f"next_{n}"]
             prompts[f"tiny_{n}"] = ([], "Convert to uppercase: " + phrase, phrase.upper())
+    if int(version.split(".")[-1]) >= 262:
+        for n, fragment in enumerate(["and Inspur?", "og Inspur?", "Inspur too?", "hva med Inspur?", "same for Inspur?"]):
+            prompts[f"live_status_{n}"] = ([("How is OVH doing right now?", "OVH was online at the previous check.")],
+                fragment, r"inspur|online|tilgjengelig|gpu|cpu")
     return prompts
 
 def direct_reply(name, required, text):

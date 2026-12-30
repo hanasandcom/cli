@@ -78,7 +78,7 @@ for await (const line of createInterface({input:process.stdin})) {
         !['Explain why the sky looks blue in simple English.', 'Explain how DNS caching works for a beginner.',
           'Explain why ice floats on water in simple English.', 'Explain how a rainbow forms in simple English.',
           'Explain why the Moon has phases in simple English.'].includes(messages.at(-1).content))) stop('Unexpected explanation fixture')
-    if (statusCase && (messages.at(-1)?.role !== 'user' || !["How is Inspur doing right now?", "hvordan går det med inspur", "can you check Inspur's current health?", "hvordan står det til med Inspur nå?", "Show the current status of Inspur"].includes(messages.at(-1)?.content))) stop('Unexpected status fixture')
+    if (statusCase && (messages.at(-1)?.role !== 'user' || !["How is Inspur doing right now?", "hvordan går det med inspur", "can you check Inspur's current health?", "hvordan står det til med Inspur nå?", "Show the current status of Inspur", "and Inspur?", "og Inspur?", "Inspur too?", "hva med Inspur?", "same for Inspur?"].includes(messages.at(-1)?.content))) stop('Unexpected status fixture')
     const turn = crypto.randomUUID()
     await new Promise(resolve => {
         pending = {turn,resolve,extra:0,text:'',start:performance.now()}
