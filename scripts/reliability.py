@@ -45,6 +45,12 @@ if len(missing) != 10:
 if "--verify" not in sys.argv:
     if metrics.exists():
         raise SystemExit("Existing rotation. Use --verify to inspect results without new requests.")
+    # Check the local runner before consuming the one permitted rotation.
+    try:
+        subprocess.run(["docker", "info"], check=True, timeout=15,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise SystemExit("Docker unavailable. Restore Docker before starting the rotation.") from exc
     try:
         (folder / "rotation.started").touch(exist_ok=False)
     except FileExistsError:
