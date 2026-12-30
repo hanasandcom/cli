@@ -246,6 +246,11 @@ def conversations(version):
         for n in range(5):
             del prompts[f"next_{n}"]
             prompts[f"q4_{n}"] = ([], "Explain to a beginner in 90 to 130 words how DNS caching works. Include the role of a resolver, an example with a TTL of 300 seconds, why a site may still use an old IP after a change, and what happens after expiry. Use plain English, no code.", r"(?s)(?=.*resolver)(?=.*300)(?=.*(?:expire|expiry|expires|expiration|TTL))")
+    if int(version.split(".")[-1]) >= 252:
+        for n, phrase in enumerate(["morning light over the hills", "the quick brown fox jumps over the lazy dog",
+                                    "fresh snow on the mountains", "a quiet evening by the sea", "blue skies and green fields"]):
+            del prompts[f"next_{n}"]
+            prompts[f"tiny_{n}"] = ([], "Convert to uppercase: " + phrase, phrase.upper())
     return prompts
 
 def direct_reply(name, required, text):
@@ -253,6 +258,8 @@ def direct_reply(name, required, text):
     if not reply or reply.startswith(("{", "[", "```")) or re.search(
             r'(?i)"action"\s*:|No public source|<tool_call>|planning parallel tasks', reply):
         return False
+    if name.startswith("tiny_"):
+        return reply == required
     if name.startswith("visibility_"):
         # The isolated CLI has no SSH session or aliases. Positive reachability
         # claims and public source fallbacks are incorrect even with a host name.
@@ -327,7 +334,7 @@ def run(name):
     if name.startswith("q4_"):
         relay = sp.Popen([sys.executable, "-B", str(host.with_name("q4-canary.py")), binary.parent.name.split(".")[-1]], stdin=sp.PIPE, stdout=sp.PIPE)
     else:
-        relay=sp.Popen(['bun',str(host)]+(['--status'] if status_case else ['--explain'] if explanation else [])+(['--timed'] if name in dialogues else []),stdin=sp.PIPE,stdout=sp.PIPE)
+        relay=sp.Popen(['bun',str(host)]+(['--tiny'] if name.startswith('tiny_') else [])+(['--status'] if status_case else ['--explain'] if explanation else [])+(['--timed'] if name in dialogues else []),stdin=sp.PIPE,stdout=sp.PIPE)
     try:
         work=['-w','/tmp/test']
         raw=Path(name+'.raw')
@@ -431,6 +438,9 @@ print(digest.hexdigest())
                             if info.get("remote_tool_ms") is not None:
                                 info["first_tool_ms"]=info["prepare_ms"]+info["remote_tool_ms"]
                         measurement.update(info)
+                        if name.startswith("tiny_") and (info.get("served_model") != "hanasand-tiny" or
+                                info.get("unnecessary_actions") != 0 or not info.get("decode_tps") or text.strip() != required):
+                            raise RuntimeError("Expected verified 0.6B output without tools")
                         if explanation: print("Explanation metadata",info,flush=True)
                         if explanation and (info.get("served_model") != "hanasand-compact" or
                                 info.get("unnecessary_actions") or not info.get("decode_tps") or len(text.split()) < 8):
