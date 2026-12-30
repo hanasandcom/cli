@@ -38,6 +38,8 @@ socket.onmessage = ({data}) => {
                 pending.call = e.toolId
             }
         }
+        if (host && e.toolState === 'completed' && e.toolTargets?.length &&
+            (pending.call !== e.toolId || e.toolTargets.length !== 1)) pending.extra++
         if (host) console.error("HOST_EVENT",e.toolState,Boolean(e.toolExecutionStarted),e.toolTargets?.length ?? 0)
         if (host && pending.call === e.toolId && e.toolState === 'completed' &&
             e.toolTargets?.length === 1 && e.toolTargets[0].type === 'host' &&
