@@ -10,10 +10,29 @@ from rotation import release_cases
 class RotationTests(unittest.TestCase):
     def test_stable_ten_case_groups(self):
         cases = list(range(50))
-        groups = [release_cases(cases, f"0.1.{v}") for v in range(212, 222)]
+        groups = [release_cases(cases, f"0.1.{v}") for v in range(222, 232)]
         self.assertEqual(groups[:5], groups[5:])
         self.assertTrue(all(len(group) == 10 for group in groups))
         self.assertEqual(sorted(sum(groups[:5], [])), cases)
+
+    def test_tool_fixture_count(self):
+        import tempfile
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as temp:
+            binary = Path(temp) / "0.1.222" / "hanasand-linux-arm64"
+            binary.parent.mkdir()
+            binary.touch()
+            with patch.object(sys, "argv", ["inference.py", str(binary)]):
+                import inference
+                selected = release_cases(inference.cases, "0.1.222")
+                self.assertEqual(len(selected), 10)
+                for patch in range(222,232):
+                    group = release_cases(inference.cases,f"0.1.{patch}")
+                    self.assertEqual(sum(k.startswith("live_status_") for k in group),1)
+                    self.assertEqual(sum(k.startswith("read_") for k in group),1)
+                self.assertIn("live_status_1", selected)
+                self.assertIn("read_1", selected)
+                self.assertEqual(inference.cases["live_status_1"][0], "hvordan går det med inspur")
 
     def test_all_rejected_before_reading_binary(self):
         result = subprocess.run(

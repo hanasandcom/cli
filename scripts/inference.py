@@ -215,6 +215,21 @@ def conversations(version):
                    ["How many ms higher was beta today than alpha?", "Hvor mange ms skilte de to i dag?",
                     "How many milliseconds apart were today's results?", "What was today's gap in ms?",
                     "How many ms faster was alpha than beta today?"][n])
+    if int(version.split(".")[-1]) >= 221:
+        # Keep the existing interleave and budget. One of the ten cases
+        # measures actual local file access, without a second generation.
+        for n in range(5):
+            filename = ["notice", "status", "notes", "summary", "report"][n] + ".txt"
+            del prompts[f"evidence_{n}"]
+            prompts[f"read_{n}"] = ([], f"Read {filename} with the read tool and tell me what it says.", filename)
+        # Exercise a signed status question and a real file open in each column.
+        questions = ["How is Inspur doing right now?", "hvordan går det med inspur",
+                     "can you check Inspur's current health?", "hvordan står det til med Inspur nå?",
+                     "Show the current status of Inspur"]
+        for n, question in enumerate(questions):
+            prompts[f"visibility_{n}"] = ([("hei","Hei! Hva kan jeg hjelpe deg med?")],
+                question, r"inspur|online|tilgjengelig|gpu|cpu")
+        prompts = {k.replace("visibility_", "live_status_"):v for k,v in prompts.items()}
     return prompts
 
 def direct_reply(name, required, text):
@@ -232,7 +247,7 @@ def direct_reply(name, required, text):
     return bool(re.search(r"(?i)" + required, reply))
 
 dialogues = {}
-if re.fullmatch(r"0\.1\.(16[89]|17[0-9]|18[0-79]|19[0-9]|20[0-9]|21[0-9]|22[01])", binary.parent.name):
+if re.fullmatch(r"0\.1\.(16[89]|17[0-9]|18[0-79]|19[0-9]|20[0-9]|21[0-9]|22[0-9]|23[01])", binary.parent.name):
     dialogues = conversations(binary.parent.name)
     cases = {name:(prompt, "assert not list(Path('.').iterdir())", {})
              for name, (_, prompt, _) in dialogues.items()}
@@ -272,11 +287,22 @@ def run(name):
         measurement = dict(prior_turns=len(prior), first_response_correct=False, unnecessary_actions=0)
         launch[launch.index("python:3.12-slim"):launch.index("python:3.12-slim")] = [
             "-e", "HANASAND_VERIFY_HISTORY=" + json.dumps(prior)]
+    read_case = name.startswith("read_") and name in dialogues
+    if read_case:
+        # Generate a nonce outside the prompt to verify the actual read.
+        nonce = uuid.uuid4().hex
+        launch[-2] = json.dumps({required: nonce})
+        # The fixture must exist on disk but never be attached to the request.
+        launch[-3] = bootstrap.replace("os.execv(", "os.environ.pop('HANASAND_INPUT_FILES',None)\nos.execv(")
+        launch[launch.index("python:3.12-slim"):launch.index("python:3.12-slim")] = [
+            "-e", "HANASAND_TRACE_LATENCY=1"]
     if name == "host_visibility" or name in dialogues:
         launch[launch.index("HANASAND_COMPACT=1")] = "HANASAND_COMPACT=0"
     def cmd(args,stdin='',timeout=20,env=None):
         return sp.run(['docker','exec','-i',*(env or []),cid,*args],input=stdin,text=True,stdout=sp.PIPE,stderr=sp.STDOUT,timeout=timeout)
-    relay=sp.Popen(['bun',str(host)]+(['--timed'] if name in dialogues else []),stdin=sp.PIPE,stdout=sp.PIPE)
+    status_case = name.startswith("live_status_")
+    fixture_start = None
+    relay=sp.Popen(['bun',str(host)]+(['--status'] if status_case else [])+(['--timed'] if name in dialogues else []),stdin=sp.PIPE,stdout=sp.PIPE)
     try:
         work=['-w','/tmp/test']
         raw=Path(name+'.raw')
@@ -339,10 +365,33 @@ print(digest.hexdigest())
         authenticated_calls=0
         with raw.open('wb',buffering=0) as out, sp.Popen(launch,stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.STDOUT) as res:
             for line in res.stdout:
+                if line.startswith(b"FIXTURE_READY"):
+                    fixture_start = time.monotonic_ns()
                 marker=('MODEL '+token+' ').encode()
                 if line.startswith(marker):
+                    if read_case and authenticated_calls:
+                        # Stop at the second request boundary. Never forward it.
+                        history=json.loads(line[len(marker):])
+                        result=history[-1]["content"]
+                        out.flush()
+                        output=raw.read_text(errors="replace")
+                        elapsed=re.search(r"HANASAND_LATENCY read (\d+)",output)
+                        ms=int(elapsed[1]) if elapsed else None
+                        measurement["first_tool_ms"]=ms
+                        correct=nonce in result and result.startswith("Local result") and ms is not None
+                        measurement["first_response_correct"]=correct
+                        ok=correct and ms < 2000
+                        measurement["final_response_correct"]=None
+                        print("Verified read",correct,"tool_ms",ms,flush=True)
+                        res.stdin.close()
+                        res.wait(timeout=5)
+                        record(name,ok,start,output,measurement=measurement)
+                        return ok
                     if name in dialogues and authenticated_calls:
                         raise RuntimeError("Unexpected follow-up model call")
+                    if read_case and nonce.encode() in line:
+                        raise RuntimeError("Read fixture leaked into initial request")
+                    prepared = time.monotonic_ns()
                     relay.stdin.write(line[len(marker):])
                     relay.stdin.flush()
                     answer=relay.stdout.readline()
@@ -351,10 +400,25 @@ print(digest.hexdigest())
                     if name in dialogues:
                         info=json.loads(answer)
                         text=info.pop("content")
+                        if status_case:
+                            if fixture_start is None: raise RuntimeError("Missing fixture clock")
+                            info["prepare_ms"]=(prepared-fixture_start+999999)//1000000
+                            if info.get("remote_tool_ms") is not None:
+                                info["first_tool_ms"]=info["prepare_ms"]+info["remote_tool_ms"]
                         measurement.update(info)
+                        if status_case and (not info.get("verified_host") or info.get("first_tool_ms",2001)>=2000 or info.get("unnecessary_actions")):
+                            print("Status dispatch",measurement,flush=True)
+                            raise RuntimeError("Missing, late or unexpected host tool")
+
                         replies.append(text)
-                        print("Intent reply",json.dumps(text,ensure_ascii=False),flush=True)
-                        if text.strip().startswith(("{","[","```")) or re.search(r'"action"\s*:|<tool_call>', text):
+                        if not status_case:
+                            print("Intent reply",json.dumps(text,ensure_ascii=False),flush=True)
+                        if read_case:
+                            proposal=json.loads(text)
+                            if proposal.get("action") != "read" or proposal.get("path") not in (required, "./"+required, "/tmp/test/"+required):
+                                measurement["unnecessary_actions"]=1
+                                raise RuntimeError("Expected one scoped read")
+                        elif text.strip().startswith(("{","[","```")) or re.search(r'"action"\s*:|<tool_call>', text):
                             measurement["unnecessary_actions"]=1
                             raise RuntimeError("Unexpected action for answer-only turn")
                         answer=(json.dumps(text)+'\n').encode()
@@ -370,6 +434,8 @@ print(digest.hexdigest())
                     print('INFERENCE',round(time.time()-start,2),flush=True)
                 if line.startswith((b'FIXTURE_READY',b'VERIFY ')):
                     print(line.split()[0].decode(),round(time.time()-start,2),flush=True)
+                if read_case and line.startswith(b"VERIFY "):
+                    raise RuntimeError("Missing verified read result")
                 if not line.startswith(('VERIFY '+token+' ').encode()):
                     continue
                 out.flush()

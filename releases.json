@@ -1,4 +1,5 @@
 [
+  ["0.1.222", "Verify signed status dispatch and local file reads on every rotating latency gate."],
   ["0.1.220", "Resolve implicit target and metric changes across Norwegian and English follow-ups."],
   ["0.1.219", "Start independent work with scoped instructions and share the submission clock across workers."],
   ["0.1.218", "Adapt investigation depth to new requests, conflicts and follow-ups."],

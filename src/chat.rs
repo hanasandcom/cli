@@ -212,7 +212,22 @@ pub fn request_attached(
     crate::goal::pin(original, &mut clean);
     if let Some(system) = clean.first_mut().filter(|m| m.role == "system") {
         let direct = crate::intent::forbid_actions(original);
-        if direct && body.is_none() {
+        let file_scope = !direct
+            && body.is_none()
+            && original.len() == 2
+            && original.last().is_some_and(|m| {
+                m.role == "user" && crate::dialogue::file_context(&mut system.content, &m.content)
+            });
+        if file_scope {
+            system.content.insert_str(
+                0,
+                &format!(
+                    "Hanasand CLI {} on {}. Use the user's language.\n",
+                    crate::VERSION,
+                    std::env::consts::OS
+                ),
+            );
+        } else if direct && body.is_none() {
             crate::dialogue::compact_system(
                 &mut system.content,
                 !crate::intent::recall_only(original),
@@ -252,7 +267,7 @@ pub fn request_attached(
         if let Some(subject) = crate::dialogue::contrast_focus(original) {
             if let Some(last) = clean.last_mut().filter(|m| m.role == "user") {
                 last.content.push_str(&format!(
-                    "\n[Other excludes {subject:?}. Use the remaining item or clarify.]"
+                    "\n[Other excludes {subject:?}. Resolve from the most recent applicable pair only. Exclude closed, archived or superseded alternatives unless specifically requested. Preserve identifiers exactly or clarify.]"
                 ));
             }
         }

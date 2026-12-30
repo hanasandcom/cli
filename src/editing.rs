@@ -109,6 +109,7 @@ pub fn symbols(q: &str) -> Result<String> {
     let chats = crate::history::root()?;
     let mut rows = Vec::new();
     let mut total = 0;
+    crate::latency::mark("symbols");
     'files: for file in crate::project::scan(&root) {
         let path = root.join(&file);
         if crate::actions::check_target(&path, &session, &chats).is_err()

@@ -266,10 +266,11 @@ fn apply(action: Action) -> Result<String> {
         crate::display::diff(deleted.as_deref(), None);
         return Ok("Deleted".into());
     }
+    let file = File::open(&path)?;
     if matches!(action, Action::Read { .. }) {
         crate::latency::mark("read");
     }
-    let data = read_text(&path)?;
+    let data = read_open_file(file)?;
     if let Action::Edit { old, content, .. } = action {
         let first = data.find(&old);
         ensure!(
@@ -385,10 +386,11 @@ pub(crate) fn verify_write(path: &Path, expected: Option<&[u8]>) -> Result<()> {
     Ok(())
 }
 pub(crate) fn read_text(path: &Path) -> Result<String> {
+    read_open_file(File::open(path)?)
+}
+fn read_open_file(file: File) -> Result<String> {
     let mut data = String::new();
-    File::open(path)?
-        .take(MAX_FILE + 1)
-        .read_to_string(&mut data)?;
+    file.take(MAX_FILE + 1).read_to_string(&mut data)?;
     ensure!(
         data.len() <= MAX_FILE as usize && !data.contains('\0'),
         "use a targeted command for large or binary files"
@@ -402,6 +404,7 @@ fn exact_search(query: &str) -> Result<String> {
     let chats = crate::history::root()?;
     let mut out = String::new();
     let mut dirs = vec![std::env::current_dir()?];
+    crate::latency::mark("search");
     while let Some(dir) = dirs.pop() {
         for entry in fs::read_dir(dir)?.flatten() {
             let p = entry.path();
