@@ -135,14 +135,14 @@ impl Drop for Slot {
         }
     }
 }
-pub fn reserve(preferred: String, failed: Option<&str>, complex: bool) -> Slot {
+pub fn reserve(preferred: String, failed: Option<&str>, complex: bool, conversation: &str) -> Slot {
     let mut state = SESSION.lock().unwrap();
     if let Some(model) = failed.filter(|s| !s.is_empty()) {
         state
             .cooldown
             .insert(model.into(), std::time::Instant::now());
     }
-    let model = choose(&state, preferred, complex);
+    let model = select_peer(&state, preferred, complex, conversation);
     let cost = weight(complex);
     *state.busy.entry(model.clone()).or_default() += cost;
     Slot(model, cost)
@@ -282,7 +282,32 @@ pub fn observe(client: &str, complex: bool, elapsed: std::time::Duration) {
     let ms = elapsed.as_millis().clamp(1, 120000) as u64;
     *slot = Some(slot.map_or(ms, |previous| latency_sample(previous, ms, complex)));
 }
+#[cfg(test)]
 fn choose(state: &Session, preferred: String, complex: bool) -> String {
+    select_peer(state, preferred, complex, "")
+}
+// Rendezvous hashing keeps the same worker on ties across turns and restarts.
+// The authoritative KV cache stays in llama.cpp. No private text is persisted.
+fn affinity(id: &str, model: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    if id.is_empty() {
+        return 0;
+    }
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    (id, model).hash(&mut hash);
+    hash.finish()
+}
+#[test]
+fn affinity_never_overrides_capacity() {
+    let mut s = Session::default();
+    s.models.extend(["a".into(), "b".into()]);
+    let pick = |s: &Session| select_peer(s, String::new(), false, "example");
+    let first = pick(&s);
+    assert_eq!(first, pick(&s));
+    s.busy.insert(first.clone(), 1);
+    assert_ne!(pick(&s), first);
+}
+fn select_peer(state: &Session, preferred: String, complex: bool, conversation: &str) -> String {
     if preferred.is_empty() || preferred == "auto" {
         state
             .models
@@ -314,7 +339,11 @@ fn choose(state: &Session, preferred: String, complex: bool) -> String {
                 } else {
                     0
                 };
-                (pending, latency.saturating_sub(credit))
+                (
+                    pending,
+                    latency.saturating_sub(credit) / 50,
+                    affinity(conversation, m),
+                )
             })
             .cloned()
             .unwrap_or_default()

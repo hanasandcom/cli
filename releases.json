@@ -1,4 +1,5 @@
 [
+  ["0.1.235", "Preserve conversation affinity for reusable inference prefixes across equally responsive workers."],
   ["0.1.234", "Bound local reasoning by task complexity and request stronger inference for deep explanations."],
   ["0.1.233", "Show measured speculative and standard decoding speeds separately from estimated streaming rates."],
   ["0.1.232", "Expose the measured serving model and verify automatic explanation routing in capped rotations."],
