@@ -1,4 +1,5 @@
 [
+  ["0.1.246", "Bind terse follow-ups to pending proposals and distinguish completed work from new requests."],
   ["0.1.245", "Guide inference toward minimal authorized checks for short implicit requests."],
   ["0.1.244", "Load compact read instructions for existing extensionless project files such as Dockerfile."],
   ["0.1.243", "Separate validated streaming read decisions from actual execution and final approval."],

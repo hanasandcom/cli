@@ -115,6 +115,9 @@ pub fn hints(history: &[Message]) -> String {
         hint.push_str(" A request for the other item explicitly excludes the most recently focused subject. Identify the established pair in prior turns, switch to the remaining member, then retrieve only that member's requested attribute. Preserve exact identifiers. If the pair or focus is unclear, ask which one.");
     }
     if history.len() > 2 {
+        if text.split_whitespace().count() <= 6 {
+            hint.push_str(" Resolve pronouns against the most recent unambiguous object. A bare confirmation refers only to the latest pending proposal. Never repeat completed work or revive a superseded proposal. If ambiguous ask a single focused question.");
+        }
         hint.push_str(" Resolve comparisons, omitted verbs and language switches against the nearest relevant request. Preserve metric, units and time period unless corrected. Carry over only the operation and constraints. Use the newly named target and reassess permission. Ask which target only if multiple plausible ones remain.");
     }
     hint
