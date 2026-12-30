@@ -1393,7 +1393,7 @@ pub fn response_mode(messages: &[crate::chat::Message]) -> &'static str {
         return "\nFor a question about current visibility or client identity, answer directly in plain text from verified session facts. A configured SSH alias does not prove connectivity. Avoid tool calls, planning and delegation for facts already available.";
     }
     if follow_up(text) && messages.len() > 2 {
-        return "\nResolve this possible follow-up against the last relevant user request and the assistant's actual reply. Corrections override earlier assumptions. A short yes confirms only the specific proposed next step, never broader access. If the referent is genuinely ambiguous, ask one precise question. Respect changes of topic and language.";
+        return "\nInfer what changed relative to the latest compatible exchange. A replacement target keeps the prior read operation and constraints but requires fresh evidence. A why question keeps the target and asks for an explanation. Never copy measurements across targets. Corrections override earlier assumptions. A short yes confirms only the specific proposed next step, never broader access. If the referent is genuinely ambiguous, ask one precise question. Respect changes of topic and language.";
     }
     ""
 }
