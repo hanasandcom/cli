@@ -1,4 +1,5 @@
 [
+  ["0.1.244", "Load compact read instructions for existing extensionless project files such as Dockerfile."],
   ["0.1.243", "Separate validated streaming read decisions from actual execution and final approval."],
   ["0.1.242", "Trace socket readiness, first correlated event and completion separately from tool and text latency."],
   ["0.1.241", "Report measured generation rates by model and verify routing and dispatch performance offline."],

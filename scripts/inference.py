@@ -263,7 +263,11 @@ def direct_reply(name, required, text):
     return bool(re.search(r"(?i)" + required, reply))
 
 dialogues = {}
-if re.fullmatch(r"0\.1\.(16[89]|17[0-9]|18[0-79]|19[0-9]|20[0-9]|21[0-9]|22[0-9]|23[0-9]|24[01])", binary.parent.name):
+def dialogue_release(version):
+    match = re.fullmatch(r"0\.1\.(\d+)", version)
+    return bool(match and int(match[1]) >= 168 and int(match[1]) != 188)
+
+if dialogue_release(binary.parent.name):
     dialogues = conversations(binary.parent.name)
     cases = {name:(prompt, "assert not list(Path('.').iterdir())", {})
              for name, (_, prompt, _) in dialogues.items()}

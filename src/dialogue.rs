@@ -428,7 +428,7 @@ pub fn file_context(system: &mut String, query: &str) -> bool {
     if !query.split_whitespace().take(36).any(|w| {
         let word = w.trim_matches(['`', '"', ',', '?']);
         word.len() <= 160
-            && word.contains('.')
+            && (word.contains('.') || word.starts_with(char::is_uppercase))
             && !word.starts_with('.')
             && !word.contains(['/', '\\', ':'])
             && std::fs::symlink_metadata(word).is_ok_and(|m| m.is_file())
@@ -448,6 +448,7 @@ Delegate only independent substantial work or when requested. Never broaden perm
 fn file_context_preserves_policy() {
     let mut s = format!("policy\n{}\ncustom", PROTOCOL.as_str());
     assert!(!file_context(&mut s, "inspect ../Cargo.toml"));
+    assert!(!file_context(&mut s, "read MissingFileNoExtension"));
     assert!(!file_context(&mut s, "investigate Cargo.toml"));
     assert!(file_context(&mut s, "read Cargo.toml"));
     assert!(s.starts_with("policy") && s.ends_with("custom") && s.contains("read"));
