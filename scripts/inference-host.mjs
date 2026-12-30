@@ -52,7 +52,10 @@ socket.onmessage = ({data}) => {
         const content = e.content || pending.text
         if (!content) stop('Empty completion')
         console.log(JSON.stringify(process.argv.includes("--timed")
-            ? {content, generated_tokens:e.generatedTokens ?? e.metrics?.generatedTokens ?? null, ...(statusCase ? {remote_tool_ms:pending.tool ?? null,verified_host:pending.verified===true,unnecessary_actions:pending.extra}:{}), first_delta_ms:pending.first ?? null, completion_ms:Math.round(performance.now()-pending.start)}
+            ? {content,
+               decode_tps: Number.isFinite(e.metrics?.decodeTps) && e.metrics.decodeTps > 0 ? e.metrics.decodeTps : null,
+               served_model: e.metrics?.servedModel ?? null,
+               generated_tokens:e.generatedTokens ?? e.metrics?.generatedTokens ?? null, ...(statusCase ? {remote_tool_ms:pending.tool ?? null,verified_host:pending.verified===true,unnecessary_actions:pending.extra}:{}), first_delta_ms:pending.first ?? null, completion_ms:Math.round(performance.now()-pending.start)}
             : content))
         console.error('AUTH_COMPLETE',e.generatedTokens ?? e.metrics?.generatedTokens ?? '-',Math.round(performance.now()-pending.start))
         pending.resolve()

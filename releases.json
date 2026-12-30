@@ -1,4 +1,5 @@
 [
+  ["0.1.231", "Check the exact two-second dispatch boundary and record model decode speed separately."],
   ["0.1.230", "React immediately to interactive latency overruns and recover on faster samples."],
   ["0.1.229", "Precompute project matches during typing from the existing memory index."],
   ["0.1.228", "Clarify implicit switches of subject and recognize short correction fragments."],

@@ -1,6 +1,7 @@
 """Live authenticated acceptance tests. Usage: python3 scripts/inference.py RELEASE_DIR/LINUX_BINARY [case ...]"""
 import uuid,os,json,sys,subprocess as sp,time,re,hashlib
 from cases115 import register
+from rotation import prompt_tool_started
 from pathlib import Path
 binary=Path(sys.argv[1]).resolve()
 cases={}
@@ -380,7 +381,7 @@ print(digest.hexdigest())
                         measurement["first_tool_ms"]=ms
                         correct=nonce in result and result.startswith("Local result") and ms is not None
                         measurement["first_response_correct"]=correct
-                        ok=correct and ms < 2000
+                        ok=correct and prompt_tool_started(ms)
                         measurement["final_response_correct"]=None
                         print("Verified read",correct,"tool_ms",ms,flush=True)
                         res.stdin.close()
@@ -406,7 +407,7 @@ print(digest.hexdigest())
                             if info.get("remote_tool_ms") is not None:
                                 info["first_tool_ms"]=info["prepare_ms"]+info["remote_tool_ms"]
                         measurement.update(info)
-                        if status_case and (not info.get("verified_host") or info.get("first_tool_ms",2001)>=2000 or info.get("unnecessary_actions")):
+                        if status_case and (not info.get("verified_host") or not prompt_tool_started(info.get("first_tool_ms")) or info.get("unnecessary_actions")):
                             print("Status dispatch",measurement,flush=True)
                             raise RuntimeError("Missing, late or unexpected host tool")
 

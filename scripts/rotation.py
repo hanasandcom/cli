@@ -5,3 +5,8 @@ def release_cases(cases, version):
         raise ValueError("Expected 50 distinct live cases")
     patch = int(version.split(".")[-1])
     return names[(patch - 116) % 5::5]
+
+
+def prompt_tool_started(ms):
+    """Only an observed, nonnegative integer duration inside the deadline counts."""
+    return type(ms) is int and 0 <= ms < 2000

@@ -8,6 +8,12 @@ from rotation import release_cases
 
 
 class RotationTests(unittest.TestCase):
+    def test_dispatch_deadline(self):
+        from rotation import prompt_tool_started
+        for invalid in [None, True, -1, 2000, 3000, "100", 0.5]:
+            self.assertFalse(prompt_tool_started(invalid))
+        self.assertTrue(prompt_tool_started(1999))
+
     def test_stable_ten_case_groups(self):
         cases = list(range(50))
         groups = [release_cases(cases, f"0.1.{v}") for v in range(222, 232)]
