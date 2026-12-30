@@ -728,6 +728,9 @@ fn exchange(
                 ensure!(output.content.len() <= 1048576, "Reply too large");
                 if !effects && prepared_read.is_none() && delta.trim_end().ends_with('}') {
                     prepared_read = crate::calls::PreparedRead::prepare(&output.content);
+                    if prepared_read.is_some() {
+                        crate::latency::mark("decision");
+                    }
                 }
                 if visible.is_none() && !output.content.trim().is_empty() {
                     let start = output.content.trim_start();

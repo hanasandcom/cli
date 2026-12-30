@@ -6,6 +6,7 @@ use std::{
 };
 pub(crate) struct Turn {
     start: Instant,
+    decision: OnceLock<()>,
     ready: OnceLock<()>,
     event: OnceLock<()>,
     complete: OnceLock<()>,
@@ -18,6 +19,7 @@ pub fn begin() {
     install(std::env::var_os("HANASAND_TRACE_LATENCY").map(|_| {
         Arc::new(Turn {
             start: Instant::now(),
+            decision: OnceLock::new(),
             ready: OnceLock::new(),
             event: OnceLock::new(),
             complete: OnceLock::new(),
@@ -37,6 +39,7 @@ pub fn mark(stage: &'static str) {
     TURN.with_borrow(|clock| {
         let Some(t) = clock else { return };
         let slot = match stage {
+            "decision" => &t.decision,
             "ready" => &t.ready,
             "event" => &t.event,
             "complete" => &t.complete,
@@ -56,6 +59,7 @@ pub fn mark(stage: &'static str) {
 fn excludes_planner() {
     let t = Arc::new(Turn {
         start: Instant::now(),
+        decision: OnceLock::new(),
         ready: OnceLock::new(),
         event: OnceLock::new(),
         complete: OnceLock::new(),
