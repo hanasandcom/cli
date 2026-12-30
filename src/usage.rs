@@ -58,7 +58,7 @@ fn capacity(state: &Session) -> usize {
         })
         .map(|model| {
             let slow = state.latency.get(model).is_some_and(|v| {
-                v[0].is_some_and(|ms| ms > 3000) || v[1].is_some_and(|ms| ms > 30000)
+                v[0].is_some_and(|ms| ms >= 2000) || v[1].is_some_and(|ms| ms > 30000)
             });
             if slow {
                 1usize
@@ -102,7 +102,7 @@ fn pressure() {
     let mut s = Session::default();
     s.models.extend(["a".into(), "b".into()]);
     assert_eq!(capacity(&s), 4);
-    s.latency.insert("a".into(), [Some(3500), None]);
+    s.latency.insert("a".into(), [Some(2000), None]);
     assert_eq!(capacity(&s), 3);
     for k in ["a", "b"] {
         s.cooldown.insert(k.into(), std::time::Instant::now());
@@ -232,7 +232,11 @@ fn choose(state: &Session, preferred: String, complex: bool) -> String {
                     .is_some_and(|(peer, at)| peer == *m && at.elapsed().as_secs() < 30);
                 // Bound the cache preference to half of measured latency.
                 // A warmed fast peer should not tie an unsampled one.
-                let credit = if warm { (latency / 2).min(250) } else { 0 };
+                let credit = if warm && (complex || latency < 2000) {
+                    (latency / 2).min(250)
+                } else {
+                    0
+                };
                 (pending, latency.saturating_sub(credit))
             })
             .cloned()

@@ -1,4 +1,5 @@
 [
+  ["0.1.217", "Reduce concurrency on slow peers and reserve warm preference for responsive lanes."],
   ["0.1.216", "Validate read candidates while streaming and avoid redundant Git snapshots after confirmation."],
   ["0.1.215", "Reduce first turn protocol overhead while retaining tool schemas and user policy."],
   ["0.1.214", "Keep single inspections out of plan and delegation workflows."],
