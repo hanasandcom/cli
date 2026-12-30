@@ -231,6 +231,47 @@ fn receipt_budget_tracks_user() {
     assert!(!needs_reasoning(&m, 100));
     assert!(needs_reasoning(&m, 5000));
 }
+// Distilled from verified synthetic work traces. This estimates reservation
+// pressure only. Never derive permission, a command or an answer from it.
+fn heavy_workload(s: &str) -> bool {
+    if s.len() < 48 || !s.is_ascii() {
+        return false;
+    }
+    static COEFFICIENTS: LazyLock<[f64; 11]> = LazyLock::new(|| {
+        serde_json::from_str(include_str!("workload.json")).expect("workload coefficients")
+    });
+    let count = |pattern: &str| s.matches(pattern).count();
+    let features = [
+        1,
+        s.len(),
+        s.split_whitespace().count(),
+        count("."),
+        count(","),
+        count("("),
+        count("_"),
+        count("/"),
+        count("\n"),
+        s.bytes().filter(u8::is_ascii_digit).count(),
+        count(" and "),
+    ];
+    // logit(0.70) rounded up for conservative escalation
+    features
+        .into_iter()
+        .zip(COEFFICIENTS.iter())
+        .map(|(x, w)| x as f64 * w)
+        .sum::<f64>()
+        >= 0.848
+}
+#[test]
+fn workload_is_advisory() {
+    assert!(!heavy_workload("hello"));
+    assert!(!heavy_workload(
+        "Please explain why leaves change colour during autumn."
+    ));
+    assert!(heavy_workload(
+        "Update src/a.rs, src/b.rs, src/c.rs, tests/a.rs and tests/b.rs and run CI"
+    ));
+}
 pub fn complex(messages: &Value, input: u64) -> bool {
     let latest = messages
         .as_array()
@@ -253,6 +294,7 @@ pub fn complex(messages: &Value, input: u64) -> bool {
     input >= 4096
         || latest.is_none_or(|s| {
             crate::intent::deep_request(s)
+                || heavy_workload(s)
                 || s.len() > 420
                 || s.starts_with("Local result")
                 || s.contains("```")

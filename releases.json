@@ -1,4 +1,5 @@
 [
+  ["0.1.238", "Distill a local workload predictor from verified synthetic turns for automatic capacity reservations."],
   ["0.1.237", "Scale background concurrency and automatic worker selection from fresh serving capacity reports."],
   ["0.1.236", "Adapt terminal rendering to fast generation bursts and verify the isolated GPU benchmark schedule."],
   ["0.1.235", "Preserve conversation affinity for reusable inference prefixes across equally responsive workers."],
