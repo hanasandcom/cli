@@ -1,4 +1,5 @@
 [
+  ["0.1.242", "Trace socket readiness, first correlated event and completion separately from tool and text latency."],
   ["0.1.241", "Report measured generation rates by model and verify routing and dispatch performance offline."],
   ["0.1.240", "Escalate unresolved repeated questions and reject structurally incomplete compact answers before display."],
   ["0.1.238", "Distill a local workload predictor from verified synthetic turns for automatic capacity reservations."],

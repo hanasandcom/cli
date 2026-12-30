@@ -6,6 +6,9 @@ use std::{
 };
 pub(crate) struct Turn {
     start: Instant,
+    ready: OnceLock<()>,
+    event: OnceLock<()>,
+    complete: OnceLock<()>,
     sent: OnceLock<()>,
     content: OnceLock<()>,
     tool: OnceLock<()>,
@@ -15,6 +18,9 @@ pub fn begin() {
     install(std::env::var_os("HANASAND_TRACE_LATENCY").map(|_| {
         Arc::new(Turn {
             start: Instant::now(),
+            ready: OnceLock::new(),
+            event: OnceLock::new(),
+            complete: OnceLock::new(),
             sent: OnceLock::new(),
             content: OnceLock::new(),
             tool: OnceLock::new(),
@@ -31,6 +37,9 @@ pub fn mark(stage: &'static str) {
     TURN.with_borrow(|clock| {
         let Some(t) = clock else { return };
         let slot = match stage {
+            "ready" => &t.ready,
+            "event" => &t.event,
+            "complete" => &t.complete,
             "sent" => &t.sent,
             "content" => &t.content,
             "read" | "search" | "symbols" | "process" | "ssh_process" | "remote_start_received" => {
@@ -47,12 +56,19 @@ pub fn mark(stage: &'static str) {
 fn excludes_planner() {
     let t = Arc::new(Turn {
         start: Instant::now(),
+        ready: OnceLock::new(),
+        event: OnceLock::new(),
+        complete: OnceLock::new(),
         sent: OnceLock::new(),
         content: OnceLock::new(),
         tool: OnceLock::new(),
     });
     install(Some(t.clone()));
     mark("team-plan");
+    mark("ready");
+    mark("event");
+    mark("complete");
+    assert!(t.event.get().is_some() && t.complete.get().is_some() && t.ready.get().is_some());
     mark("content");
     assert!(t.tool.get().is_none());
     mark("read");

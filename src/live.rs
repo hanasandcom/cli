@@ -548,6 +548,7 @@ fn exchange(
                 || (!anonymous && kind == "auth_ok")
             {
                 stream.send(String::new())?;
+                crate::latency::mark("ready");
                 let local = !anonymous
                     && !scene
                     && (matches!(alternate, Some(Route::Local | Route::Resume(_)))
@@ -602,6 +603,7 @@ fn exchange(
             continue;
         }
         last = Instant::now();
+        crate::latency::mark("event");
         effects |= fence.observe(kind, e["delta"].as_str().unwrap_or_default());
         match kind {
             "prompt_error"
@@ -749,6 +751,7 @@ fn exchange(
                 }
             }
             "prompt_complete" => {
+                crate::latency::mark("complete");
                 stream.usage(&e);
                 stream.meta(
                     e["metrics"]["servedModel"]
