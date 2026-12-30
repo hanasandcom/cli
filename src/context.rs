@@ -178,10 +178,12 @@ fn ranked_excerpts(history: &[Message], query: &str, mut remaining: usize) -> Ve
                         && !p.content.starts_with("Local result")
                 })
                 .map(|p| clip(&p.content, 300).to_lowercase());
-            let hits = keywords
-                .iter()
-                .filter(|w| low.contains(*w) || parent.as_ref().is_some_and(|q| q.contains(*w)))
-                .count()
+            let hits = std::iter::once(low.as_str())
+                .chain(parent.as_deref())
+                .flat_map(|s| s.split(|c: char| !c.is_alphanumeric() && c != '_'))
+                .filter(|word| keywords.contains(*word))
+                .collect::<std::collections::BTreeSet<_>>()
+                .len()
                 .min(5);
             let score = hits * 3
                 + usize::from(constraint) * 6
@@ -455,4 +457,18 @@ mod tests {
         assert_eq!(h[2].content.len(), 2 * LIMIT);
         assert!(matches!(compact(&h[..2]), Cow::Borrowed(_)));
     }
+}
+
+#[test]
+fn whole_identifier_outranks_substring() {
+    let mut h = vec![Message::new("user", "port config".into())];
+    for i in 0..12 {
+        h.push(Message::new(
+            "assistant",
+            format!("airport reconfigured {i}"),
+        ));
+    }
+    assert!(ranked_excerpts(&h, "port config", 35)
+        .join("")
+        .contains("port config"));
 }
