@@ -1,4 +1,5 @@
 [
+  ["0.1.249", "Escalate unresolved questions across line breaks while retaining the original conversation."],
   ["0.1.248", "Verify dedicated draft model activity and report accepted tokens for the matched workload."],
   ["0.1.247", "Compare quantized general models on one matched explanation within the ten-case budget."],
   ["0.1.246", "Bind terse follow-ups to pending proposals and distinguish completed work from new requests."],

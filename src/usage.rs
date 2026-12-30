@@ -197,13 +197,21 @@ fn unresolved(messages: &Value) -> bool {
     {
         return false;
     }
-    let normalize = |s: &str| s.trim().trim_end_matches(['?', '!', '.']).to_lowercase();
+    let normalize = |s: &str| {
+        s.trim()
+            .trim_end_matches(['?', '!', '.'])
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+    };
     last.split_whitespace().count() >= 3 && normalize(first) == normalize(last)
 }
 #[test]
 fn repeat_after_reply_promotes_reasoning_only() {
     let m = |question: &str| serde_json::json!([{"role":"user","content":"Hva betyr dette?"},{"role":"assistant","content":"Uklart."},{"role":"user","content":question}]);
     assert!(needs_reasoning(&m("hva betyr dette"), 34));
+    assert!(unresolved(&m("Hva  betyr\ndette?!")));
     assert!(!unresolved(&m("ja")));
     assert!(!unresolved(&m("Hva betyr det andre?")));
     assert_eq!(reasoning_budget(&m("Hva betyr dette?"), 32), 2048);
