@@ -231,6 +231,17 @@ def conversations(version):
             prompts[f"visibility_{n}"] = ([("hei","Hei! Hva kan jeg hjelpe deg med?")],
                 question, r"inspur|online|tilgjengelig|gpu|cpu")
         prompts = {k.replace("visibility_", "live_status_"):v for k,v in prompts.items()}
+    if int(version.split(".")[-1]) >= 232:
+        explanations = [
+            ("Explain why the sky looks blue in simple English.", r"scatter"),
+            ("Explain how DNS caching works for a beginner.", r"cache|caching"),
+            ("Explain why ice floats on water in simple English.", r"dens|lighter"),
+            ("Explain how a rainbow forms in simple English.", r"refract|bend"),
+            ("Explain why the Moon has phases in simple English.", r"sun|sunlight"),
+        ]
+        for n,(question,expected) in enumerate(explanations):
+            del prompts[f"other_{n}"]
+            prompts[f"explain_{n}"] = ([],question,expected)
     return prompts
 
 def direct_reply(name, required, text):
@@ -248,7 +259,7 @@ def direct_reply(name, required, text):
     return bool(re.search(r"(?i)" + required, reply))
 
 dialogues = {}
-if re.fullmatch(r"0\.1\.(16[89]|17[0-9]|18[0-79]|19[0-9]|20[0-9]|21[0-9]|22[0-9]|23[01])", binary.parent.name):
+if re.fullmatch(r"0\.1\.(16[89]|17[0-9]|18[0-79]|19[0-9]|20[0-9]|21[0-9]|22[0-9]|23[0-9]|24[01])", binary.parent.name):
     dialogues = conversations(binary.parent.name)
     cases = {name:(prompt, "assert not list(Path('.').iterdir())", {})
              for name, (_, prompt, _) in dialogues.items()}
@@ -302,8 +313,9 @@ def run(name):
     def cmd(args,stdin='',timeout=20,env=None):
         return sp.run(['docker','exec','-i',*(env or []),cid,*args],input=stdin,text=True,stdout=sp.PIPE,stderr=sp.STDOUT,timeout=timeout)
     status_case = name.startswith("live_status_")
+    explanation = name.startswith("explain_")
     fixture_start = None
-    relay=sp.Popen(['bun',str(host)]+(['--status'] if status_case else [])+(['--timed'] if name in dialogues else []),stdin=sp.PIPE,stdout=sp.PIPE)
+    relay=sp.Popen(['bun',str(host)]+(['--status'] if status_case else ['--explain'] if explanation else [])+(['--timed'] if name in dialogues else []),stdin=sp.PIPE,stdout=sp.PIPE)
     try:
         work=['-w','/tmp/test']
         raw=Path(name+'.raw')
@@ -407,6 +419,9 @@ print(digest.hexdigest())
                             if info.get("remote_tool_ms") is not None:
                                 info["first_tool_ms"]=info["prepare_ms"]+info["remote_tool_ms"]
                         measurement.update(info)
+                        if explanation and (info.get("served_model") != "hanasand-compact" or
+                                info.get("unnecessary_actions") or not info.get("decode_tps") or len(text.split()) < 8):
+                            raise RuntimeError("Compact generation unverified, too short or used tools")
                         if status_case and (not info.get("verified_host") or not prompt_tool_started(info.get("first_tool_ms")) or info.get("unnecessary_actions")):
                             print("Status dispatch",measurement,flush=True)
                             raise RuntimeError("Missing, late or unexpected host tool")

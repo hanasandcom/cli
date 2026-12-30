@@ -750,8 +750,9 @@ fn exchange(
             "prompt_complete" => {
                 stream.usage(&e);
                 stream.meta(
-                    e["modelName"]
+                    e["metrics"]["servedModel"]
                         .as_str()
+                        .or_else(|| e["modelName"].as_str())
                         .or(e["model"].as_str())
                         .or(e["clientName"].as_str())
                         .unwrap_or(&chosen),

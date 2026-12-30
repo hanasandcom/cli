@@ -25,7 +25,7 @@ folder = root / "acceptance" / version
 folder.mkdir(parents=True, exist_ok=True)
 metrics = folder / "metrics.jsonl"
 suite = hashlib.sha256()
-for path in ("inference.py","inference-host.mjs","cases115.py"):
+for path in ("inference.py","inference-host.mjs","cases115.py","rotation.py"):
     suite.update(Path(__file__).with_name(path).read_bytes())
 key = suite.hexdigest()
 def load():
@@ -49,6 +49,8 @@ if len(missing) != 10:
     raise SystemExit("Expected exactly 10 release cases")
 
 if "--verify" not in sys.argv:
+    if version == '0.1.232':
+        raise SystemExit("The ten requests for 232 were reserved by the paired generation benchmark.")
     if metrics.exists():
         raise SystemExit("Existing rotation. Use --verify to inspect results without new requests.")
     # Check the local runner before consuming the one permitted rotation.

@@ -40,6 +40,14 @@ class RotationTests(unittest.TestCase):
                 self.assertIn("read_1", selected)
                 self.assertEqual(inference.cases["live_status_1"][0], "hvordan går det med inspur")
 
+    def test_verified_compact_rotation(self):
+        import inference
+        for n in range(232,242):
+            v=f"0.1.{n}"
+            group=release_cases(inference.conversations(v), v)
+            for kind in ["explain_", "live_status_", "read_"]:
+                self.assertEqual(sum(name.startswith(kind) for name in group),1)
+
     def test_all_rejected_before_reading_binary(self):
         result = subprocess.run(
             [sys.executable, "-B", str(Path(__file__).with_name("reliability.py")),
