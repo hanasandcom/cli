@@ -376,7 +376,10 @@ fn measured_stream_latency() {
     assert_eq!(routing_cost(true, Some(short), total), total);
 }
 fn latency_sample(previous: u64, ms: u64, complex: bool) -> u64 {
-    if !complex && ms >= 2000 && previous < 2000 {
+    if !complex && (1000..2000).contains(&ms) && previous < 1000 {
+        // Favor a healthy peer on the next turn, before a two-second stall.
+        (previous + ms * 3) / 4
+    } else if !complex && ms >= 2000 && previous < 2000 {
         ms
     } else if !complex && ms < 2000 && previous >= 2000 {
         (previous + ms * 3) / 4
@@ -386,6 +389,8 @@ fn latency_sample(previous: u64, ms: u64, complex: bool) -> u64 {
 }
 #[test]
 fn slow_interactive_peer_loses_priority() {
+    assert_eq!(latency_sample(200, 1400, false), 1100);
+    assert_eq!(latency_sample(200, 1400, true), 500);
     assert_eq!(latency_sample(300, 3000, false), 3000);
     assert!(latency_sample(3000, 300, false) < 2000);
     assert_eq!(latency_sample(300, 3000, true), 975);
