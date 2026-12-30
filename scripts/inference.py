@@ -242,9 +242,9 @@ def conversations(version):
         for n,(question,expected) in enumerate(explanations):
             del prompts[f"other_{n}"]
             prompts[f"explain_{n}"] = ([],question,expected)
-    if version in ("0.1.234", "0.1.235", "0.1.236", "0.1.247", "0.1.248", "0.1.249", "0.1.250"):
+    if version in ("0.1.234", "0.1.235", "0.1.236", "0.1.247", "0.1.248", "0.1.249", "0.1.250", "0.1.253", "0.1.254", "0.1.255"):
         for n in range(5):
-            del prompts[f"next_{n}"]
+            del prompts[("decision_" if int(version.split(".")[-1])>=253 else "next_")+str(n)]
             prompts[f"q4_{n}"] = ([], "Explain to a beginner in 90 to 130 words how DNS caching works. Include the role of a resolver, an example with a TTL of 300 seconds, why a site may still use an old IP after a change, and what happens after expiry. Use plain English, no code.", r"(?s)(?=.*resolver)(?=.*300)(?=.*(?:expire|expiry|expires|expiration|TTL))")
     if int(version.split(".")[-1]) >= 252:
         for n, phrase in enumerate(["morning light over the hills", "the quick brown fox jumps over the lazy dog",

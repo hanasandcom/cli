@@ -1,4 +1,5 @@
 [
+  ["0.1.253", "Measure isolated single-stream 0.6B decoding inside the ten-case rotation."],
   ["0.1.252", "Switch simple requests to a verified 0.6B response and measure the actual serving model."],
   ["0.1.251", "Report first-text and tool deadline hits alongside measured model throughput."],
   ["0.1.250", "Shift interactive work away from slowing peers before the two-second deadline."],
