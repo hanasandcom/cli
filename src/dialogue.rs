@@ -94,6 +94,9 @@ pub fn hints(history: &[Message]) -> String {
     }
     let mut hint=String::from("\nInterpret the latest turn in context. Informal fragments, omitted verbs, misspellings and mixed Norwegian/English are normal. Infer the intended question without correcting the user. Preserve literal identifiers. Follow explicit language preferences, otherwise use the language of the latest substantive request. Resolve intent silently and respond to the user directly.");
     let deep = crate::intent::deep_request(text);
+    if !deep && text.split_whitespace().count() <= 7 && history.len() <= 2 {
+        hint.push_str(" Infer the smallest useful response. Distinguish current state from general knowledge. For a live status question inspect only the named resource with an authorized read. Never interpret a question as permission to change it.");
+    }
     if deep {
         hint.push_str(" For this investigation or multi-step task, order observations by time, separate coincident deployments from proven causes, compare plausible causes with direct evidence, check dependencies and validate the outcome. Report only decisions, results and remaining uncertainty.");
     } else if history.len() > 2 && text.split_whitespace().count() <= 4 {
