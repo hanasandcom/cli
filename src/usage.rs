@@ -147,6 +147,42 @@ pub fn reserve(preferred: String, failed: Option<&str>, complex: bool) -> Slot {
     *state.busy.entry(model.clone()).or_default() += cost;
     Slot(model, cost)
 }
+pub fn needs_reasoning(messages: &Value, input: u64) -> bool {
+    if !complex(messages, input) {
+        return false;
+    }
+    let Some(turns) = messages.as_array() else {
+        return true;
+    };
+    let Some(receipt) = turns
+        .last()
+        .and_then(|m| m["content"].as_str())
+        .filter(|s| s.starts_with("Local result"))
+    else {
+        return true;
+    };
+    input >= 4096
+        || receipt.len() > 420
+        || receipt.contains("```")
+        || !crate::chat::diagnostics(receipt).is_empty()
+        || turns
+            .iter()
+            .rev()
+            .find(|m| {
+                m["role"] == "user"
+                    && m["content"]
+                        .as_str()
+                        .is_some_and(|s| !s.starts_with("Local result"))
+            })
+            .and_then(|m| m["content"].as_str())
+            .is_none_or(|s| s.len() > 420 || s.contains("```") || crate::intent::deep_request(s))
+}
+#[test]
+fn receipt_budget_tracks_user() {
+    let m = serde_json::json!([{"role":"user","content":"list files"},{"role":"user","content":"Local result: ok"}]);
+    assert!(!needs_reasoning(&m, 100));
+    assert!(needs_reasoning(&m, 5000));
+}
 pub fn complex(messages: &Value, input: u64) -> bool {
     let latest = messages
         .as_array()

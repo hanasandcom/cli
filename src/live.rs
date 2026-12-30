@@ -563,7 +563,7 @@ fn exchange(
                     InferenceRoute {
                         worker: &chosen,
                         explicit,
-                        advanced: complex,
+                        advanced: crate::usage::needs_reasoning(messages, estimate),
                     },
                 )?;
                 let frame = if let Some(key) = proof {
