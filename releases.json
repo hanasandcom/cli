@@ -7,7 +7,6 @@
   ["0.1.215", "Reduce first turn protocol overhead while retaining tool schemas and user policy."],
   ["0.1.214", "Keep single inspections out of plan and delegation workflows."],
   ["0.1.213", "Select a scoped first read for implied live status requests."],
-  ["0.1.212", "Trace submission, inference and first observed execution separately."],
   ["0.1.211", "Respect cancellation before fallback, balance warm model routing and recover exact topic references."],
   ["0.1.207", "Prefer current file references and suppress stale project hints on target changes."],
   ["0.1.206", "Reconstruct symptom timelines and distinguish correlation from cause."],
