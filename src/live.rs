@@ -477,7 +477,7 @@ fn exchange(
     let mut last = Instant::now();
     let mut first_token = None;
     let mut first_delta = None;
-    let mut progress = String::new();
+    let mut progress = std::collections::BTreeMap::new();
     loop {
         stream.send(String::new())?;
         if !sent && last.elapsed() >= Duration::from_secs(12) {
@@ -692,13 +692,13 @@ fn exchange(
                 };
                 let name = e["toolTargetName"].as_str().unwrap_or("");
                 let line = format!("◇ {label} {name} · {state}");
-                if progress != line && !(inventory && state == "completed") {
+                let id = e["toolId"].as_str().unwrap_or("");
+                if !(inventory && state == "completed") && new_progress(&mut progress, id, &line) {
                     if inventory {
                         stream.send(format!("\0{label}…"))?;
                     } else {
                         stream.send(format!("\0{line}\n"))?;
                     }
-                    progress = line;
                 }
                 if let Some(rows) = e["toolTargets"].as_array() {
                     let all = output
@@ -906,4 +906,30 @@ fn retry_stops_on_cancel_or_auth() {
     );
     assert!(r.is_err());
     assert_eq!(tries, 2);
+}
+
+// Parallel reads may interleave identical labels. Deduplicate per call without
+// retaining an unbounded progress log for a long session.
+fn new_progress(
+    seen: &mut std::collections::BTreeMap<String, String>,
+    id: &str,
+    line: &str,
+) -> bool {
+    if seen.get(id).is_some_and(|last| last == line) {
+        return false;
+    }
+    if id.len() <= 256 && line.len() <= 1024 && (seen.len() < 128 || seen.contains_key(id)) {
+        seen.insert(id.to_owned(), line.to_owned());
+    }
+    true
+}
+#[test]
+fn parallel_tool_receipts_are_independent() {
+    let mut seen = std::collections::BTreeMap::new();
+    assert!(new_progress(&mut seen, "a", "running"));
+    assert!(new_progress(&mut seen, "b", "running"));
+    assert!(!new_progress(&mut seen, "a", "running"));
+    assert!(new_progress(&mut seen, "a", "completed"));
+    assert!(new_progress(&mut seen, "b", "failed"));
+    assert!(!new_progress(&mut seen, "a", "completed"));
 }
