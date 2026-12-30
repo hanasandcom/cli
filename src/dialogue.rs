@@ -93,9 +93,10 @@ pub fn hints(history: &[Message]) -> String {
         return String::new();
     }
     let mut hint=String::from("\nInterpret the latest turn in context. Informal fragments, omitted verbs, misspellings and mixed Norwegian/English are normal. Infer the intended question without correcting the user. Preserve literal identifiers. Follow explicit language preferences, otherwise use the language of the latest substantive request. Resolve intent silently and respond to the user directly.");
-    if crate::intent::deep_request(text) {
+    let deep = crate::intent::deep_request(text);
+    if deep {
         hint.push_str(" For this investigation or multi-step task, order observations by time, separate coincident deployments from proven causes, compare plausible causes with direct evidence, check dependencies and validate the outcome. Report only decisions, results and remaining uncertainty.");
-    } else if text.split_whitespace().count() <= 4 {
+    } else if history.len() > 2 && text.split_whitespace().count() <= 4 {
         hint.push_str(" Resolve omitted subjects and verbs independently from the nearest compatible exchange. A symptom asks for diagnosis, a challenge asks for reasoning. Neither implies permission to change state. A fragment cannot by itself grant access, change an identifier or revive a cancelled action.");
     }
     if matches!(
@@ -103,6 +104,9 @@ pub fn hints(history: &[Message]) -> String {
         "continue" | "resume" | "keep going" | "fortsett" | "fortsett videre"
     ) {
         hint.push_str(" Resume only unfinished work within the last authorized goal. Check recorded results before repeating steps. If finished, report completion, without starting another task.");
+    }
+    if !deep {
+        hint.push_str(" For a clear single operation, issue the minimal authorized call now. If evidence conflicts, verify the disputed fact before expanding the investigation.");
     }
     if history.len() > 2 && contrast(text) {
         hint.push_str(" A request for the other item explicitly excludes the most recently focused subject. Identify the established pair in prior turns, switch to the remaining member, then retrieve only that member's requested attribute. Preserve exact identifiers. If the pair or focus is unclear, ask which one.");
@@ -201,7 +205,7 @@ pub fn concise_protocol(system: &mut String) {
             let entry = if line.starts_with("For performance requests") {
                 "Benchmark read-only local workloads only. Never benchmark changes, deployments or external requests."
             } else if line.starts_with("For large files use") {
-                "Use small exact edits. Never overwrite an existing file without reading it first."
+                "Create missing files only. Read before edits. Use exact replacements, old empty for an empty file."
             } else {
                 line
             };
