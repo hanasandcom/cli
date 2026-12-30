@@ -69,7 +69,7 @@ for await (const line of createInterface({input:process.stdin})) {
     await new Promise(resolve => {
         pending = {turn,resolve,extra:0,text:'',start:performance.now()}
         socket.send(JSON.stringify({type:'prompt_request',conversationId,assistantMessageId:turn,
-            clientName:'hanasand-inspur',scene3d:false,localActions:statusCase ? undefined : true,temperature:0.25,priority:'normal',
+            clientName:'hanasand-inspur',inferenceTier:'auto',explicitClient:false,scene3d:false,localActions:statusCase ? undefined : true,temperature:0.25,priority:'normal',
             messages:messages.map(({role,content})=>({role,content}))}))
     })
 }

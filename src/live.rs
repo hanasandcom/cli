@@ -219,6 +219,12 @@ fn continuation(messages: &mut Value, prefix: &str, visible: Option<bool>, effec
     items.push(json!({"role":"user","content":"Continue the interrupted answer exactly where it stopped. Only send remaining text. Do not repeat prior text, call tools or take any action."}));
     true
 }
+#[derive(Clone, Copy)]
+struct InferenceRoute<'a> {
+    worker: &'a str,
+    explicit: bool,
+    advanced: bool,
+}
 fn prompt_frame(
     messages: &Value,
     id: &str,
@@ -226,7 +232,7 @@ fn prompt_frame(
     scene: bool,
     local: bool,
     recovery: bool,
-    chosen: &str,
+    route: InferenceRoute<'_>,
 ) -> Result<String> {
     #[derive(serde::Serialize)]
     #[serde(rename_all = "camelCase")]
@@ -245,6 +251,8 @@ fn prompt_frame(
         recover_response: Option<bool>,
         #[serde(skip_serializing_if = "Option::is_none")]
         client_name: Option<&'a str>,
+        inference_tier: &'static str,
+        explicit_client: bool,
     }
     Ok(serde_json::to_string(&Prompt {
         kind: "prompt_request",
@@ -256,7 +264,9 @@ fn prompt_frame(
         temperature: 0.25,
         local_actions: local.then_some(true),
         recover_response: recovery.then_some(true),
-        client_name: (!chosen.is_empty()).then_some(chosen),
+        client_name: (!route.worker.is_empty()).then_some(route.worker),
+        inference_tier: if route.advanced { "advanced" } else { "auto" },
+        explicit_client: route.explicit && !route.worker.is_empty(),
     })?)
 }
 #[test]
@@ -264,7 +274,20 @@ fn wire_fields() {
     let h = json!([{"role":"user","content":"u see the inspur server"}]);
     let frame = |local, name| {
         serde_json::from_str::<Value>(
-            &prompt_frame(&h, "chat", "turn", false, local, false, name).unwrap(),
+            &prompt_frame(
+                &h,
+                "chat",
+                "turn",
+                false,
+                local,
+                false,
+                InferenceRoute {
+                    worker: name,
+                    explicit: false,
+                    advanced: false,
+                },
+            )
+            .unwrap(),
         )
         .unwrap()
     };
@@ -272,10 +295,27 @@ fn wire_fields() {
     assert!(regular.get("localActions").is_none() && regular.get("clientName").is_none());
     assert!(regular.get("recoverResponse").is_none());
     let recovery: Value = serde_json::from_str(
-        &prompt_frame(&h, "chat", "turn", false, true, true, "target").unwrap(),
+        &prompt_frame(
+            &h,
+            "chat",
+            "turn",
+            false,
+            true,
+            true,
+            InferenceRoute {
+                worker: "target",
+                explicit: true,
+                advanced: true,
+            },
+        )
+        .unwrap(),
     )
     .unwrap();
     assert_eq!(recovery["recoverResponse"], true);
+    assert_eq!(recovery["inferenceTier"], "advanced");
+    assert_eq!(recovery["explicitClient"], true);
+    assert_eq!(regular["inferenceTier"], "auto");
+    assert_eq!(regular["explicitClient"], false);
     let terminal = frame(crate::intent::local(&h), "target");
     assert_eq!(terminal["messages"], h);
     assert_eq!(terminal["localActions"], true);
@@ -402,6 +442,7 @@ fn exchange(
     };
     let estimate = crate::usage::estimate(messages);
     let complex = crate::usage::complex(messages, estimate);
+    let explicit = !preferred.is_empty() && preferred != "auto" && alternate.is_none();
     let slot = crate::usage::reserve(
         preferred,
         match &alternate {
@@ -502,7 +543,11 @@ fn exchange(
                     scene,
                     local,
                     matches!(alternate, Some(Route::Resume(_))),
-                    &chosen,
+                    InferenceRoute {
+                        worker: &chosen,
+                        explicit,
+                        advanced: complex,
+                    },
                 )?;
                 let frame = if let Some(key) = proof {
                     key.envelope(
@@ -530,6 +575,7 @@ fn exchange(
         match kind {
             "prompt_error"
                 if retry
+                    && !explicit
                     && !effects
                     && output.content.is_empty()
                     && unavailable(e["error"].as_str().unwrap_or_default())
