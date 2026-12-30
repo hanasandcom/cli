@@ -1,3 +1,4 @@
+mod pool;
 use crate::{chat::Message, guest, printable};
 use anyhow::{bail, ensure, Result};
 use serde_json::{json, Value};
@@ -384,47 +385,65 @@ fn exchange(
     };
     let device = anonymous.then(guest::device_id);
     let proof = anonymous.then(guest::Proof::current).transpose()?;
-    let mut ws = connect_retry(
-        || {
-            use std::net::{TcpStream, ToSocketAddrs};
-            let mut addresses: Vec<_> = ("api.hanasand.com", 443).to_socket_addrs()?.collect();
-            addresses.sort_by_key(|addr| addr.is_ipv6());
-            let tcp = addresses
-                .into_iter()
-                .find_map(|a| TcpStream::connect_timeout(&a, Duration::from_secs(3)).ok())
-                .ok_or_else(|| anyhow::anyhow!("Could not reach the AI service"))?;
-            tcp.set_nodelay(true)?;
-            tcp.set_read_timeout(Some(Duration::from_secs(10)))?;
-            tcp.set_write_timeout(Some(Duration::from_secs(10)))?;
-            use tungstenite::client::IntoClientRequest;
-            let mut request = url.into_client_request()?;
-            if let Some(id) = &device {
-                request
-                    .headers_mut()
-                    .insert("x-hanasand-device", id.parse()?);
-            }
-            if let Some(key) = proof {
-                request
-                    .headers_mut()
-                    .insert("x-hanasand-guest-key", key.public().parse()?);
-            }
-            let (ws, _) = client_tls(request, tcp).map_err(|e| match e {
-                tungstenite::HandshakeError::Failure(e) => anyhow::Error::new(e),
-                _ => anyhow::anyhow!("WebSocket handshake interrupted"),
-            })?;
-            Ok(ws)
-        },
-        || stream.send(String::new()),
-    )?;
-    let socket = match ws.get_mut() {
-        MaybeTlsStream::Rustls(t) => t.get_mut(),
-        MaybeTlsStream::Plain(t) => t,
-        _ => bail!("Unsupported connection"),
+    let auth = (!anonymous)
+        .then(crate::auth::socket_auth)
+        .transpose()?
+        .map(|a| a.to_string());
+    let scope = auth
+        .as_deref()
+        .filter(|_| !scene && reconnect && alternate.is_none() && !id.is_empty())
+        .map(|a| pool::Scope::new(&id, a));
+    let fresh = || -> Result<pool::Socket> {
+        stream.send(String::new())?;
+        let mut ws = connect_retry(
+            || {
+                use std::net::{TcpStream, ToSocketAddrs};
+                let mut addresses: Vec<_> = ("api.hanasand.com", 443).to_socket_addrs()?.collect();
+                addresses.sort_by_key(|addr| addr.is_ipv6());
+                let tcp = addresses
+                    .into_iter()
+                    .find_map(|a| TcpStream::connect_timeout(&a, Duration::from_secs(3)).ok())
+                    .ok_or_else(|| anyhow::anyhow!("Could not reach the AI service"))?;
+                tcp.set_nodelay(true)?;
+                tcp.set_read_timeout(Some(Duration::from_secs(10)))?;
+                tcp.set_write_timeout(Some(Duration::from_secs(10)))?;
+                use tungstenite::client::IntoClientRequest;
+                let mut request = url.into_client_request()?;
+                if let Some(id) = &device {
+                    request
+                        .headers_mut()
+                        .insert("x-hanasand-device", id.parse()?);
+                }
+                if let Some(key) = proof {
+                    request
+                        .headers_mut()
+                        .insert("x-hanasand-guest-key", key.public().parse()?);
+                }
+                let (ws, _) = client_tls(request, tcp).map_err(|e| match e {
+                    tungstenite::HandshakeError::Failure(e) => anyhow::Error::new(e),
+                    _ => anyhow::anyhow!("WebSocket handshake interrupted"),
+                })?;
+                Ok(ws)
+            },
+            || stream.send(String::new()),
+        )?;
+        let socket = match ws.get_mut() {
+            MaybeTlsStream::Rustls(t) => t.get_mut(),
+            MaybeTlsStream::Plain(t) => t,
+            _ => bail!("Unsupported connection"),
+        };
+        socket.set_read_timeout(Some(Duration::from_millis(500)))?;
+        Ok(ws)
     };
-    socket.set_read_timeout(Some(Duration::from_millis(500)))?;
-    if !anonymous {
-        ws.send(Frame::text(crate::auth::socket_auth()?.to_string()))?;
-    }
+    // Authenticate again even on a warm transport. No prompt leaves the
+    // client before a new auth_ok. Only the auth write can fall back here.
+    let (mut ws, reused) = pool::connect(scope.as_ref().and_then(pool::take), fresh, |ws| {
+        stream.send(String::new())?;
+        if let Some(a) = &auth {
+            ws.send(Frame::text(a.clone()))?;
+        }
+        Ok(())
+    })?;
     let turn = Uuid::new_v4().to_string();
     let mut sent = false;
     let retry = alternate.is_none() && reconnect;
@@ -559,7 +578,20 @@ fn exchange(
                 } else {
                     body
                 };
-                ws.send(Frame::text(frame))?;
+                ensure!(!crate::interrupt::cancelled(), "Cancelled");
+                if let Some(expected) = &auth {
+                    ensure!(
+                        crate::auth::socket_auth()?.to_string() == *expected,
+                        "Session changed. Retry."
+                    );
+                }
+                if let Err(e) = ws.send(Frame::text(frame)) {
+                    fence.blocked |= reused;
+                    return Err(e.into());
+                }
+                // A warm connection can disappear after an ambiguous send.
+                // Do not retry that turn merely because no output arrived.
+                fence.started |= reused;
                 crate::latency::mark("sent");
                 sent = true;
                 first_token = Some(Instant::now());
@@ -769,7 +801,11 @@ fn exchange(
                     output.prepared_read = prepared_read.map(Box::new);
                 }
                 crate::usage::record(&e, &chosen, estimate, &output.content);
-                let _ = ws.close(None);
+                if let Some(scope) = scope.filter(|_| !crate::interrupt::cancelled()) {
+                    pool::park(scope, ws);
+                } else {
+                    let _ = ws.close(None);
+                }
                 return Ok(Some(output));
             }
             _ => {}
