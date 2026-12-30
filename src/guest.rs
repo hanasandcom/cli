@@ -215,7 +215,7 @@ pub fn acquire() -> Result<File> {
     Ok(file)
 }
 pub enum Update {
-    Usage(u64, u64),
+    Usage(u64, u64, Option<f64>),
     Text(String),
     Meta(String, String),
     Draft(crate::chat::Message, u64),
@@ -231,6 +231,7 @@ impl Stream {
         let _ = self.0.send(Update::Usage(
             event["contextTokens"].as_u64().unwrap_or_default(),
             event["contextMaxTokens"].as_u64().unwrap_or_default(),
+            crate::usage::decode_rate(event),
         ));
     }
     pub fn meta(&self, model: &str, summary: &str) {
@@ -317,7 +318,10 @@ pub fn wait<T: Send + 'static>(
             last_draw = std::time::Instant::now();
         }
         match rx.recv_timeout(timeout) {
-            Ok(Update::Usage(used, limit)) if foreground => crate::ui::context(used, limit),
+            Ok(Update::Usage(used, limit, rate)) if foreground => {
+                crate::ui::context(used, limit);
+                renderer.measured = rate;
+            }
             Ok(Update::Meta(model, summary)) if foreground => crate::ui::info(&model, &summary),
             Ok(Update::Draft(m, attempt))
                 if foreground && matches!(resume, crate::viewer::Resume::Fresh) =>
@@ -350,7 +354,7 @@ pub fn wait<T: Send + 'static>(
             _ => {}
         }
     }
-    if !pending.is_empty() {
+    if !pending.is_empty() || (PRINTED.get() && renderer.measured.is_some()) {
         renderer.push(&pending, start);
     }
     drop(alive);

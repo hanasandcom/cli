@@ -335,6 +335,20 @@ pub fn restore_model(model: String) {
 pub fn selected() -> String {
     SESSION.lock().unwrap().selected.clone()
 }
+pub fn decode_rate(event: &Value) -> Option<f64> {
+    let m = &event["metrics"];
+    if m["generatedTokens"].as_u64()? < 2 {
+        return None;
+    }
+    m["decodeTps"].as_f64().filter(|n| n.is_finite() && *n > 0.)
+}
+#[test]
+fn measured_rate_excludes_single_decisions() {
+    let m = |n| serde_json::json!({"metrics":{"generatedTokens":n,"decodeTps":155.5}});
+    assert_eq!(decode_rate(&m(1)), None);
+    assert_eq!(decode_rate(&m(100)), Some(155.5));
+    assert_eq!(decode_rate(&Value::Null), None);
+}
 fn tokens(v: &Value, key: &str, alt: &str, estimate: u64) -> (u64, bool) {
     for parent in [&v["usage"], v] {
         for k in [key, alt] {
@@ -347,7 +361,8 @@ fn tokens(v: &Value, key: &str, alt: &str, estimate: u64) -> (u64, bool) {
 }
 impl Session {
     fn add(&mut self, event: &Value, chosen: &str, input: u64, answer: &str) {
-        let model = name(&event["clientName"])
+        let model = name(&event["metrics"]["servedModel"])
+            .or_else(|| name(&event["clientName"]))
             .or_else(|| name(&event["modelName"]))
             .or_else(|| name(&event["model"]))
             .unwrap_or(if chosen.is_empty() { "auto" } else { chosen });

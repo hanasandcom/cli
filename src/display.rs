@@ -115,6 +115,7 @@ pub fn markdown(text: &str) {
 }
 #[derive(Default)]
 pub struct Renderer {
+    pub measured: Option<f64>,
     pending: String,
     code: bool,
     rows: usize,
@@ -148,7 +149,10 @@ impl Renderer {
         let plain = strip_ansi(&rendered);
         let count = self.chars.div_ceil(4);
         let rate = count as f64 / self.first.unwrap().elapsed().as_secs_f64().max(0.25);
-        let status = format!("({rate:.0} tok/s | {:.1}s)", start.elapsed().as_secs_f64());
+        let speed = self
+            .measured
+            .map_or_else(|| format!("~{rate:.0}"), |v| format!("{v:.0}"));
+        let status = format!("({speed} tok/s | {:.1}s)", start.elapsed().as_secs_f64());
         print!("{rendered}  {}", paint("90", &status));
         self.rows = plain
             .width()

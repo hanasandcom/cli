@@ -41,7 +41,9 @@ class RotationTests(unittest.TestCase):
                 self.assertEqual(inference.cases["live_status_1"][0], "hvordan går det med inspur")
 
     def test_verified_compact_rotation(self):
-        import inference
+        from unittest.mock import patch
+        with patch.object(sys, "argv", ["inference.py", "0.1.233/hanasand"]):
+            import inference
         for n in range(232,242):
             v=f"0.1.{n}"
             group=release_cases(inference.conversations(v), v)
