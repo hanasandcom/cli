@@ -169,6 +169,43 @@ pub fn reserve(preferred: String, failed: Option<&str>, complex: bool, conversat
     *state.busy.entry(model.clone()).or_default() += cost;
     Slot(model, cost)
 }
+// A repeated question following a reply or a repeated broken proposal merits
+// a stronger model. Do not replay a tool, or promote quoted assistant text.
+fn unresolved(messages: &Value) -> bool {
+    let Some(turns) = messages.as_array() else {
+        return false;
+    };
+    let [.., previous, reply, current] = turns else {
+        return false;
+    };
+    if previous["role"] != "user" || reply["role"] != "assistant" || current["role"] != "user" {
+        return false;
+    }
+    let (Some(first), Some(last), Some(answer)) = (
+        previous["content"].as_str(),
+        current["content"].as_str(),
+        reply["content"].as_str(),
+    ) else {
+        return false;
+    };
+    if answer.trim().is_empty()
+        || last.len() > 2048
+        || first.len() > 2048
+        || first.starts_with("Local result")
+    {
+        return false;
+    }
+    let normalize = |s: &str| s.trim().trim_end_matches(['?', '!', '.']).to_lowercase();
+    last.split_whitespace().count() >= 3 && normalize(first) == normalize(last)
+}
+#[test]
+fn repeat_after_reply_promotes_reasoning_only() {
+    let m = |question: &str| serde_json::json!([{"role":"user","content":"Hva betyr dette?"},{"role":"assistant","content":"Uklart."},{"role":"user","content":question}]);
+    assert!(needs_reasoning(&m("hva betyr dette"), 34));
+    assert!(!unresolved(&m("ja")));
+    assert!(!unresolved(&m("Hva betyr det andre?")));
+    assert_eq!(reasoning_budget(&m("Hva betyr dette?"), 32), 2048);
+}
 pub fn reasoning_budget(messages: &Value, input: u64) -> u64 {
     let Some(text) = messages
         .as_array()
@@ -177,7 +214,11 @@ pub fn reasoning_budget(messages: &Value, input: u64) -> u64 {
     else {
         return 2048;
     };
-    if crate::intent::deep_request(text) || text.contains("```") || text.len() > 1600 {
+    if unresolved(messages)
+        || crate::intent::deep_request(text)
+        || text.contains("```")
+        || text.len() > 1600
+    {
         return 2048;
     }
     if input >= 4096 || text.len() > 420 {
@@ -196,6 +237,9 @@ fn bounded_reasoning() {
     assert_eq!(reasoning_budget(&m("debug a race condition"), 100), 2048);
 }
 pub fn needs_reasoning(messages: &Value, input: u64) -> bool {
+    if unresolved(messages) {
+        return true;
+    }
     if !complex(messages, input) {
         return false;
     }
