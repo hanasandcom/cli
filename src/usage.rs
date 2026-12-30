@@ -205,7 +205,10 @@ fn unresolved(messages: &Value) -> bool {
             .join(" ")
             .to_lowercase()
     };
-    last.split_whitespace().count() >= 3 && normalize(first) == normalize(last)
+    let words = last.split_whitespace().count();
+    (words >= 3
+        || (words == 2 && (first.trim_end().ends_with('?') || last.trim_end().ends_with('?'))))
+        && normalize(first) == normalize(last)
 }
 #[test]
 fn repeat_after_reply_promotes_reasoning_only() {
@@ -724,4 +727,12 @@ fn warm_peer_does_not_hide_unmeasured_capacity() {
     assert_eq!(choose(&state, "auto".into(), false), "a");
     state.latency.insert("b".into(), [Some(90), None]);
     assert_eq!(choose(&state, "auto".into(), false), "b");
+}
+
+#[test]
+fn escalate_short_unresolved_questions() {
+    let again = |s: &str| serde_json::json!([{"role":"user","content":s},{"role":"assistant","content":"Could you clarify?"},{"role":"user","content":s}]);
+    assert!(unresolved(&again("Og nord?")));
+    assert!(!unresolved(&again("do it")));
+    assert!(!unresolved(&again("ok")));
 }
