@@ -210,6 +210,14 @@ impl Line {
         self.live.as_ref().is_some_and(|live| live.editor.enabled())
     }
 
+    fn local_draft(&self) -> bool {
+        !self.restored
+            && self.picker.is_none()
+            && self.history_draft.is_none()
+            && (3..=2048).contains(&self.text.len())
+            && !self.palette()
+    }
+
     fn wait(&self) -> Duration {
         if self.sync_enabled() {
             TICK
@@ -431,10 +439,14 @@ fn read_prompt(prompt: &str, account: Option<&str>) -> Result<String> {
     let mut at = PAST.with_borrow(Vec::len);
     let mut line = account.map(Line::chat).unwrap_or_default();
     let mut row = line.render(prompt, 0, recall)?;
+    let mut typing = false;
     loop {
         if let Some(account) = account {
-            if !event::poll(line.wait())? {
+            if !event::poll(if typing { TICK } else { line.wait() })? {
                 let changed = line.poll();
+                if std::mem::take(&mut typing) && line.local_draft() && !crate::remote::active() {
+                    crate::project::prepare_paths(&line.value());
+                }
                 let mut messages = Vec::new();
                 if line.notices_due() {
                     messages = crate::dev::notices();
@@ -585,6 +597,7 @@ fn read_prompt(prompt: &str, account: Option<&str>) -> Result<String> {
             Event::Resize(..) => {}
             _ => {}
         }
+        typing = recall && line.local_draft();
         // Batch ordinary key bursts on terminals without bracketed paste.
         if !event::poll(Duration::ZERO)? {
             line.poll();
@@ -629,6 +642,24 @@ mod tests {
         assert!(!line.value().contains('\x1b'));
         assert!(line.apply_remote(""));
         assert_eq!(line.cursor, 0);
+    }
+
+    #[test]
+    fn only_local_draft_text_is_eligible_for_path_ranking() {
+        let mut line = Line::default();
+        line.insert("which module?");
+        assert!(line.local_draft());
+        line.history_draft = Some((String::new(), false));
+        assert!(!line.local_draft());
+        line.history_draft = None;
+        line.picker = Some(Box::default());
+        assert!(!line.local_draft());
+        line.picker = None;
+        line.apply_remote("remote");
+        assert!(!line.local_draft());
+        line.clear();
+        line.insert("/login");
+        assert!(!line.local_draft());
     }
 
     #[test]
