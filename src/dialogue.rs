@@ -266,6 +266,9 @@ fn contrast(text: &str) -> bool {
                 | ("det", "andre")
                 | ("de", "andre")
                 | ("the", "alternative")
+                | ("the", "remaining")
+                | ("den", "gjenværende")
+                | ("det", "gjenværende")
         ) {
             return true;
         }
@@ -296,7 +299,10 @@ pub fn contrast_focus(history: &[Message]) -> Option<String> {
         || q.len() > 200
         || (!q.ends_with('?')
             && !q.to_lowercase().starts_with("actually ")
-            && !q.to_lowercase().starts_with("mente "))
+            && !q.to_lowercase().starts_with("mente ")
+            && !q.to_lowercase().starts_with("jeg mente ")
+            && !q.to_lowercase().starts_with("nei, ")
+            && !q.to_lowercase().starts_with("i meant "))
         || !contrast(q)
         || q.split_whitespace().any(|w| {
             matches!(
@@ -354,6 +360,12 @@ pub fn contrast_focus(history: &[Message]) -> Option<String> {
                         | "har"
                         | "hva"
                         | "først"
+                        | "let's"
+                        | "discuss"
+                        | "snakk"
+                        | "snakke"
+                        | "første"
+                        | "gjelder"
                 )
             })
     }
@@ -365,6 +377,24 @@ pub fn contrast_focus(history: &[Message]) -> Option<String> {
         return None;
     }
     matches.into_iter().next()
+}
+#[test]
+fn correction_fragments_preserve_authority() {
+    let query = |text: &str| {
+        contrast_focus(&[
+            Message::new("user", "Nord er 12. Sør er 15.".into()),
+            Message::new("user", "Snakk om nord først.".into()),
+            Message::new("user", text.into()),
+        ])
+    };
+    for text in [
+        "nei, den andre",
+        "jeg mente den gjenværende",
+        "I meant the remaining one",
+    ] {
+        assert_eq!(query(text).as_deref(), Some("nord"));
+    }
+    assert_eq!(query("nei, slett den andre"), None);
 }
 #[test]
 fn contrast_uses_actual_discussion() {
