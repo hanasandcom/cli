@@ -289,14 +289,20 @@ fn apply(action: Action) -> Result<String> {
         if start.is_none() && count.is_none() && data.len() <= MAX_OUTPUT {
             return Ok(data);
         }
+        let hints = if start.is_none() && count.is_none() && data.len() > MAX_OUTPUT {
+            declaration_index(&data)
+        } else {
+            String::new()
+        };
+        let budget = MAX_OUTPUT - hints.len();
         let first = start.unwrap_or(1).max(1);
         let mut out = String::new();
         for (i, line) in data.lines().enumerate().skip(first - 1) {
-            if i + 1 - first >= count.unwrap_or(usize::MAX) || out.len() > MAX_OUTPUT - 128 {
+            if i + 1 - first >= count.unwrap_or(usize::MAX) || out.len() > budget - 128 {
                 out.push_str(&format!("[next offset {}]", i + 1));
                 break;
             }
-            let cap = MAX_OUTPUT - 64 - out.len();
+            let cap = budget - 64 - out.len();
             out.push_str(&format!(
                 "{}: {}\n",
                 i + 1,
@@ -308,7 +314,7 @@ fn apply(action: Action) -> Result<String> {
         }
         ensure!(!out.is_empty(), "No lines in range");
         if start.is_none() && count.is_none() && out.contains("[next offset") {
-            out.insert_str(0, &declaration_index(&data));
+            out.insert_str(0, &hints);
         }
         Ok(out)
     }
@@ -316,6 +322,12 @@ fn apply(action: Action) -> Result<String> {
 
 fn declaration_index(data: &str) -> String {
     let mut items = Vec::new();
+    let mut tail = std::collections::VecDeque::new();
+    let mut total = 0;
+    let mut matches = Vec::new();
+    let goal = crate::goal::active()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
     for (i, line) in data.lines().enumerate() {
         if let Some(name) = [
             "def ",
@@ -325,9 +337,23 @@ fn declaration_index(data: &str) -> String {
             "pub fn ",
             "function ",
             "export function ",
+            "export async function ",
+            "export class ",
+            "export const ",
+            "pub struct ",
+            "struct ",
+            "enum ",
+            "pub enum ",
+            "pub async fn ",
+            "impl ",
+            "func ",
+            "interface ",
+            "type ",
+            "export interface ",
+            "export type ",
         ]
         .iter()
-        .find_map(|prefix| line.strip_prefix(prefix))
+        .find_map(|prefix| line.trim_start().strip_prefix(prefix))
         {
             let symbol: String = name
                 .chars()
@@ -335,17 +361,30 @@ fn declaration_index(data: &str) -> String {
                 .take(64)
                 .collect();
             if !symbol.is_empty() {
-                items.push(format!("{}:{symbol}", i + 1));
-            }
-            if items.len() == 16 {
-                break;
+                total += 1;
+                let hint = format!("{}:{symbol}", i + 1);
+                if items.len() < 6 {
+                    items.push(hint);
+                } else if symbol.len() > 2
+                    && matches.len() < 6
+                    && goal.contains(&symbol.to_ascii_lowercase())
+                {
+                    matches.push(hint);
+                } else {
+                    if tail.len() == 6 {
+                        tail.pop_front();
+                    }
+                    tail.push_back(hint);
+                }
             }
         }
     }
     if items.is_empty() {
         return String::new();
     }
-    format!("[Partial file. Declaration hints only, read relevant offsets before claiming coverage: {}]\n",items.join(", "))
+    items.extend(matches);
+    items.extend(tail);
+    format!("[Partial file. {total} possible declarations. Selected offsets only, read before claiming coverage: {}]\n",items.join(", "))
 }
 #[test]
 fn distant_declarations() {
@@ -817,4 +856,19 @@ mod tests {
         assert!(run("exec sleep 10", Duration::from_millis(100))?.contains("timed out"));
         Ok(())
     }
+}
+
+#[test]
+fn index_keeps_requested_and_late_symbols() {
+    let _guard = crate::goal::enter(&[crate::chat::Message::new(
+        "user",
+        "Inspect handler25".into(),
+    )]);
+    let data = (0..100)
+        .map(|i| format!("    pub async fn handler{i}() {{}}\n"))
+        .collect::<String>();
+    let hints = declaration_index(&data);
+    assert!(
+        hints.contains("26:handler25") && hints.contains("100:handler99") && hints.len() < 1600
+    );
 }
