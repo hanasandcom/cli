@@ -52,11 +52,12 @@ pub fn context(paths: &[String]) -> String {
 pub fn run(input: &str) -> Result<String> {
     anyhow::ensure!(!crate::remote::active(), "Use a local workspace");
     match input.trim() {
+        s if s.starts_with("verify ")=>verify(s[7..].trim()),
         s if s.starts_with("browser ")=>browser(s[8..].trim()),
         s if s.starts_with("incident ") => incident_file(s[9..].trim()),
         "map" => Ok(layout(&crate::project::scan(Path::new(".")))),
         _ => Ok(
-            "Available commands\n/work browser URL\n/work coordinate API UI -- TASK\n/work incident LOG\n/work map"
+            "Available commands\n/work verify HTTPS_URL EXPECTED_TEXT\n/work browser URL\n/work coordinate API UI -- TASK\n/work incident LOG\n/work map"
                 .into(),
         ),
     }
@@ -260,4 +261,56 @@ fn browser_scope() {
     assert!(loopback(
         &reqwest::Url::parse("http://127.0.0.1:3000/").unwrap()
     ));
+}
+
+fn verify(input: &str) -> Result<String> {
+    use std::io::Read;
+    let (address, marker) = input
+        .split_once(' ')
+        .ok_or_else(|| anyhow::anyhow!("Provide a URL and expected text"))?;
+    let url = reqwest::Url::parse(address)?;
+    anyhow::ensure!(
+        url.scheme() == "https"
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.fragment().is_none()
+            && !marker.trim().is_empty(),
+        "Use HTTPS without credentials or fragments and provide expected text"
+    );
+    let response = reqwest::blocking::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(10))
+        .build()?
+        .get(url)
+        .header("Cache-Control", "no-cache")
+        .send()
+        .map_err(|e| e.without_url())?;
+    let status = response.status();
+    let mut body = Vec::new();
+    response.take(1_048_577).read_to_end(&mut body)?;
+    check_response(status.as_u16(), &body, marker.trim())?;
+    Ok(format!(
+        "HTTP {status} · expected text present in {} bytes",
+        body.len()
+    ))
+}
+fn check_response(status: u16, body: &[u8], marker: &str) -> Result<()> {
+    anyhow::ensure!(
+        (200..300).contains(&status),
+        "HTTP {status}, verification failed"
+    );
+    anyhow::ensure!(body.len() <= 1_048_576, "Response exceeds 1 MiB");
+    anyhow::ensure!(
+        !marker.is_empty() && std::str::from_utf8(body)?.contains(marker),
+        "Expected text missing"
+    );
+    Ok(())
+}
+#[test]
+fn deployment_evidence() {
+    assert!(check_response(200, b"release 2", "release 2").is_ok());
+    assert!(check_response(302, b"release 2", "release 2").is_err());
+    assert!(check_response(502, b"release 2", "release 2").is_err());
+    assert!(check_response(200, b"release 1", "release 2").is_err());
+    assert!(check_response(200, &vec![b'a'; 1_048_577], "a").is_err());
 }
