@@ -1,6 +1,6 @@
 [package]
 name = "hanasand"
-version = "0.1.277"
+version = "0.1.278"
 edition = "2021"
 publish = false
 

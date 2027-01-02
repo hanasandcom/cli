@@ -168,6 +168,25 @@ impl Task {
         ensure!(output.status.success(), "Review diff unavailable");
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     }
+    pub fn child(root: &Path) -> Result<Self> {
+        let root = root.canonicalize()?;
+        let t = Tree(&root);
+        ensure!(
+            !t.git(&["config", "--local", "--bool", "hanasand.timeline"])
+                .is_ok_and(|v| v == "false"),
+            "Checkpoints disabled in selected checkout"
+        );
+        let before = t.save()?;
+        Ok(Self(root, before))
+    }
+    pub fn check_child(&self) -> Result<()> {
+        ensure!(
+            self.0.canonicalize()? == self.0 && self.0.join(".git").symlink_metadata()?.is_dir(),
+            "Selected checkout changed"
+        );
+        self.verify()
+            .with_context(|| format!("Checkout {:?} failed verification", self.0.file_name()))
+    }
     pub fn verify(&self) -> Result<()> {
         let current = Tree(&self.0).snapshot()?;
         if self.1 == current {
@@ -204,10 +223,13 @@ impl Task {
             .collect::<std::collections::BTreeSet<_>>();
         for cmd in checks {
             ensure!(!crate::interrupt::cancelled(), "Cancelled");
-            let output = crate::coding::recover(
-                cmd,
-                crate::actions::run(cmd, std::time::Duration::from_secs(120))?,
-            );
+            let timeout = std::time::Duration::from_secs(120);
+            let output = if self.0 == std::env::current_dir()? {
+                crate::coding::recover(cmd, crate::actions::run(cmd, timeout)?)
+            } else {
+                println!("Checking {:?} · {cmd}", self.0.file_name());
+                crate::actions::run_stream(cmd, timeout, None, Some(&self.0), None)?
+            };
             let output = crate::project::verified_report(cmd, output);
             ensure!(
                 output.starts_with("Success\n"),
@@ -370,5 +392,22 @@ fn unborn_conflict() -> Result<()> {
     std::fs::write(&file, "later")?;
     assert!(tree.apply(&end, &start).is_err());
     assert_eq!(std::fs::read_to_string(file)?, "later");
+    Ok(())
+}
+
+#[test]
+fn coordinated_check_preserves_index() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let t = Tree(tmp.path());
+    t.git(&["init", "-q"])?;
+    std::fs::write(tmp.path().join("a.txt"), "original\n")?;
+    t.git(&["add", "a.txt"])?;
+    let before = t.git(&["write-tree"])?;
+    let task = Task::child(tmp.path())?;
+    std::fs::write(tmp.path().join("a.txt"), "edited  \n")?;
+    assert!(task.check_child().is_err());
+    std::fs::write(tmp.path().join("a.txt"), "edited\n")?;
+    task.check_child()?;
+    assert_eq!(before, t.git(&["write-tree"])?);
     Ok(())
 }

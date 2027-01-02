@@ -680,9 +680,13 @@ fn run() -> Result<()> {
             }
             _ => {}
         }
+        let mut children = Vec::new();
         if let Some(input) = prompt.strip_prefix("/work coordinate ") {
             match outcome::coordinate(input) {
-                Ok(task) => prompt = task,
+                Ok((task, checkpoints)) => {
+                    prompt = task;
+                    children = checkpoints;
+                }
                 Err(e) => {
                     eprintln!("{}", printable(&e.to_string()));
                     continue;
@@ -1049,7 +1053,8 @@ fn run() -> Result<()> {
             None
         };
         live::conversation(library.chat_id());
-        if let Err(e) = chat::respond(
+        if let Err(e) = chat::coordinated(
+            &children,
             &mut history,
             |turns| {
                 if let Some(tasks) = split.take() {
