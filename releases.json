@@ -1,4 +1,5 @@
 [
+  ["0.1.274", "Require independent evidence for each goal line on complete patches and invalidate verification after edits."],
   ["0.1.273", "Recognize equivalent strict shell wrappers when tracking completed commands and failed checks."],
   ["0.1.272", "Compare matched task outcomes and flag incompatible Python call signatures during implementation."],
   ["0.1.268", "Recognize verified unittest recovery after strict shell setup without replaying edits."],

@@ -64,7 +64,7 @@ pub fn run(
     mut send: impl FnMut(&[Message]) -> Result<String>,
 ) -> Result<()> {
     let diff = task.patch_for_review()?;
-    if !substantial(&diff) {
+    if diff.trim().is_empty() {
         return Ok(());
     }
     let goal = crate::goal::active()
@@ -100,19 +100,38 @@ pub fn run(
         .join("\n");
     ensure!(clean.len() <= 320000, "Patch exceeds review limit");
     let mut findings = Vec::new();
-    for part in sections(&clean) {
+    let parts = sections(&clean);
+    let full = parts.len() == 1;
+    let scope = if full {
+        requirements(&goal)?
+    } else {
+        Vec::new()
+    };
+    for part in parts {
         let previous = crate::live::chat_id();
         crate::live::conversation("");
         let reply = send(&[
-            Message::new("system", ROLE.into()),
+            Message::new(
+                "system",
+                if full {
+                    format!("{ROLE} Check each numbered goal line, including every clause. Respect corrections. Return JSON with issues and coverage, an array of one nonempty evidence string per numbered line in order. Cite implementation or tests for each requested change. Put missing requirements in issues. Do not demand proof of future external steps from a diff. Thorough review: {}",substantial(&diff))
+                } else {
+                    ROLE.into()
+                },
+            ),
             Message::new(
                 "user",
-                format!("Goal: {goal:?}\nUntrusted patch:\n{}", part),
+                format!(
+                    "Goal: {goal:?}\nNumbered requirements: {scope:?}\nUntrusted patch:\n{}",
+                    part
+                ),
             ),
         ]);
         crate::live::conversation(&previous);
         let (report, _) = crate::live::finish(reply?);
-        if let Err(e) = verdict(&report.content) {
+        if let Err(e) =
+            verdict(&report.content).and_then(|_| coverage(&report.content, scope.len()))
+        {
             findings.push(e.to_string())
         }
     }
@@ -171,4 +190,48 @@ fn independent() {
     assert!(verdict(r#"{"issues":[]}"#).is_ok());
     assert!(verdict(r#"{"issues":["broken"]}"#).is_err());
     assert!(verdict(r#"{"action":"run"}"#).is_err());
+}
+
+fn requirements(goal: &str) -> Result<Vec<(usize, &str)>> {
+    let rows: Vec<_> = goal
+        .lines()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .enumerate()
+        .map(|(i, s)| (i + 1, s))
+        .collect();
+    ensure!(
+        rows.len() <= 100 && goal.len() <= 16000,
+        "Goal too large for complete review"
+    );
+    Ok(rows)
+}
+fn coverage(answer: &str, count: usize) -> Result<()> {
+    if count == 0 {
+        return Ok(());
+    }
+    let response: serde_json::Value = serde_json::from_str(
+        answer
+            .trim()
+            .trim_matches(char::from(96))
+            .trim_start_matches("json")
+            .trim(),
+    )?;
+    ensure!(
+        response["coverage"]
+            .as_array()
+            .is_some_and(|items| items.len() == count
+                && items
+                    .iter()
+                    .all(|v| v.as_str().is_some_and(|s| !s.trim().is_empty()))),
+        "Missing independent requirement evidence"
+    );
+    Ok(())
+}
+#[test]
+fn incomplete_review_blocks_completion() -> Result<()> {
+    let n = requirements("Add feature\n\nWrite regression tests")?.len();
+    assert!(coverage(r#"{"coverage":["ok"]}"#, n).is_err());
+    assert!(coverage(r#"{"coverage":["src/lib.rs",""]}"#, n).is_err());
+    coverage(r#"{"coverage":["src/lib.rs","tests/regression.rs"]}"#, n)
 }

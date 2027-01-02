@@ -318,6 +318,12 @@ pub(crate) fn verification_command(command: &str) -> bool {
 pub fn record(action: &str, command: &str) {
     STATE.with_borrow_mut(|s| {
         s.actions += 1;
+        if matches!(action, "create" | "edit" | "delete" | "batch") {
+            s.verified = false;
+            if let Some(i) = s.steps.iter().position(|step| verification_step(step)) {
+                s.done = s.done.min(i);
+            }
+        }
         if action == "run" && verification_command(command) {
             s.verified = true;
         }
