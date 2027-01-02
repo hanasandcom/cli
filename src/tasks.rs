@@ -1089,7 +1089,7 @@ mod recovery_tests {
     }
 }
 
-fn effect_receipt(raw: &str) -> Option<String> {
+pub(crate) fn effect_receipt(raw: &str) -> Option<String> {
     let action = action_json(raw)?;
     if !matches!(
         action["action"].as_str(),

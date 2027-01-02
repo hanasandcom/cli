@@ -665,6 +665,7 @@ pub fn coordinated(
     let mut failed = false;
     let mut repeats = 0;
     let mut pivots = 0;
+    let mut last_success = None;
     let mut last_failure = String::new();
     'turns: for _ in 0..TURN_LIMIT {
         ensure!(!crate::interrupt::cancelled(), "Cancelled");
@@ -691,6 +692,7 @@ pub fn coordinated(
         print!("\r\x1b[2K");
         if let Some(change) = crate::plan::take() {
             queued.clear();
+            last_success = None;
             requested.clone_from(&change.content);
             crate::goal::steer(&change.content);
             history.push(change);
@@ -785,6 +787,15 @@ pub fn coordinated(
                     continue;
                 }
             }
+        }
+        let receipt = crate::tasks::effect_receipt(&message.content);
+        if message.preview.is_none() && receipt.is_some() && receipt == last_success {
+            ensure!(pivots < 2, "Repeated successful action stopped");
+            pivots += 1;
+            queued.clear();
+            history.push(Message::new("user","Local result: This action already succeeded. Use its recorded output. Do not rerun it. Address any outstanding check separately or report the blocker.".into()));
+            save(history)?;
+            continue;
         }
         if let Some(stall) = message
             .preview
@@ -991,6 +1002,7 @@ pub fn coordinated(
                     worked = false;
                     repairs = 0;
                     println!("› {}", crate::printable(&next));
+                    last_success = None;
                     requested.clone_from(&next);
                     history.push(Message::new("user", next));
                     save(history)?;
@@ -1124,6 +1136,16 @@ pub fn coordinated(
                 }
             }
         }
+        if receipt.is_some()
+            && !tool_failed
+            && !check_failed(&result)
+            && matches!(
+                result.lines().next(),
+                Some("Success" | "Exit 0" | "Created" | "Edited" | "Deleted")
+            )
+        {
+            last_success = receipt;
+        }
         if tool_failed || check_failed(&result) {
             queued.clear();
         }
@@ -1215,6 +1237,8 @@ pub fn coordinated(
         ));
         if let Some(change) = crate::plan::take() {
             queued.clear();
+            last_success = None;
+            requested.clone_from(&change.content);
             crate::goal::steer(&change.content);
             history.push(change);
         }
@@ -1907,4 +1931,34 @@ fn targeted_failure_evidence() {
         "python -m unittest"
     );
     assert_ne!(check_key(&format!("{s} || true")), "python -m unittest");
+}
+
+#[test]
+fn duplicate_after_internal_feedback_is_skipped() -> Result<()> {
+    let mut h = vec![Message::new("user", "Run the test command once".into())];
+    let mut attempts = 0;
+    let mut replies = [
+        r#"{"action":"run","command":"set -e; cd api; cargo test"}"#,
+        r#"{"action":"read","path":"README.md"}"#,
+        r#"{"action":"run","command":"cd api && cargo test"}"#,
+        "Finished",
+    ]
+    .into_iter();
+    respond(
+        &mut h,
+        |_| Ok(replies.next().unwrap().into()),
+        |_| Ok(()),
+        |s| {
+            if s.contains("cargo test") {
+                attempts += 1;
+                Some(Ok("Success\nok".into()))
+            } else if s.contains("README.md") {
+                Some(Ok("Read".into()))
+            } else {
+                None
+            }
+        },
+    )?;
+    assert_eq!(attempts, 1);
+    Ok(())
 }

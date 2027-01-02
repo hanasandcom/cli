@@ -151,6 +151,7 @@ impl Task {
         let paths = [
             "*.rs", "*.py", "*.go", "*.ts", "*.js", "*.jsx", "*.tsx", "*.css", "*.html", "*.swift",
             "*.c", "*.cpp", "*.cs", "*.java", "*.kt", "*.sh", "*.sql", "*.rb", "*.vue", "*.svelte",
+            "*.md", "*.dart", "*.mjs", "*.cjs",
         ];
         let output = Command::new("git")
             .current_dir(&self.0)

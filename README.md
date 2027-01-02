@@ -575,3 +575,28 @@ Use these inside a trusted local workspace. Run `/work` for the command list.
 - `/work review` checks tracked Git diffs for whitespace and conflict markers and reports unfinished plan state and recent unresolved checks. It cannot establish full requirements coverage.
 
 Compare two already completed, matched rotations with `python3 scripts/outcomes.py BASELINE_DIR CANDIDATE_DIR` using the version directories under acceptance. This reports individual gains and losses. Ten cases cannot establish a production success rate.
+
+### Completion and release checks
+
+In trusted local projects with automatic checks enabled, `/work coordinate api ui -- TASK` takes independent Git checkpoints and runs detected checks in the changed checkouts. A missing test suite still needs manual verification. Each checkout must allow checkpoints. Inspect cross-service behavior separately.
+
+Use `/work journey http://127.0.0.1:8080/ | Pricing | Choose a plan -- npm run dev` to launch your project's server on an unused loopback port. Configure the start command to bind that port. It must stay in the foreground. The check clicks an exact accessible link and waits for exact visible text on desktop and mobile. It stops the managed server on exit. Browser isolation and dependencies are the same as for `/work browser`. Use trusted projects only.
+
+Delivery profiles saved with `/ship add NAME JSON` support two optional arrays. Add these fields to a trusted profile with build, deploy, verify and rollback commands.
+
+```json
+{
+  "examples": [
+    {"command": "python3 app.py 6 7", "expected": "42"}
+  ],
+  "probes": [
+    {"url": "https://example.org/version", "pointer": "/version", "expected": "2", "rollback": "1"}
+  ]
+}
+```
+
+Run `/ship check NAME` to check build, tests, examples and review without deploying. Each example must exit successfully and match the supplied output, ignoring one terminal newline. On publish the HTTPS probes must match the typed JSON value during verification and monitoring. Configure the previous value for rollback. Use a version-neutral health command for verify. Probes reject redirects and query strings. These are executable release settings. Never paste untrusted commands into a profile.
+
+Worker recovery retains a fingerprint of the most recent successful effect and pending checks alongside the checkpoint. It cannot guarantee exactly-once delivery after an uncertain external effect. Inspect stopped jobs before authorizing another attempt.
+
+For a matched comparison, run `python3 scripts/completion.py` with five existing baseline acceptance directories followed by five new ones. Each directory must contain a single ten-case rotation. This offline report rejects reused binaries, repeated cases and mixed suites. It makes no inference requests.

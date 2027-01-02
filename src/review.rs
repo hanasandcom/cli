@@ -111,11 +111,8 @@ pub fn run(
     let mut findings = Vec::new();
     let parts = sections(&clean);
     let full = parts.len() == 1;
-    let scope = if full {
-        requirements(&goal)?
-    } else {
-        Vec::new()
-    };
+    let scope = requirements(&goal)?;
+    let mut covered = vec![false; scope.len()];
     for part in parts {
         let previous = crate::live::chat_id();
         crate::live::conversation("");
@@ -125,7 +122,7 @@ pub fn run(
                 if full {
                     format!("{ROLE} Check each numbered goal line, including every clause. Respect corrections. Return JSON with issues and coverage, an array of one nonempty evidence string per numbered line in order. Cite implementation or tests for each requested change. Put missing requirements in issues. Do not demand proof of future external steps from a diff. Thorough review: {}",substantial(&diff))
                 } else {
-                    ROLE.into()
+                    format!("{ROLE} This is one section. Include coverage, a JSON array with one entry per numbered requirement in order. Use a concrete evidence string if this part implements it, otherwise null. Include explicit deferrals for superseded or external steps. Do not mark omissions in other sections as defects.")
                 },
             ),
             Message::new(
@@ -139,9 +136,14 @@ pub fn run(
         crate::live::conversation(&previous);
         let (report, _) = crate::live::finish(reply?);
         if let Err(e) =
-            verdict(&report.content).and_then(|_| coverage(&report.content, scope.len()))
+            verdict(&report.content).and_then(|_| collect_coverage(&report.content, &mut covered))
         {
             findings.push(e.to_string())
+        }
+    }
+    for (i, seen) in covered.iter().enumerate() {
+        if !seen {
+            findings.push(format!("No review evidence for requirement {}", i + 1));
         }
     }
     ensure!(
@@ -215,10 +217,7 @@ fn requirements(goal: &str) -> Result<Vec<(usize, &str)>> {
     );
     Ok(rows)
 }
-fn coverage(answer: &str, count: usize) -> Result<()> {
-    if count == 0 {
-        return Ok(());
-    }
+fn collect_coverage(answer: &str, covered: &mut [bool]) -> Result<()> {
     let response: serde_json::Value = serde_json::from_str(
         answer
             .trim()
@@ -226,15 +225,35 @@ fn coverage(answer: &str, count: usize) -> Result<()> {
             .trim_start_matches("json")
             .trim(),
     )?;
+    let rows = response["coverage"]
+        .as_array()
+        .ok_or_else(|| anyhow::anyhow!("Missing review evidence"))?;
     ensure!(
-        response["coverage"]
-            .as_array()
-            .is_some_and(|items| items.len() == count
-                && items
-                    .iter()
-                    .all(|v| v.as_str().is_some_and(|s| !s.trim().is_empty()))),
+        rows.len() == covered.len()
+            && rows
+                .iter()
+                .all(|v| v.is_null() || v.as_str().is_some_and(|s| !s.trim().is_empty())),
         "Missing independent requirement evidence"
     );
+    for (seen, item) in covered.iter_mut().zip(rows) {
+        *seen |= item.is_string();
+    }
+    Ok(())
+}
+#[cfg(test)]
+fn coverage(answer: &str, count: usize) -> Result<()> {
+    let mut covered = vec![false; count];
+    collect_coverage(answer, &mut covered)?;
+    ensure!(covered.iter().all(|v| *v), "Incomplete review");
+    Ok(())
+}
+#[test]
+fn combine_review_sections() -> Result<()> {
+    let mut covered = [false; 2];
+    collect_coverage(r#"{"coverage":["src/main.rs",null]}"#, &mut covered)?;
+    assert_eq!(covered, [true, false]);
+    collect_coverage(r#"{"coverage":[null,"tests/cli.rs"]}"#, &mut covered)?;
+    assert_eq!(covered, [true, true]);
     Ok(())
 }
 #[test]
