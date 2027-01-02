@@ -180,16 +180,30 @@ impl Task {
         let before = t.save()?;
         Ok(Self(root, before))
     }
-    pub fn check_child(&self) -> Result<()> {
+    pub fn check_child(&self, verified: &mut Option<String>) -> Result<()> {
         ensure!(
             self.0.canonicalize()? == self.0 && self.0.join(".git").symlink_metadata()?.is_dir(),
             "Selected checkout changed"
         );
-        self.verify()
-            .with_context(|| format!("Checkout {:?} failed verification", self.0.file_name()))
+        let current = Tree(&self.0).snapshot()?;
+        if verified.as_ref() == Some(&current) {
+            return Ok(());
+        }
+        *verified = None;
+        self.verify_tree(&current)
+            .with_context(|| format!("Checkout {:?} failed verification", self.0.file_name()))?;
+        ensure!(
+            current == Tree(&self.0).snapshot()?,
+            "Checkout changed during checks. Inspect the diff."
+        );
+        *verified = Some(current);
+        Ok(())
     }
     pub fn verify(&self) -> Result<()> {
         let current = Tree(&self.0).snapshot()?;
+        self.verify_tree(&current)
+    }
+    fn verify_tree(&self, current: &str) -> Result<()> {
         if self.1 == current {
             return Ok(());
         }
@@ -202,7 +216,7 @@ impl Task {
                     "--no-textconv",
                     flag,
                     &self.1,
-                    &current,
+                    current,
                     "--",
                 ])
                 .output()
@@ -406,9 +420,16 @@ fn coordinated_check_preserves_index() -> Result<()> {
     let before = t.git(&["write-tree"])?;
     let task = Task::child(tmp.path())?;
     std::fs::write(tmp.path().join("a.txt"), "edited  \n")?;
-    assert!(task.check_child().is_err());
+    let mut verified = None;
+    assert!(task.check_child(&mut verified).is_err());
+    assert!(verified.is_none());
     std::fs::write(tmp.path().join("a.txt"), "edited\n")?;
-    task.check_child()?;
+    task.check_child(&mut verified)?;
+    assert!(verified.is_some());
+    task.check_child(&mut verified)?;
+    std::fs::write(tmp.path().join("a.txt"), "broken  \n")?;
+    assert!(task.check_child(&mut verified).is_err());
+    assert!(verified.is_none());
     assert_eq!(before, t.git(&["write-tree"])?);
     Ok(())
 }

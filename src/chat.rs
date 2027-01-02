@@ -653,6 +653,7 @@ pub fn coordinated(
         .unwrap_or_default();
     let mut evidence_retries = 0;
     let mut checkpoint = None;
+    let mut verified_children = vec![None; children.len()];
     let mut needs_check = false;
     let mut repairs = 0;
     let mut repair_pending = false;
@@ -863,8 +864,8 @@ pub fn coordinated(
             && message.preview.is_none()
             && !crate::interrupt::cancelled()
         {
-            for child in children {
-                if let Err(e) = child.check_child() {
+            for (child, verified) in children.iter().zip(&mut verified_children) {
+                if let Err(e) = child.check_child(verified) {
                     ensure!(repairs < 2, "{e:#}");
                     repairs += 1;
                     history.push(message.clone());
