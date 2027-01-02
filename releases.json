@@ -1,4 +1,5 @@
 [
+  ["0.1.281", "Check live HTTPS JSON fields after deployment, through monitoring and after rollback."],
   ["0.1.280", "Persist the last successful effect and outstanding test obligations through worker compaction and restart."],
   ["0.1.279", "Start and stop a trusted local app and verify same-origin navigation and visible results at two widths."],
   ["0.1.278", "Checkpoint coordinated repositories and verify their changes in each checkout before completing."],

@@ -11,9 +11,65 @@ struct Profile {
     review: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     examples: Vec<Example>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    probes: Vec<Probe>,
     deploy: String,
     verify: String,
     rollback: String,
+}
+#[derive(serde::Deserialize, serde::Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct Probe {
+    url: String,
+    pointer: String,
+    expected: serde_json::Value,
+    rollback: serde_json::Value,
+}
+impl Probe {
+    fn valid(&self) -> bool {
+        let scalar = |v: &serde_json::Value| {
+            v.is_boolean() || v.is_number() || v.as_str().is_some_and(|s| !s.trim().is_empty())
+        };
+        scalar(&self.expected)
+            && scalar(&self.rollback)
+            && self.pointer.starts_with('/')
+            && reqwest::Url::parse(&self.url).is_ok_and(|u| {
+                u.scheme() == "https"
+                    && u.username().is_empty()
+                    && u.password().is_none()
+                    && u.fragment().is_none()
+                    && u.query().is_none()
+            })
+    }
+    fn matches(&self, body: &[u8], rollback: bool) -> bool {
+        if body.len() > 1_048_576 {
+            return false;
+        }
+        let target = if rollback {
+            &self.rollback
+        } else {
+            &self.expected
+        };
+        serde_json::from_slice::<serde_json::Value>(body)
+            .is_ok_and(|json| json.pointer(&self.pointer) == Some(target))
+    }
+    fn check(&self, rollback: bool) -> Result<bool> {
+        use std::io::Read;
+        let response = reqwest::blocking::Client::builder()
+            .timeout(Duration::from_secs(8))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()?
+            .get(&self.url)
+            .header("Cache-Control", "no-cache")
+            .send()
+            .map_err(|e| e.without_url())?;
+        if !response.status().is_success() {
+            return Ok(false);
+        }
+        let mut bytes = Vec::new();
+        response.take(1_048_577).read_to_end(&mut bytes)?;
+        Ok(self.matches(&bytes, rollback))
+    }
 }
 #[derive(serde::Deserialize, serde::Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -69,6 +125,7 @@ fn profile(raw: &str) -> Result<Profile> {
                 && e.expected.len() <= 4096),
         "Invalid behavior examples"
     );
+    ensure!(p.probes.len()<=4 && p.probes.iter().all(Probe::valid),"Use up to four credential-free HTTPS JSON probes with scalar deployment and rollback expectations");
     Ok(p)
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -190,7 +247,18 @@ impl Delivery {
                 // A long preflight may span an edit to the selected profile.
                 self.check_selection(&Self::load(&self.name)?)?;
             }
-            execute_step(label, cmd)
+            if !execute_step(label, cmd)? {
+                return Ok(false);
+            }
+            if matches!(label, "Verify" | "Monitor" | "Verify rollback") {
+                for (index, probe) in self.selected.probes.iter().enumerate() {
+                    if !probe.check(label == "Verify rollback").unwrap_or(false) {
+                        eprintln!("Live JSON probe {} failed during {label}", index + 1);
+                        return Ok(false);
+                    }
+                }
+            }
+            Ok(true)
         })
     }
 
@@ -395,5 +463,21 @@ fn independent_examples_gate_deployment() -> Result<()> {
     })
     .is_err());
     assert_eq!(steps, ["Build", "Example"]);
+    Ok(())
+}
+
+#[test]
+fn live_probes_require_the_right_field_and_type() -> Result<()> {
+    let mut p: Probe = serde_json::from_str(
+        r#"{"url":"https://example.org/version","pointer":"/release/id","expected":2,"rollback":1}"#,
+    )?;
+    assert!(p.valid());
+    assert!(p.matches(br#"{"release":{"id":2}}"#, false));
+    assert!(!p.matches(br#"{"release":{"id":"2"}}"#, false));
+    assert!(!p.matches(br#"{"id":2}"#, false));
+    assert!(!p.matches(br#"{"release":{"id":2}}"#, true));
+    assert!(p.matches(br#"{"release":{"id":1}}"#, true));
+    p.url = "https://user@example.org/version".into();
+    assert!(!p.valid());
     Ok(())
 }
