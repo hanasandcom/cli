@@ -1127,7 +1127,9 @@ pub fn respond(
                         || matches!(kind["action"].as_str(), Some("create" | "edit" | "delete")))
                 {
                     repair_pending = true;
-                    let hints = [diagnostics(&result), crate::dev::evidence()]
+                    let context = diagnostics(&result);
+                    let location=failure_location(&context).map(|site|format!("Possible failure location {site}. Verify this frame before editing, then rerun the failing check.")).unwrap_or_default();
+                    let hints = [context, location, crate::dev::evidence()]
                         .into_iter()
                         .filter(|s| !s.is_empty())
                         .collect::<Vec<_>>()
@@ -1613,9 +1615,6 @@ pub(crate) fn diagnostics(report: &str) -> String {
         .collect::<Vec<_>>()
         .join("\n");
     if !detail.is_empty() {
-        if let Some(site) = failure_location(report) {
-            detail.push_str(&format!("\nPossible failure location {site}. Verify this frame against the workspace before editing, then rerun the failing check."));
-        }
         let incident = crate::outcome::incident(report);
         if !incident.is_empty() {
             detail.push('\n');
@@ -1803,7 +1802,7 @@ fn check_key(command: &str) -> String {
     if let Some((prefix, last)) = command.trim_end().rsplit_once('\n') {
         let mut lines = prefix.lines();
         let first = lines.next().unwrap_or("").trim();
-        let header = first.strip_prefix("set -e; ").unwrap_or(first);
+        let header = first.strip_prefix("set -e; ").unwrap_or("");
         if let Some((target, delimiter)) = header
             .strip_prefix("cat > ")
             .and_then(|h| h.split_once(" << "))
