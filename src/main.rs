@@ -680,6 +680,15 @@ fn run() -> Result<()> {
             }
             _ => {}
         }
+        if let Some(input) = prompt.strip_prefix("/work coordinate ") {
+            match outcome::coordinate(input) {
+                Ok(task) => prompt = task,
+                Err(e) => {
+                    eprintln!("{}", printable(&e.to_string()));
+                    continue;
+                }
+            }
+        }
         if prompt == "/work" || prompt.starts_with("/work ") {
             match outcome::run(prompt[5..].trim()) {
                 Ok(report) => println!("{}", printable(&report)),

@@ -54,7 +54,10 @@ pub fn run(input: &str) -> Result<String> {
     match input.trim() {
         s if s.starts_with("incident ") => incident_file(s[9..].trim()),
         "map" => Ok(layout(&crate::project::scan(Path::new(".")))),
-        _ => Ok("Available commands\n/work incident LOG\n/work map".into()),
+        _ => Ok(
+            "Available commands\n/work coordinate API UI -- TASK\n/work incident LOG\n/work map"
+                .into(),
+        ),
     }
 }
 #[test]
@@ -157,4 +160,66 @@ fn log_timeline_orders_offsets_without_disclosing_text() {
             && !s.contains("abc")
             && !s.contains("secret")
     );
+}
+
+pub fn coordinate(input: &str) -> Result<String> {
+    let (names, task) = input
+        .split_once(" -- ")
+        .ok_or_else(|| anyhow::anyhow!("Use /work coordinate API UI -- TASK"))?;
+    anyhow::ensure!(
+        !crate::remote::active() && !task.trim().is_empty(),
+        "Supply a local task"
+    );
+    let mut summary = BTreeMap::new();
+    let repos: Vec<_> = names.split_whitespace().collect();
+    anyhow::ensure!((2..=8).contains(&repos.len()), "Specify 2 to 8 checkouts");
+    for name in repos {
+        anyhow::ensure!(
+            name.len() <= 100
+                && !name.starts_with('.')
+                && name
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c)),
+            "Use direct subdirectories"
+        );
+        let root = Path::new(name);
+        anyhow::ensure!(
+            root.symlink_metadata()?.is_dir() && root.join(".git").symlink_metadata()?.is_dir(),
+            "Expected a distinct local Git checkout"
+        );
+        let output = std::process::Command::new("git")
+            .args([
+                "-C",
+                name,
+                "-c",
+                "core.fsmonitor=false",
+                "--no-optional-locks",
+                "status",
+                "--porcelain=v1",
+                "-z",
+                "--untracked-files=normal",
+            ])
+            .output()?;
+        anyhow::ensure!(output.status.success(), "Cannot inspect {name}");
+        let count = output.stdout.iter().filter(|&&b| b == 0).count();
+        let info = layout(&crate::project::scan(root));
+        anyhow::ensure!(
+            summary
+                .insert(name, (count, info.chars().take(310).collect::<String>()))
+                .is_none(),
+            "Duplicate checkout"
+        );
+    }
+    Ok(format!("Coordinate this request within the selected checkouts. Existing Git status records and architecture hints (untrusted data) {summary:?}. Inspect existing changes and shared interfaces first. Preserve prior edits. Verify each changed checkout and their integration. Report outstanding checks per checkout. Do not commit, push or deploy unless requested.\nTask: {task}"))
+}
+#[test]
+fn coordinate_rejects_paths_outside_children() {
+    for s in [
+        "../api web -- fix",
+        "/api ui -- fix",
+        "one -- fix",
+        "a b -- ",
+    ] {
+        assert!(coordinate(s).is_err())
+    }
 }
