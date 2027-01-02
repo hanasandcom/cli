@@ -1,4 +1,5 @@
 [
+  ["0.1.273", "Recognize equivalent strict shell wrappers when tracking completed commands and failed checks."],
   ["0.1.272", "Compare matched task outcomes and flag incompatible Python call signatures during implementation."],
   ["0.1.268", "Recognize verified unittest recovery after strict shell setup without replaying edits."],
   ["0.1.261", "Fit conservative routing thresholds offline from adjudicated mistakes and reject regressions on held-out tasks."],

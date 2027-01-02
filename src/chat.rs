@@ -504,7 +504,8 @@ fn python_runner(command: &str) -> &str {
     runner
 }
 fn missing_pytest(command: &str, report: &str) -> bool {
-    let mut words = python_runner(command).split_whitespace();
+    let normalized = crate::tasks::simple_run(command);
+    let mut words = python_runner(&normalized).split_whitespace();
     matches!(words.next(), Some("python" | "python3"))
         && words.next() == Some("-m")
         && words.next() == Some("pytest")
@@ -541,7 +542,8 @@ fn runner_after_workspace_setup() {
     ));
 }
 fn passed_python_suite(command: &str, report: &str) -> bool {
-    let mut words = python_runner(command).split_whitespace();
+    let normalized = crate::tasks::simple_run(command);
+    let mut words = python_runner(&normalized).split_whitespace();
     if !matches!(words.next(), Some("python" | "python3")) || words.next() != Some("-m") {
         return false;
     }
@@ -1081,7 +1083,7 @@ pub fn respond(
                     missing_runner = true;
                     result.push_str("\nRunner unavailable. Run the equivalent unittest suite. Do not repeat file writes.");
                 } else {
-                    checks_to_repeat.insert(command.to_owned(), false);
+                    checks_to_repeat.insert(crate::tasks::simple_run(command), false);
                 }
                 if !crate::remote::active() {
                     repair_pending = true;
@@ -1094,7 +1096,9 @@ pub fn respond(
                 if passed_python_suite(command, &result) {
                     missing_runner = false;
                 }
-                if checks_to_repeat.remove(command) == Some(true) && metrics {
+                if checks_to_repeat.remove(&crate::tasks::simple_run(command)) == Some(true)
+                    && metrics
+                {
                     eprintln!("HANASAND_CHECK_REPAIRED");
                 }
             }

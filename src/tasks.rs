@@ -743,6 +743,67 @@ impl Stall {
     }
 }
 
+// Normalize only wrappers that stop on failure. Keep the directory,
+// quoting, arguments and all compound shell operations distinct.
+pub(crate) fn simple_run(s: &str) -> String {
+    let original = s.trim_start();
+    let cmd = original
+        .strip_prefix("set -e;")
+        .or_else(|| original.strip_prefix("set -e\n"))
+        .unwrap_or(original)
+        .trim_start();
+    let (dir, body) = if let Some(cd) = cmd.strip_prefix("cd ") {
+        let Some(i) = cd.find([';', '&', '\n']) else {
+            return original.into();
+        };
+        let path = cd[..i].trim();
+        if path.is_empty()
+            || !path
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"./_-".contains(&c))
+        {
+            return original.into();
+        }
+        let tail = &cd[i..];
+        if let Some(rest) = tail.strip_prefix("&&") {
+            (path, rest.trim_start())
+        } else if cmd != original && tail.starts_with([';', '\n']) {
+            (path, tail[1..].trim_start())
+        } else {
+            return original.into();
+        }
+    } else {
+        ("", cmd)
+    };
+    if body.is_empty()
+        || !body
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"./_ -:".contains(&b))
+    {
+        return original.into();
+    }
+    if dir.is_empty() {
+        body.into()
+    } else {
+        format!("cd {dir} && {body}")
+    }
+}
+#[test]
+fn strict_shell_equivalence() {
+    let a = "cd /tmp/test && python -m unittest tests.test_ledger -v";
+    assert_eq!(
+        simple_run("set -e; cd /tmp/test; python -m unittest tests.test_ledger -v"),
+        a
+    );
+    assert_eq!(simple_run("set -e\ncargo test"), "cargo test");
+    for other in [
+        "cd /tmp/test; python -m unittest tests.test_ledger -v",
+        "cd other && python -m unittest tests.test_ledger -v",
+        "set -e; cd /tmp/test; python -m unittest tests.test_ledger -v || true",
+    ] {
+        assert_ne!(simple_run(other), a);
+    }
+}
 fn action_json(s: &str) -> Option<serde_json::Value> {
     let mut value: serde_json::Value =
         serde_json::from_str(s.trim().trim_matches('`').trim_start_matches("json").trim()).ok()?;
@@ -754,7 +815,7 @@ fn action_json(s: &str) -> Option<serde_json::Value> {
         // descriptions or IDs must not turn an identical run into a new one.
         if let Some(command) = value["command"].as_str() {
             return Some(
-                serde_json::json!({"action":"run","command":command,"background":value["background"].as_bool().unwrap_or(false)}),
+                serde_json::json!({"action":"run","command":simple_run(command),"background":value["background"].as_bool().unwrap_or(false)}),
             );
         }
     }
