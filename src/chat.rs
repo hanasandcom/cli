@@ -634,7 +634,7 @@ pub fn respond(
     let mut checks = InspectionRun::default();
     let mut worked = false;
     let mut tested = false;
-    let requested = history
+    let mut requested = history
         .iter()
         .rev()
         .find(|m| m.role == "user")
@@ -680,6 +680,7 @@ pub fn respond(
         print!("\r\x1b[2K");
         if let Some(change) = crate::plan::take() {
             queued.clear();
+            requested.clone_from(&change.content);
             crate::goal::steer(&change.content);
             history.push(change);
             save(history)?;
@@ -969,6 +970,7 @@ pub fn respond(
                     worked = false;
                     repairs = 0;
                     println!("› {}", crate::printable(&next));
+                    requested.clone_from(&next);
                     history.push(Message::new("user", next));
                     save(history)?;
                     continue;

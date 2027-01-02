@@ -750,6 +750,11 @@ fn action_json(s: &str) -> Option<serde_json::Value> {
         // Increasing the deadline does not make replaying a completed or
         // indeterminate operation safe.
         value.as_object_mut()?.remove("timeout");
+        // The local run action executes only the command. Model-generated
+        // descriptions or IDs must not turn an identical run into a new one.
+        if let Some(command) = value["command"].as_str() {
+            return Some(serde_json::json!({"action":"run","command":command}));
+        }
     }
     Some(value)
 }
@@ -974,6 +979,15 @@ mod recovery_tests {
         let advice = stalled(&h, LONGER).unwrap().pivot(1);
         assert!(advice.contains("read-only") && !advice.contains("secret"));
         h[1].content = "Local result:\nSuccess".into();
+        assert_eq!(stalled(&h, LONGER), Some(Stall::Complete));
+        assert_eq!(
+            stalled(
+                &h,
+                r#"{"action":"run","command":"publish","description":"retry"}"#
+            ),
+            Some(Stall::Complete)
+        );
+        h.push(Message::new("user", Stall::Complete.pivot(1)));
         assert_eq!(stalled(&h, LONGER), Some(Stall::Complete));
         h.push(Message::new("user", "I checked, publish again".into()));
         assert_eq!(stalled(&h, LONGER), None);
