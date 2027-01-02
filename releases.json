@@ -1,4 +1,5 @@
 [
+  ["0.1.267", "Inspect local apps in Chromium at desktop and phone widths with screenshots and error checks."],
   ["0.1.266", "Coordinate changes across selected Git checkouts with separate preflight and verification scope."],
   ["0.1.265", "Correlate timestamps from deployment, infrastructure and failure logs without exposing raw log contents."],
   ["0.1.264", "Map package boundaries, likely entry points and test locations automatically during investigations."],

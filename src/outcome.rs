@@ -52,10 +52,11 @@ pub fn context(paths: &[String]) -> String {
 pub fn run(input: &str) -> Result<String> {
     anyhow::ensure!(!crate::remote::active(), "Use a local workspace");
     match input.trim() {
+        s if s.starts_with("browser ")=>browser(s[8..].trim()),
         s if s.starts_with("incident ") => incident_file(s[9..].trim()),
         "map" => Ok(layout(&crate::project::scan(Path::new(".")))),
         _ => Ok(
-            "Available commands\n/work coordinate API UI -- TASK\n/work incident LOG\n/work map"
+            "Available commands\n/work browser URL\n/work coordinate API UI -- TASK\n/work incident LOG\n/work map"
                 .into(),
         ),
     }
@@ -222,4 +223,41 @@ fn coordinate_rejects_paths_outside_children() {
     ] {
         assert!(coordinate(s).is_err())
     }
+}
+
+fn loopback(url: &reqwest::Url) -> bool {
+    url.scheme() == "http"
+        && matches!(url.host_str(), Some("127.0.0.1" | "[::1]"))
+        && url.username().is_empty()
+        && url.password().is_none()
+}
+fn browser(input: &str) -> Result<String> {
+    let url = reqwest::Url::parse(input)?;
+    anyhow::ensure!(
+        loopback(&url),
+        "Use http://127.0.0.1:PORT or http://[::1]:PORT"
+    );
+    let dir = tempfile::Builder::new()
+        .prefix("hanasand-browser")
+        .tempdir()?;
+    let result = std::process::Command::new("node")
+        .args(["-e", include_str!("browser-check.cjs"), url.as_str()])
+        .arg(dir.path())
+        .output()?;
+    let report = String::from_utf8_lossy(&result.stdout);
+    anyhow::ensure!(result.status.success(),"Browser check failed. Check Node, Playwright and Chromium in this trusted project. {report}");
+    Ok(format!("{report}Screenshots in {}", dir.keep().display()))
+}
+#[test]
+fn browser_scope() {
+    for s in [
+        "https://example.org",
+        "http://127.0.0.1.example.org",
+        "http://user@127.0.0.1",
+    ] {
+        assert!(!loopback(&reqwest::Url::parse(s).unwrap()));
+    }
+    assert!(loopback(
+        &reqwest::Url::parse("http://127.0.0.1:3000/").unwrap()
+    ));
 }
