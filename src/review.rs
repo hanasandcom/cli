@@ -76,6 +76,15 @@ pub fn run(
                 .map(|m| m.content.chars().take(1400).collect::<String>())
                 .unwrap_or_default()
         });
+    let proposed = diff
+        .lines()
+        .filter_map(|s| s.strip_prefix('+'))
+        .collect::<Vec<_>>()
+        .join("\n");
+    ensure!(
+        !crate::outcome::incompatible_arity(&goal, &proposed),
+        "New function requires additional arguments. Verify the original requested call shape."
+    );
     let clean = diff
         .lines()
         .map(|line| {

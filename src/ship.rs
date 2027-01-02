@@ -9,9 +9,26 @@ struct Profile {
     test: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     review: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    examples: Vec<Example>,
     deploy: String,
     verify: String,
     rollback: String,
+}
+#[derive(serde::Deserialize, serde::Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct Example {
+    command: String,
+    expected: String,
+}
+fn exact_output(report: &str, expected: &str) -> bool {
+    report.strip_prefix("Success\n").is_some_and(|s| {
+        let s = s
+            .strip_suffix("\r\n")
+            .or_else(|| s.strip_suffix('\n'))
+            .unwrap_or(s);
+        s == expected && !s.contains("[output still open]")
+    })
 }
 fn dir() -> Result<PathBuf> {
     let root = std::env::current_dir()?.canonicalize()?;
@@ -44,6 +61,14 @@ fn profile(raw: &str) -> Result<Profile> {
             .all(|s| !s.trim().is_empty() && !s.contains('\0')),
         "Release commands must be non-empty and contain no NUL bytes"
     );
+    ensure!(
+        p.examples.len() <= 12
+            && p.examples.iter().all(|e| !e.command.trim().is_empty()
+                && !e.command.contains(char::from(0))
+                && !e.expected.trim().is_empty()
+                && e.expected.len() <= 4096),
+        "Invalid behavior examples"
+    );
     Ok(p)
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -59,6 +84,13 @@ fn pipeline(
     ensure!(step("Build", &p.build)?, "Build failed");
     if let Some(test) = &p.test {
         ensure!(step("Test", test)?, "Tests failed before deployment");
+    }
+    for (i, example) in p.examples.iter().enumerate() {
+        ensure!(
+            step("Example", &example.command)?,
+            "Behavior example {} failed before deployment",
+            i + 1
+        );
     }
     if let Some(review) = &p.review {
         ensure!(step("Review", review)?, "Review failed before deployment");
@@ -144,7 +176,16 @@ impl Delivery {
             ))?;
             self.check_selection(&Self::load(&self.name)?)?;
         }
+        let mut examples = self.selected.examples.iter();
         pipeline(&self.selected, mode, |label, cmd| {
+            if label == "Example" {
+                self.check_selection(&Self::load(&self.name)?)?;
+                ensure!(!crate::interrupt::cancelled(), "Cancelled");
+                let example = examples.next().context("Missing behavior check")?;
+                ensure!(example.command == cmd, "Unexpected behavior check");
+                let output = crate::actions::run(cmd, Duration::from_secs(60))?;
+                return Ok(exact_output(&output, &example.expected));
+            }
             if label == "Deploy" {
                 // A long preflight may span an edit to the selected profile.
                 self.check_selection(&Self::load(&self.name)?)?;
@@ -336,4 +377,23 @@ fn profile_must_stay_bound_to_checkout() {
     assert!(
         profile(r#"{"build":"b","test":"  ","deploy":"d","verify":"v","rollback":"r"}"#).is_err()
     );
+}
+
+#[test]
+fn independent_examples_gate_deployment() -> Result<()> {
+    assert!(exact_output("Success\n42\r\n", "42"));
+    for s in ["Success\n142", "Success\n42\nextra", "Exit 1\n42"] {
+        assert!(!exact_output(s, "42"))
+    }
+    let p = profile(
+        r#"{"build":"build","examples":[{"command":"sample","expected":"42"}],"deploy":"publish","verify":"status","rollback":"undo"}"#,
+    )?;
+    let mut steps = Vec::new();
+    assert!(pipeline(&p, Mode::Publish, |label, _| {
+        steps.push(label.to_string());
+        Ok(label != "Example")
+    })
+    .is_err());
+    assert_eq!(steps, ["Build", "Example"]);
+    Ok(())
 }
