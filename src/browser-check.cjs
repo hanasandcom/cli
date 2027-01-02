@@ -2,7 +2,8 @@ const { chromium } = require('playwright')
 const [url, dir] = process.argv.slice(1)
 const timeout = setTimeout(() => process.exit(2), 35000)
 ;(async () => {
-  const browser = await chromium.launch()
+  const browser = await chromium.launch(require('fs').existsSync(chromium.executablePath())
+    ? { executablePath: chromium.executablePath() } : { channel: 'chrome' })
   try {
     for (const width of [1280, 390]) {
       const ctx = await browser.newContext({ viewport: { width, height: 844 }, serviceWorkers: 'block' })

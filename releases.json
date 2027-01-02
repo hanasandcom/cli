@@ -1,4 +1,5 @@
 [
+  ["0.1.268", "Recognize verified unittest recovery after strict shell setup without replaying edits."],
   ["0.1.267", "Inspect local apps in Chromium at desktop and phone widths with screenshots and error checks."],
   ["0.1.266", "Coordinate changes across selected Git checkouts with separate preflight and verification scope."],
   ["0.1.265", "Correlate timestamps from deployment, infrastructure and failure logs without exposing raw log contents."],

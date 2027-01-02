@@ -484,6 +484,7 @@ fn python_runner(command: &str) -> &str {
         .next_back()
         .unwrap_or_default()
         .trim();
+    let last = last.strip_prefix("set -e;").unwrap_or(last).trim_start();
     let runner = match last.split_once("&&") {
         Some((directory, runner))
             if directory.trim().strip_prefix("cd ").is_some_and(|p| {
@@ -519,6 +520,18 @@ fn runner_after_workspace_setup() {
     assert!(passed_python_suite(
         "set -e\ncat > a <<'EOF'\nx\nEOF\npython3 -m unittest",
         ok
+    ));
+    assert!(passed_python_suite(
+        "set -e; cd /tmp/test && python3 -m unittest test_slug -v",
+        ok
+    ));
+    assert!(!passed_python_suite(
+        "set -e; cd /tmp/test && python3 -m unittest || true",
+        ok
+    ));
+    assert!(!passed_python_suite(
+        "set -e; cd /tmp/test && python3 -m unittest",
+        "Success\nRan 0 tests in 0s\nOK"
     ));
     assert!(!passed_python_suite("echo ok && python -m unittest", ok));
     assert!(!passed_python_suite("python -m unittest || echo OK", ok));
