@@ -278,7 +278,7 @@ let (mut message,_)=crate::live::finish(answer);
             if failed{queue.clear();
  pending=true;failures+=1;
  }else if result.starts_with("Success")||result.contains("\nSuccess")||result.starts_with("Exit 0")||result.starts_with("Created")||result.starts_with("Edited")||result.starts_with("Deleted"){
- pending=!checks.is_empty();failures=0;retry=false;
+ pending = !checks.is_empty();failures=0;retry=false;
  }
  log.push_str(&result);log.push('\n');
             write(&workdir,"log",&log)?;
