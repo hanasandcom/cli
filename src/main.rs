@@ -1144,6 +1144,8 @@ Tab completes commands, paths, models and agent names. Up/Down recall prompts. A
 /summary          Last turn · steps and explanations
 /handoff task ID  Pause and sync worker progress
 /approvals phone   Request one-time approvals in your private monitor chat
+/work              Map, incident, coordinate and verification commands
+/memory handoff    Include pending checks with reviewed project notes
 /memory share      Export reviewed decisions, fixes and links · /memory import URL
 /monitor run CMD  Run locally and explicitly share bounded output
 /monitor on|off   Share terminal status in a dedicated account chat

@@ -1725,12 +1725,51 @@ fn valid_link(row: &str) -> bool {
     };
     link_line(service, repo, host).is_ok_and(|s| s == row)
 }
+fn handoff(notes: &str, recent: Vec<(String, String)>) -> Result<String> {
+    let mut result = portable(notes);
+    for (path, status) in recent {
+        if !status.starts_with("unresolved")
+            || !safe_note(&path)
+            || Path::new(&path).is_absolute()
+            || path.contains("..")
+            || path.contains(':')
+        {
+            continue;
+        }
+        let category = status.split(" · ").next().unwrap_or_default();
+        let msg = format!("Recheck {path} - {category}");
+        if safe_note(&msg) {
+            result = merge_notes(&result, &format!("[pending] {msg}"))?;
+        }
+    }
+    Ok(result)
+}
+#[test]
+fn handoff_filters_commands_and_secrets() -> Result<()> {
+    let h = handoff(
+        "[decision] use cargo",
+        vec![
+            (
+                "src/a.rs".into(),
+                "unresolved (build) · command --token".into(),
+            ),
+            ("secret".into(), "unresolved".into()),
+            ("b".into(), "passed".into()),
+        ],
+    )?;
+    assert_eq!(
+        h.trim(),
+        "[decision] use cargo\n[pending] Recheck src/a.rs - unresolved (build)"
+    );
+    assert_eq!(merge_notes(&h, h.trim())?, h);
+    Ok(())
+}
 fn portable(notes: &str) -> String {
     notes
         .lines()
         .filter(|line| {
             valid_link(line)
-                || ["[decision] ", "[fix] "]
+                || ["[decision] ", "[fix] ", "[pending] "]
                     .iter()
                     .any(|tag| line.strip_prefix(tag).is_some_and(safe_note))
         })
@@ -1764,7 +1803,7 @@ pub fn transfer(prompt: &str, cloud: crate::sync::Cloud, account: &str) -> Resul
     let Some(arg) = prompt.strip_prefix("/memory ") else {
         return Ok(false);
     };
-    if arg != "share" && !arg.starts_with("import ") {
+    if !matches!(arg, "share" | "handoff") && !arg.starts_with("import ") {
         return Ok(false);
     }
     ensure!(
@@ -1774,8 +1813,12 @@ pub fn transfer(prompt: &str, cloud: crate::sync::Cloud, account: &str) -> Resul
     PROJECT.with(|cell| -> Result<bool> {
         let mut guard = cell.borrow_mut();
         let p = guard.as_mut().context("No open project")?;
-        if arg == "share" {
-            let notes = portable(&p.notes);
+        if matches!(arg, "share" | "handoff") {
+            let notes = if arg == "handoff" {
+                handoff(&p.notes, p.situation(""))?.trim_end().to_owned()
+            } else {
+                portable(&p.notes)
+            };
             ensure!(!notes.is_empty(), "No portable decisions, fixes or links");
             println!("{}", printable(&notes));
             if crate::yes("Copy these notes to a new private account chat?") {
