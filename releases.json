@@ -1,4 +1,5 @@
 [
+  ["0.1.279", "Start and stop a trusted local app and verify same-origin navigation and visible results at two widths."],
   ["0.1.278", "Checkpoint coordinated repositories and verify their changes in each checkout before completing."],
   ["0.1.277", "Locate failing frames and separate observed test reruns from heredoc file setup."],
   ["0.1.276", "Gate delivery on independent exact-output examples and check requested call shapes against changed source."],

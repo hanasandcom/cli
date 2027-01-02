@@ -1,6 +1,6 @@
 const { chromium } = require('playwright')
-const [url, dir] = process.argv.slice(1)
-const timeout = setTimeout(() => process.exit(2), 35000)
+const [url, dir, link, expected] = process.argv.slice(1)
+const timeout = setTimeout(() => process.exit(2), 52000)
 ;(async () => {
   const browser = await chromium.launch(require('fs').existsSync(chromium.executablePath())
     ? { executablePath: chromium.executablePath() } : { channel: 'chrome' })
@@ -18,6 +18,13 @@ const timeout = setTimeout(() => process.exit(2), 35000)
       page.on('pageerror', () => errors++)
       page.on('response', r => { if (r.status() >= 400) errors++ })
       const response = await page.goto(url, { timeout: 10000 })
+      if (link) {
+        try {
+          await page.getByRole('link', {name:link, exact:true}).click({timeout:4000})
+          await page.getByText(expected, {exact:true}).first().waitFor({state:'visible',timeout:4000})
+          if (new URL(page.url()).origin !== new URL(url).origin) errors++
+        } catch { errors++ }
+      }
       await page.screenshot({ path: dir + '/' + width + '.png', timeout: 4000 })
       const issues = await page.evaluate(() => ({
         blank: !document.body.innerText.trim() && !document.querySelector('img,canvas,svg,video'),

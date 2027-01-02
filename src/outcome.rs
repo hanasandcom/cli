@@ -52,13 +52,14 @@ pub fn context(paths: &[String]) -> String {
 pub fn run(input: &str) -> Result<String> {
     anyhow::ensure!(!crate::remote::active(), "Use a local workspace");
     match input.trim() {
+        s if s.starts_with("journey ")=>journey(s[8..].trim()),
         "review"=>review(),
         s if s.starts_with("verify ")=>verify(s[7..].trim()),
         s if s.starts_with("browser ")=>browser(s[8..].trim()),
         s if s.starts_with("incident ") => incident_file(s[9..].trim()),
         "map" => Ok(layout(&crate::project::scan(Path::new(".")))),
         _ => Ok(
-            "Available commands\n/work review\n/work verify HTTPS_URL EXPECTED_TEXT\n/work browser URL\n/work coordinate API UI -- TASK\n/work incident LOG\n/work map"
+            "Available commands\n/work journey URL | LINK | EXPECTED_TEXT -- START_COMMAND\n/work review\n/work verify HTTPS_URL EXPECTED_TEXT\n/work browser URL\n/work coordinate API UI -- TASK\n/work incident LOG\n/work map"
                 .into(),
         ),
     }
@@ -241,7 +242,24 @@ fn loopback(url: &reqwest::Url) -> bool {
         && url.username().is_empty()
         && url.password().is_none()
 }
+fn journey(input: &str) -> Result<String> {
+    let (steps, command) = input
+        .split_once(" -- ")
+        .ok_or_else(|| anyhow::anyhow!("Specify the start command"))?;
+    let parts = steps.split('|').map(str::trim).collect::<Vec<_>>();
+    anyhow::ensure!(
+        parts.len() == 3 && parts.iter().all(|v| !v.is_empty()) && crate::policy::direct(),
+        "Use direct mode in a trusted checkout and specify URL | LINK | EXPECTED_TEXT"
+    );
+    let url = reqwest::Url::parse(parts[0])?;
+    anyhow::ensure!(loopback(&url), "Use an HTTP loopback URL");
+    let addr = url.socket_addrs(|| None)?[0];
+    crate::dev::with_server(addr, command.trim(), || inspect(parts[0], &parts[1..]))
+}
 fn browser(input: &str) -> Result<String> {
+    inspect(input, &[])
+}
+fn inspect(input: &str, steps: &[&str]) -> Result<String> {
     let url = reqwest::Url::parse(input)?;
     anyhow::ensure!(
         loopback(&url),
@@ -253,10 +271,18 @@ fn browser(input: &str) -> Result<String> {
     let result = std::process::Command::new("node")
         .args(["-e", include_str!("browser-check.cjs"), url.as_str()])
         .arg(dir.path())
+        .args(steps)
         .output()?;
     let report = String::from_utf8_lossy(&result.stdout);
     anyhow::ensure!(result.status.success(),"Browser check failed. Check Node, Playwright and Chromium in this trusted project. {report}");
-    Ok(format!("{report}Screenshots in {}", dir.keep().display()))
+    let folder = dir.keep();
+    anyhow::ensure!(
+        steps.is_empty()
+            || (report.lines().count() == 2 && report.lines().all(|s| s.contains(" PASS "))),
+        "Journey failed. {report}Screenshots in {}",
+        folder.display()
+    );
+    Ok(format!("{report}Screenshots in {}", folder.display()))
 }
 #[test]
 fn browser_scope() {

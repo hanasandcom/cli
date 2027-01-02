@@ -284,3 +284,38 @@ mod tests {
         assert!(s.manage("start exit 3").unwrap().contains("status: 3"));
     }
 }
+
+pub(crate) fn with_server<T>(
+    addr: std::net::SocketAddr,
+    cmd: &str,
+    check: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    ensure!(
+        addr.ip().is_loopback() && addr.port() != 0 && !cmd.is_empty(),
+        "Use a loopback address and start command"
+    );
+    drop(std::net::TcpListener::bind(addr).context("Local port unavailable")?);
+    let mut server = Server::start(std::env::current_dir()?, cmd)?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        ensure!(!crate::interrupt::cancelled(), "Journey cancelled");
+        ensure!(
+            server.child.try_wait()?.is_none(),
+            "Application exited before readiness"
+        );
+        if std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(200)).is_ok() {
+            break;
+        }
+        ensure!(
+            std::time::Instant::now() < deadline,
+            "Application did not become ready"
+        );
+        thread::sleep(Duration::from_millis(120));
+    }
+    let result = check()?;
+    ensure!(
+        server.child.try_wait()?.is_none(),
+        "Application exited during journey"
+    );
+    Ok(result)
+}
