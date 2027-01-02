@@ -274,7 +274,23 @@ def dialogue_release(version):
     match = re.fullmatch(r"0\.1\.(\d+)", version)
     return bool(match and int(match[1]) >= 168 and int(match[1]) != 188)
 
-if dialogue_release(binary.parent.name):
+def work_suite(version, engineering):
+    # Four artifact checks, two verified tools and four contextual decisions.
+    # The release number is not embedded in any scored prompt.
+    talk = {k:v for k,v in conversations(version).items()
+            if k.split("_")[0] in {"switch","decision","confirmation","reference","read","live"}}
+    chosen = ["month","split","module","csv","inject","output","package","dedup","audit","budget",
+              "unique_order","flatten","chunks","rotate","missing","group_sizes","invert"]
+    chosen += [k for k in engineering if k not in chosen and k not in {"workers","game","memory","long","large","host_visibility"}][:3]
+    tasks = {k:engineering[k] for k in chosen}
+    tasks.update({k:(prompt,"assert not list(Path('.').iterdir())",{}) for k,(_,prompt,_) in talk.items()})
+    assert len(tasks)==50 and len(talk)==30
+    return tasks,talk
+
+engineering_cases = cases.copy()
+if dialogue_release(binary.parent.name) and int(binary.parent.name.split(".")[-1])>=263:
+    cases,dialogues = work_suite(binary.parent.name,engineering_cases)
+elif dialogue_release(binary.parent.name):
     dialogues = conversations(binary.parent.name)
     cases = {name:(prompt, "assert not list(Path('.').iterdir())", {})
              for name, (_, prompt, _) in dialogues.items()}
@@ -494,7 +510,7 @@ print(digest.hexdigest())
                 reason=error or next((l for l in reversed(detail.splitlines()) if l.strip() and not l.startswith('GAME=')), 'Behavioral check failed for the original request')
                 if reason.strip() == "AssertionError":
                     reason="Behavioral assertion failed. Recheck the requested behavior and edge cases."
-                feedback=None if ok else reason[:500]
+                feedback=None if ok or int(binary.parent.name.split(".")[-1])>=263 else reason[:500]
                 if error and any(k in error.lower() for k in ('lane','unavailable','connection','disconnect','limit','timeout','busy')):
                     time.sleep(min(6,2**attempts)+int(token[:4],16)%3)
                 res.stdin.write((json.dumps(feedback)+'\n').encode())

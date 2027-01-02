@@ -4,6 +4,8 @@ def release_cases(cases, version):
     if len(names) != 50 or len(set(names)) != 50:
         raise ValueError("Expected 50 distinct live cases")
     patch = int(version.split(".")[-1])
+    if patch == 272:  # precommitted comparison with the 263 baseline
+        patch = 263
     return names[(patch - 116) % 5::5]
 
 
