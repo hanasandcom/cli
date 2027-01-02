@@ -41,6 +41,7 @@ mod monitor;
 mod nav;
 mod notify;
 mod offline;
+mod outcome;
 mod personal;
 mod picture;
 mod plan;
@@ -678,6 +679,13 @@ fn run() -> Result<()> {
                 continue;
             }
             _ => {}
+        }
+        if prompt == "/work" || prompt.starts_with("/work ") {
+            match outcome::run(prompt[5..].trim()) {
+                Ok(report) => println!("{}", printable(&report)),
+                Err(error) => eprintln!("{}", printable(&error.to_string())),
+            }
+            continue;
         }
         match project::transfer(&prompt, sync::Cloud(client.clone()), &account)
             .and_then(|ok| {

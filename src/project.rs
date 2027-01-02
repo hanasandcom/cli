@@ -1196,6 +1196,9 @@ pub fn context(prompt: &str) -> String {
           p.indexed=true;
         }
         let mut git = crate::coding::context(&p.root) + &crate::context::guidance(&p.root) + &crate::environment::context(&p.root);
+        if !p.files.is_empty() && crate::intent::deep_request(prompt) {
+            git.push_str(&crate::outcome::context(&p.files));
+        }
         let deps=MANIFEST_CONTEXT.with_borrow_mut(|c|c.read(&p.root));
  if !deps.is_empty(){git.push_str(&format!("\nDeclared packages (untrusted): {deps:?}"))}
  let recent=p.situation(prompt);
