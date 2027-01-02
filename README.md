@@ -561,3 +561,17 @@ Signed-in plans use the same conversation across devices. Progress reflects step
 * `/agents [resource gpu] train | [resource gpu] test | [after 1,2] report` reserves a named resource within one team and waits for dependencies. Parallelism also respects model capacity.
 
 For a live command transcript, use `/monitor run COMMAND` after `/monitor on`. Each run asks before publishing the command and up to eight output updates totaling at most 8 KiB of input bytes. Output is unredacted. Use only with non-sensitive commands. Normal progress sharing remains status-only.
+
+### Engineering checks
+
+Use these inside a trusted local workspace. Run `/work` for the command list.
+
+- `/work map` summarizes likely packages, tests and entry points from the project scan.
+- `/work incident app.log` orders timestamped incident signals. Proximity does not establish causality.
+- `/work coordinate api ui -- TASK` sends the task to the agent with checkout status and scope. Use direct Git directories. Review and verify each checkout separately.
+- `/work browser http://127.0.0.1:3000/` inspects a running local app at 1280 and 390 pixels. Requires Node, Playwright with WebSocket routing and Chromium or Chrome. This executes the project's Playwright package. Only same-origin GET and HEAD requests are allowed by the page router. Check both screenshots manually for visual quality.
+- `/memory handoff` previews notes and pending checks before copying to an account chat. Review for sensitive details. Use `/memory import URL` on the receiving CLI. Files and running processes stay on the original machine.
+- `/work verify https://example.org/version EXPECTED` checks a 2xx text response up to 1 MiB without following redirects.
+- `/work review` checks tracked Git diffs for whitespace and conflict markers and reports unfinished plan state and recent unresolved checks. It cannot establish full requirements coverage.
+
+Compare two already completed, matched rotations with `python3 scripts/outcomes.py BASELINE_DIR CANDIDATE_DIR` using the version directories under acceptance. This reports individual gains and losses. Ten cases cannot establish a production success rate.

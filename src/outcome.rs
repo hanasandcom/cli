@@ -354,3 +354,64 @@ fn review() -> Result<String> {
     );
     Ok(report.join("\n"))
 }
+
+// This compares explicit simple call shapes against proposed definitions.
+// It neither guesses user intent nor runs code found in a prompt.
+pub fn incompatible_arity(request: &str, source: &str) -> bool {
+    for line in source.lines() {
+        let Some(def) = line
+            .strip_prefix("def ")
+            .or_else(|| line.strip_prefix("async def "))
+        else {
+            continue;
+        };
+        let Some((name, tail)) = def.split_once('(') else {
+            continue;
+        };
+        if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
+            continue;
+        }
+        let Some((params, _)) = tail.split_once(')') else {
+            continue;
+        };
+        if params.contains(['*', '(', '[', '/']) {
+            continue;
+        }
+        let required = params
+            .split(',')
+            .filter(|s| !s.trim().is_empty() && !s.contains('='))
+            .count();
+        for (pos, _) in request.match_indices(&format!("{name}(")) {
+            if request[..pos].ends_with(|c: char| c.is_alphanumeric() || c == '_') {
+                continue;
+            }
+            let Some((args, _)) = request[pos + name.len() + 1..].split_once(')') else {
+                continue;
+            };
+            if args
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"_, ".contains(&c))
+                && args.split(',').filter(|s| !s.trim().is_empty()).count() < required
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+#[test]
+fn call_shapes() {
+    assert!(incompatible_arity(
+        "Build total(xs)",
+        "def total(xs, start):"
+    ));
+    assert!(!incompatible_arity(
+        "Build total(xs)",
+        "def total(xs, start=0):"
+    ));
+    assert!(!incompatible_arity(
+        "Build subtotal(xs)",
+        "def total(xs, start):"
+    ));
+    assert!(!incompatible_arity("Build total(a,b)", "def total(a, b):"));
+}

@@ -634,6 +634,12 @@ pub fn respond(
     let mut checks = InspectionRun::default();
     let mut worked = false;
     let mut tested = false;
+    let requested = history
+        .iter()
+        .rev()
+        .find(|m| m.role == "user")
+        .map(|m| m.content.clone())
+        .unwrap_or_default();
     let mut evidence_retries = 0;
     let mut checkpoint = None;
     let mut needs_check = false;
@@ -986,6 +992,17 @@ pub fn respond(
                 kind["command"].as_str().unwrap_or_default(),
                 result,
             );
+        }
+        if !tool_failed && !check_failed(&result) {
+            let proposed = match kind["action"].as_str() {
+                Some("run") => kind["command"].as_str(),
+                Some("edit" | "create") => kind["content"].as_str(),
+                _ => None,
+            };
+            if proposed.is_some_and(|source| crate::outcome::incompatible_arity(&requested, source))
+            {
+                result.push_str("\nReview required: a proposed Python function appears to require more arguments than the requested call. Inspect the actual file and verify the original call shape. Correct any mismatch before reporting completion.");
+            }
         }
         if !tool_failed && !check_failed(&result) && kind["action"] != "plan" {
             crate::plan::record(
