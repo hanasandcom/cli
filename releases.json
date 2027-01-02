@@ -1,4 +1,5 @@
 [
+  ["0.1.277", "Locate failing frames and separate observed test reruns from heredoc file setup."],
   ["0.1.276", "Gate delivery on independent exact-output examples and check requested call shapes against changed source."],
   ["0.1.275", "Index late and goal-relevant declarations across large source files within the existing read budget."],
   ["0.1.274", "Require independent evidence for each goal line on complete patches and invalidate verification after edits."],

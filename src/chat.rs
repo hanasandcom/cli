@@ -1083,7 +1083,11 @@ pub fn respond(
                     missing_runner = true;
                     result.push_str("\nRunner unavailable. Run the equivalent unittest suite. Do not repeat file writes.");
                 } else {
-                    checks_to_repeat.insert(crate::tasks::simple_run(command), false);
+                    let key = check_key(command);
+                    if key != command && !key.contains(['\n', ';', '&']) {
+                        result.push_str(&format!("\nAfter the repair, verify only the failed check ({key:?}). Never replay file setup."));
+                    }
+                    checks_to_repeat.insert(key, false);
                 }
                 if !crate::remote::active() {
                     repair_pending = true;
@@ -1096,9 +1100,7 @@ pub fn respond(
                 if passed_python_suite(command, &result) {
                     missing_runner = false;
                 }
-                if checks_to_repeat.remove(&crate::tasks::simple_run(command)) == Some(true)
-                    && metrics
-                {
+                if checks_to_repeat.remove(&check_key(command)) == Some(true) && metrics {
                     eprintln!("HANASAND_CHECK_REPAIRED");
                 }
             }
@@ -1611,6 +1613,9 @@ pub(crate) fn diagnostics(report: &str) -> String {
         .collect::<Vec<_>>()
         .join("\n");
     if !detail.is_empty() {
+        if let Some(site) = failure_location(report) {
+            detail.push_str(&format!("\nPossible failure location {site}. Verify this frame against the workspace before editing, then rerun the failing check."));
+        }
         let incident = crate::outcome::incident(report);
         if !incident.is_empty() {
             detail.push('\n');
@@ -1789,4 +1794,99 @@ fn varying_inspections() {
         );
     }
     assert!(!checks.observe(&json!({"action":"edit"}), true));
+}
+
+// Keep the identity of a standalone final test separate from file setup.
+// Only compare this key with observed runs. Never execute the extracted text.
+fn check_key(command: &str) -> String {
+    let normalized = crate::tasks::simple_run(command);
+    if let Some((prefix, last)) = command.trim_end().rsplit_once('\n') {
+        let mut lines = prefix.lines();
+        let first = lines.next().unwrap_or("").trim();
+        let header = first.strip_prefix("set -e; ").unwrap_or(first);
+        if let Some((target, delimiter)) = header
+            .strip_prefix("cat > ")
+            .and_then(|h| h.split_once(" << "))
+        {
+            let valid = target
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"._/-".contains(&c));
+            let marker = delimiter.trim_matches('\'');
+            if valid
+                && !marker.is_empty()
+                && marker
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || c == b'_')
+                && delimiter == format!("'{marker}'")
+                && lines.find(|l| *l == marker).is_some()
+                && lines.next().is_none()
+                && [
+                    "python -m unittest",
+                    "python3 -m unittest",
+                    "python -m pytest",
+                    "python3 -m pytest",
+                    "cargo test",
+                    "go test",
+                    "npm test",
+                ]
+                .iter()
+                .any(|start| {
+                    last.strip_prefix(start)
+                        .is_some_and(|suffix| suffix.is_empty() || suffix.starts_with(' '))
+                })
+                && last
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"._/- ".contains(&c))
+            {
+                return last.to_owned();
+            }
+        }
+    }
+    normalized
+}
+
+fn failure_location(report: &str) -> Option<String> {
+    for raw in report.lines().rev().take(200) {
+        let line = raw.trim().trim_start_matches("--> ");
+        let pair = if let Some(py) = line.strip_prefix("File \"") {
+            py.split_once("\", line ")
+        } else {
+            line.split_once(':')
+        };
+        if let Some((path, after)) = pair {
+            let digits = after.split([' ', ':', ',']).next().unwrap_or("");
+            if path.len() <= 180
+                && !path.is_empty()
+                && !path.starts_with('/')
+                && !path.contains("..")
+                && path
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"./_-".contains(&b))
+                && path.contains('.')
+                && digits.parse::<u32>().is_ok_and(|n| n > 0)
+            {
+                return Some(format!("{path}:{digits}"));
+            }
+        }
+    }
+    None
+}
+#[test]
+fn targeted_failure_evidence() {
+    assert_eq!(
+        failure_location("error\n --> src/lib.rs:43:9\nfailed").as_deref(),
+        Some("src/lib.rs:43")
+    );
+    assert_eq!(
+        failure_location("File \"lib/a.py\", line 5, in f").as_deref(),
+        Some("lib/a.py:5")
+    );
+    assert!(failure_location("../../foo.rs:17").is_none());
+    let s = "set -e; cat > a.py << 'PY'\npass\nPY\npython -m unittest";
+    assert_eq!(check_key(s), "python -m unittest");
+    assert_ne!(
+        check_key(&s.replace("pass", "PY\ncd other")),
+        "python -m unittest"
+    );
+    assert_ne!(check_key(&format!("{s} || true")), "python -m unittest");
 }
