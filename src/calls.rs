@@ -107,7 +107,27 @@ fn streamed_read_requires_identical_final_content() {
 }
 
 // Consume the complete envelope. Never search quoted examples or file contents for nested actions.
+#[test]
+fn dangling_delimiter_is_not_a_completed_answer() {
+    assert!(decode(r#"</think>{"action":"run","command":"echo broken"}"#).is_err());
+    assert!(decode("An example of </think> in prose")
+        .unwrap()
+        .is_empty());
+}
 pub fn decode(text: &str) -> Result<VecDeque<String>> {
+    // Route malformed envelopes to the existing bounded format correction.
+    // Do not strip the delimiter and execute the embedded command.
+    if text
+        .trim_start()
+        .strip_prefix("</think>")
+        .is_some_and(|rest| {
+            let rest = rest.trim_start();
+            rest.starts_with('{') && rest.contains("\"action\"")
+        })
+    {
+        anyhow::bail!("Unexpected reasoning delimiter before tool action");
+    }
+
     let mut s = text.trim();
     if let Some((lead, rest)) = s.split_once('\n') {
         let lead = lead.trim().to_ascii_lowercase();
