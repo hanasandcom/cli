@@ -1569,11 +1569,19 @@ pub(crate) fn diagnostics(report: &str) -> String {
         evidence.truncate(6);
         evidence.sort_by_key(|(_, i, _)| *i);
     }
-    evidence
+    let mut detail = evidence
         .into_iter()
         .map(|(_, _, s)| s.chars().take(200).collect::<String>())
         .collect::<Vec<_>>()
-        .join("\n")
+        .join("\n");
+    if !detail.is_empty() {
+        let incident = crate::outcome::incident(report);
+        if !incident.is_empty() {
+            detail.push('\n');
+            detail.push_str(&incident)
+        }
+    }
+    detail
 }
 #[test]
 fn nested_failure_keeps_cause() {

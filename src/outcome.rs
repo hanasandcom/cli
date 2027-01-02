@@ -52,8 +52,9 @@ pub fn context(paths: &[String]) -> String {
 pub fn run(input: &str) -> Result<String> {
     anyhow::ensure!(!crate::remote::active(), "Use a local workspace");
     match input.trim() {
+        s if s.starts_with("incident ") => incident_file(s[9..].trim()),
         "map" => Ok(layout(&crate::project::scan(Path::new(".")))),
-        _ => Ok("Available commands\n/work map".into()),
+        _ => Ok("Available commands\n/work incident LOG\n/work map".into()),
     }
 }
 #[test]
@@ -73,5 +74,87 @@ fn workspace_map_uses_nested_manifests() {
             && data.contains("api/main.go")
             && data.contains("Test files 1")
             && !data.contains("secret")
+    );
+}
+
+pub fn incident(report: &str) -> String {
+    let mut events = Vec::new();
+    for line in report.lines().take(20000) {
+        let Some(ts) = line
+            .split_whitespace()
+            .next()
+            .filter(|t| t.len() <= 36)
+            .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
+        else {
+            continue;
+        };
+        let lower = line.to_ascii_lowercase();
+        let kind = if lower.contains("rollback") {
+            "rollback"
+        } else if lower.contains("out of memory") || lower.contains("oomkill") {
+            "memory exhaustion"
+        } else if lower.contains("connection refused") {
+            "connection refused"
+        } else if lower.contains("502") || lower.contains("503") {
+            "gateway failure"
+        } else if lower.contains("timeout") {
+            "timeout"
+        } else if lower.contains("failed") || lower.contains("error") {
+            "error"
+        } else if lower.contains("deploy") {
+            "deployment"
+        } else if lower.contains("recovered") {
+            "recovery"
+        } else {
+            continue;
+        };
+        events.push((ts, kind));
+    }
+    if events.len() < 2 {
+        return String::new();
+    }
+    events.sort_by_key(|e| e.0);
+    let mut summary = Vec::new();
+    for (ts, kind) in events {
+        if summary.last().is_some_and(|(_, k)| *k == kind) {
+            continue;
+        }
+        summary.push((ts, kind));
+    }
+    let mut output = String::from("Observed log events, correlation only");
+    for (ts, kind) in summary.iter().rev().take(12).rev() {
+        output.push_str(&format!("\n{} {kind}", ts.to_rfc3339()))
+    }
+    output
+}
+fn incident_file(name: &str) -> Result<String> {
+    use std::io::Read;
+    let path = Path::new(name);
+    anyhow::ensure!(
+        path.symlink_metadata()?.is_file()
+            && path.canonicalize()?.starts_with(std::env::current_dir()?),
+        "Choose a workspace log"
+    );
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(2_000_001)
+        .read_to_end(&mut bytes)?;
+    anyhow::ensure!(bytes.len() <= 2_000_000, "Use a log extract under 2 MB");
+    let summary = incident(&String::from_utf8_lossy(&bytes));
+    anyhow::ensure!(
+        !summary.is_empty(),
+        "Need at least two recognized RFC3339 log entries"
+    );
+    Ok(summary)
+}
+#[test]
+fn log_timeline_orders_offsets_without_disclosing_text() {
+    let s = incident(
+        "2026-01-01T12:00:00Z 502 token=abc\n2026-01-01T12:59:00+01:00 deploy password=secret",
+    );
+    assert!(
+        s.find("deployment").unwrap() < s.find("gateway").unwrap()
+            && !s.contains("abc")
+            && !s.contains("secret")
     );
 }

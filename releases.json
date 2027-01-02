@@ -1,4 +1,5 @@
 [
+  ["0.1.265", "Correlate timestamps from deployment, infrastructure and failure logs without exposing raw log contents."],
   ["0.1.264", "Map package boundaries, likely entry points and test locations automatically during investigations."],
   ["0.1.263", "Benchmark completed engineering artifacts, contextual decisions and verified tools with fixed scoring."],
   ["0.1.261", "Fit conservative routing thresholds offline from adjudicated mistakes and reject regressions on held-out tasks."],
