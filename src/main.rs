@@ -219,6 +219,10 @@ fn run() -> Result<()> {
     }
     let mut initial = local.filter(|s| !s.is_empty());
     match args.as_str() {
+        "/saved-apps" => {
+            let (client, _, _, _) = auth::start(false)?;
+            return billing::saved_apps(&client);
+        }
         "/usage" | "/analytics" => {
             let (client, _, _, _) = auth::start(false)?;
             return billing::show(&client, args == "/analytics");
@@ -232,7 +236,7 @@ fn run() -> Result<()> {
             return Ok(());
         }
         "/help" | "--help" | "-h" | "help" => {
-            println!("hanasand -p PROMPT   Run once (signed in)\nhanasand guest -p PROMPT   Run once as guest\nhanasand [prompt]    Start a chat in the current directory\nhanasand offline ollama|llama.cpp MODEL [prompt]   Use local server\nhanasand guest       Try one temporary chat without signing in\nhanasand login       Sign in and start chatting\nhanasand logout      Remove saved login\nhanasand desktop     Install Hanasand Desktop\nhanasand usage       Show plan limits and resets\nhanasand analytics   Show daily usage\nhanasand versions    Show CLI versions and release notes\nhanasand update      Check for CLI updates now\nchat                 Start Hanasand AI\nhanasand chats       Pick an account chat\nhanasand resume N    Resume chat N\nhanasand --continue  Continue the most recent chat\nhanasand agent TASK  Start a local subagent");
+            println!("hanasand saved-apps  List saved apps and open the editor link\nhanasand -p PROMPT   Run once (signed in)\nhanasand guest -p PROMPT   Run once as guest\nhanasand [prompt]    Start a chat in the current directory\nhanasand offline ollama|llama.cpp MODEL [prompt]   Use local server\nhanasand guest       Try one temporary chat without signing in\nhanasand login       Sign in and start chatting\nhanasand logout      Remove saved login\nhanasand desktop     Install Hanasand Desktop\nhanasand usage       Show plan limits and resets\nhanasand analytics   Show daily usage\nhanasand versions    Show CLI versions and release notes\nhanasand update      Check for CLI updates now\nchat                 Start Hanasand AI\nhanasand chats       Pick an account chat\nhanasand resume N    Resume chat N\nhanasand --continue  Continue the most recent chat\nhanasand agent TASK  Start a local subagent");
             return Ok(());
         }
         "/update" | "update" => return update::manual(),
@@ -807,6 +811,14 @@ fn run() -> Result<()> {
                 continue;
             }
             _ => {}
+        }
+        if prompt == "/saved-apps" {
+            if guest || offline::active() {
+                eprintln!("Sign in online to see saved apps.");
+            } else if let Err(error) = billing::saved_apps(&client.borrow()) {
+                eprintln!("{error}");
+            }
+            continue;
         }
         if matches!(prompt.as_str(), "/analytics" | "/usage") && !guest && !offline::active() {
             if let Err(error) = billing::show(&client.borrow(), prompt == "/analytics") {

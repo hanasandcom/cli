@@ -55,3 +55,38 @@ pub fn show(client: &Client, analytics: bool) -> Result<()> {
     println!("https://hanasand.com/subscription?view=analytics");
     Ok(())
 }
+
+#[derive(Deserialize)]
+struct SavedApp {
+    project: String,
+    versions: u64,
+    updated: String,
+}
+
+pub fn saved_apps(client: &Client) -> Result<()> {
+    let apps: Vec<SavedApp> = client
+        .get("https://hanasand.com/api/backend/app-versions")
+        .header("x-personal-preview", "1")
+        .timeout(std::time::Duration::from_secs(15))
+        .send()?
+        .error_for_status()?
+        .json()?;
+    if apps.is_empty() {
+        println!("No saved apps yet. Choose Save to account in the chat workspace.");
+    }
+    for app in apps {
+        let label: String = app
+            .project
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || "_:-".contains(*c))
+            .collect();
+        println!(
+            "{}  {} saved  {}",
+            label,
+            app.versions,
+            app.updated.escape_default()
+        );
+    }
+    println!("Open, edit or publish at https://hanasand.com/setup?goal=build");
+    Ok(())
+}

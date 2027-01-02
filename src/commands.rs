@@ -25,6 +25,7 @@ pub fn route(text: &str) -> String {
         "help" | "--help" | "-h" | "hjelp" | "commands" | "kommandoer" | "show commands"
         | "vis kommandoer" => "/help",
         "usage" => "/usage",
+        "saved-apps" | "saved apps" => "/saved-apps",
         "analytics" => "/analytics",
         "versions" | "--versions" | "versjoner" | "show versions" | "vis versjoner" => "/versions",
         "version" | "--version" | "-v" | "versjon" | "show version" | "vis versjon" => "/version",
