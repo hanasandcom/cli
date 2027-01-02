@@ -19,6 +19,10 @@ pub(super) struct Progress {
     pub invalid: usize,
     pub stage: Option<usize>,
     pub goal: Option<String>,
+    #[serde(default)]
+    pub completed: Option<String>,
+    #[serde(default)]
+    pub checks: std::collections::BTreeSet<String>,
 }
 #[derive(Serialize, Deserialize)]
 struct Snapshot {
@@ -390,6 +394,8 @@ mod tests {
             invalid: 1,
             stage: Some(2),
             goal: Some("verify without publishing".into()),
+            completed: Some("a".repeat(64)),
+            checks: std::collections::BTreeSet::from(["b".repeat(64)]),
         };
         let id = Some("worker".into());
         save(d, &id, 7, &history, progress())?;

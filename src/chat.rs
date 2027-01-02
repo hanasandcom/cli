@@ -1816,7 +1816,7 @@ fn varying_inspections() {
 
 // Keep the identity of a standalone final test separate from file setup.
 // Only compare this key with observed runs. Never execute the extracted text.
-fn check_key(command: &str) -> String {
+pub(crate) fn check_key(command: &str) -> String {
     let normalized = crate::tasks::simple_run(command);
     if let Some((prefix, last)) = command.trim_end().rsplit_once('\n') {
         let mut lines = prefix.lines();

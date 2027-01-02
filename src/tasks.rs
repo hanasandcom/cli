@@ -203,6 +203,8 @@ pub fn worker() -> Result<bool> {
 
  let mut log=if restore{read(&workdir,"log")}else{String::new()};
         let mut queue=std::collections::VecDeque::<String>::new();let mut invalid=progress.invalid;
+let mut completed=progress.completed;
+let mut checks=progress.checks;
 let mut failures=progress.failures;let mut pending=progress.pending;let mut retry=progress.retry;
 for turn in start..=crate::chat::TURN_LIMIT {
  if let Some(step)=steps.get(stage){
@@ -210,7 +212,7 @@ for turn in start..=crate::chat::TURN_LIMIT {
  write(&workdir,"milestone",&stage.to_string())?;
  }
  recovery::save(&workdir,&epoch,turn,&history,recovery::Progress{
- pending,retry,failures,invalid,stage:Some(stage),goal:crate::goal::active().map(|s|s.to_string())
+ pending,retry,failures,invalid,completed:completed.clone(),checks:checks.clone(),stage:Some(stage),goal:crate::goal::active().map(|s|s.to_string())
  })?;
  dashboard::gate(&workdir)?;
             ensure!(!crate::interrupt::cancelled(),"Cancelled");
@@ -226,7 +228,7 @@ let (mut message,_)=crate::live::finish(answer);
  fs::remove_file(inbox)?;
  log.push_str(&format!("› {text}\n"));
  write(&workdir,"log",&log)?;
- crate::goal::steer(&text);history.push(Message::new("user",text));
+ completed=None;crate::goal::steer(&text);history.push(Message::new("user",text));
  continue;
  }
             if message.preview.is_none() && queue.is_empty(){
@@ -238,7 +240,9 @@ let (mut message,_)=crate::live::finish(answer);
  log.push_str(&message.content);log.push('\n');
             write(&workdir,"log",&log)?;
             write(&workdir,"progress",&format!("Turn {turn} · action"))?;
-            if let Some(stall)=stalled(&history,&message.content){
+            let receipt=effect_receipt(&message.content);
+            let already=receipt.is_some() && receipt==completed;
+            if let Some(stall)=already.then_some(Stall::Complete).or_else(||stalled(&history,&message.content)){
  queue.clear(); failures+=1; ensure!(failures<3,"Repeated action");
  history.push(Message::new("user",stall.pivot(failures))); continue;
  }
@@ -258,17 +262,23 @@ let (mut message,_)=crate::live::finish(answer);
  if let Some(next)=steps.get(stage){
  history.push(message);
  history.push(Message::new("user",format!("Continue milestone {}: {next}",stage+1)));
- queue.clear();invalid=0;retry=false;failures=0;continue;
+ completed=None;queue.clear();invalid=0;retry=false;failures=0;continue;
  }
  }
  return Ok(())};
             let result=action.unwrap_or_else(|e|format!("Failed: {e}"));
  let steps=format!("{}{}\n",read(&workdir,"steps"),activity_record(&message.content,&result));
  write(&workdir,"steps",&steps)?;
-            if crate::chat::check_failed(&result){queue.clear();
+            let failed=crate::chat::check_failed(&result);
+            let success=!failed && matches!(result.lines().next(),Some("Success"|"Exit 0"|"Created"|"Edited"|"Deleted"));
+            if receipt.is_some(){completed=if success{receipt}else{None};}
+            if let Some(key)=verification_receipt(&message.content){
+              if failed{checks.insert(key);}else if success{checks.remove(&key);}
+            }
+            if failed{queue.clear();
  pending=true;failures+=1;
  }else if result.starts_with("Success")||result.contains("\nSuccess")||result.starts_with("Exit 0")||result.starts_with("Created")||result.starts_with("Edited")||result.starts_with("Deleted"){
- pending=false;failures=0;retry=false;
+ pending=!checks.is_empty();failures=0;retry=false;
  }
  log.push_str(&result);log.push('\n');
             write(&workdir,"log",&log)?;
@@ -1077,4 +1087,35 @@ mod recovery_tests {
         h.last_mut().unwrap().content.push('!');
         assert!(stalled(&h, READ).is_none());
     }
+}
+
+fn effect_receipt(raw: &str) -> Option<String> {
+    let action = action_json(raw)?;
+    if !matches!(
+        action["action"].as_str(),
+        Some("run" | "create" | "edit" | "delete" | "ship" | "batch" | "delegate")
+    ) {
+        return None;
+    }
+    Some(format!("{:x}", Sha256::digest(action.to_string())))
+}
+fn verification_receipt(raw: &str) -> Option<String> {
+    let action = action_json(raw)?;
+    if action["action"] != "run" {
+        return None;
+    }
+    let cmd = action["command"].as_str()?;
+    if !crate::plan::verification_command(cmd) {
+        return None;
+    }
+    Some(format!("{:x}", Sha256::digest(crate::chat::check_key(cmd))))
+}
+#[test]
+fn normalized_receipts_preserve_scope() {
+    let a = r#"{"action":"run","command":"set -e; cd api; cargo test"}"#;
+    let b = r#"{"action":"run","command":"cd api && cargo test"}"#;
+    assert_eq!(effect_receipt(a), effect_receipt(b));
+    assert!(verification_receipt(a).is_some());
+    assert_ne!(effect_receipt(a), effect_receipt(&b.replace("api", "web")));
+    assert!(effect_receipt(r#"{"action":"read","path":"x"}"#).is_none());
 }
