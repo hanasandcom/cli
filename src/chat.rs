@@ -790,18 +790,15 @@ pub fn coordinated(
             }
         }
         let receipt = crate::tasks::effect_receipt(&message.content);
-        if message.preview.is_none() && receipt.is_some() && receipt == last_success {
-            ensure!(pivots < 2, "Repeated successful action stopped");
-            pivots += 1;
-            queued.clear();
-            history.push(Message::new("user","Local result: This action already succeeded. Use its recorded output. Do not rerun it. Address any outstanding check separately or report the blocker.".into()));
-            save(history)?;
-            continue;
-        }
         if let Some(stall) = message
             .preview
             .is_none()
-            .then(|| crate::tasks::stalled(history, &message.content))
+            .then(|| {
+                crate::tasks::stalled(history, &message.content).or_else(|| {
+                    (receipt.is_some() && receipt == last_success)
+                        .then_some(crate::tasks::Stall::Complete)
+                })
+            })
             .flatten()
         {
             ensure!(pivots < 2, "Repeated actions without progress");
