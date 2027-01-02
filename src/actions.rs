@@ -307,8 +307,53 @@ fn apply(action: Action) -> Result<String> {
             }
         }
         ensure!(!out.is_empty(), "No lines in range");
+        if start.is_none() && count.is_none() && out.contains("[next offset") {
+            out.insert_str(0, &declaration_index(&data));
+        }
         Ok(out)
     }
+}
+
+fn declaration_index(data: &str) -> String {
+    let mut items = Vec::new();
+    for (i, line) in data.lines().enumerate() {
+        if let Some(name) = [
+            "def ",
+            "async def ",
+            "class ",
+            "fn ",
+            "pub fn ",
+            "function ",
+            "export function ",
+        ]
+        .iter()
+        .find_map(|prefix| line.strip_prefix(prefix))
+        {
+            let symbol: String = name
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .take(64)
+                .collect();
+            if !symbol.is_empty() {
+                items.push(format!("{}:{symbol}", i + 1));
+            }
+            if items.len() == 16 {
+                break;
+            }
+        }
+    }
+    if items.is_empty() {
+        return String::new();
+    }
+    format!("[Partial file. Declaration hints only, read relevant offsets before claiming coverage: {}]\n",items.join(", "))
+}
+#[test]
+fn distant_declarations() {
+    let index = declaration_index(&format!(
+        "def first():\n{}def second(x='private'):",
+        "# comment\n".repeat(1200)
+    ));
+    assert!(index.contains("1202:second") && !index.contains("private"));
 }
 
 // Resolve existing directory aliases even for files that have not been created yet.

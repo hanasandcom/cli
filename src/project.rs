@@ -1871,3 +1871,14 @@ fn scoped_memory_transfer() -> Result<()> {
     assert_eq!(merge_notes(&once, notes)?, once);
     Ok(())
 }
+
+pub fn pending_count() -> usize {
+    PROJECT.with(|cell| {
+        cell.borrow().as_ref().map_or(0, |p| {
+            p.recent()
+                .iter()
+                .filter(|(_, s)| s.starts_with("unresolved"))
+                .count()
+        })
+    })
+}

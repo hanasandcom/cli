@@ -528,7 +528,7 @@ dependencies = [
 
 [[package]]
 name = "hanasand"
-version = "0.1.270"
+version = "0.1.271"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

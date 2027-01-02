@@ -52,12 +52,13 @@ pub fn context(paths: &[String]) -> String {
 pub fn run(input: &str) -> Result<String> {
     anyhow::ensure!(!crate::remote::active(), "Use a local workspace");
     match input.trim() {
+        "review"=>review(),
         s if s.starts_with("verify ")=>verify(s[7..].trim()),
         s if s.starts_with("browser ")=>browser(s[8..].trim()),
         s if s.starts_with("incident ") => incident_file(s[9..].trim()),
         "map" => Ok(layout(&crate::project::scan(Path::new(".")))),
         _ => Ok(
-            "Available commands\n/work verify HTTPS_URL EXPECTED_TEXT\n/work browser URL\n/work coordinate API UI -- TASK\n/work incident LOG\n/work map"
+            "Available commands\n/work review\n/work verify HTTPS_URL EXPECTED_TEXT\n/work browser URL\n/work coordinate API UI -- TASK\n/work incident LOG\n/work map"
                 .into(),
         ),
     }
@@ -313,4 +314,43 @@ fn deployment_evidence() {
     assert!(check_response(502, b"release 2", "release 2").is_err());
     assert!(check_response(200, b"release 1", "release 2").is_err());
     assert!(check_response(200, &vec![b'a'; 1_048_577], "a").is_err());
+}
+
+fn review() -> Result<String> {
+    let mut report = Vec::new();
+    for staged in [false, true] {
+        let mut cmd = std::process::Command::new("git");
+        cmd.args([
+            "-c",
+            "core.fsmonitor=false",
+            "--no-optional-locks",
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--check",
+        ]);
+        if staged {
+            cmd.arg("--cached");
+        }
+        let status = cmd.stdout(std::process::Stdio::null()).status()?;
+        let scope = if staged { "staged" } else { "unstaged" };
+        report.push(format!(
+            "{scope} whitespace/conflict check: {}",
+            if status.success() {
+                "passed"
+            } else {
+                "failed or unavailable"
+            }
+        ));
+    }
+    report.push(format!("Unfinished plan: {}", crate::plan::unfinished()));
+    report.push(format!(
+        "Recent unresolved checks (historical): {}",
+        crate::project::pending_count()
+    ));
+    report.push(
+        "Review tracked changes only. Verify requirements and untracked files separately."
+            .to_string(),
+    );
+    Ok(report.join("\n"))
 }

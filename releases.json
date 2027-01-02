@@ -1,4 +1,5 @@
 [
+  ["0.1.271", "Review staged and unstaged changes, outstanding checks and plans, and flag declarations beyond partial reads."],
   ["0.1.270", "Verify HTTPS deployment markers with bounded reads and reject redirects and stale responses."],
   ["0.1.269", "Transfer reviewed pending checks with project memory and deduplicate imports."],
   ["0.1.268", "Recognize verified unittest recovery after strict shell setup without replaying edits."],
