@@ -750,10 +750,12 @@ fn action_json(s: &str) -> Option<serde_json::Value> {
         // Increasing the deadline does not make replaying a completed or
         // indeterminate operation safe.
         value.as_object_mut()?.remove("timeout");
-        // The local run action executes only the command. Model-generated
+        // Keep foreground and background execution distinct. Generated
         // descriptions or IDs must not turn an identical run into a new one.
         if let Some(command) = value["command"].as_str() {
-            return Some(serde_json::json!({"action":"run","command":command}));
+            return Some(
+                serde_json::json!({"action":"run","command":command,"background":value["background"].as_bool().unwrap_or(false)}),
+            );
         }
     }
     Some(value)

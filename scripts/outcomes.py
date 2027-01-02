@@ -13,11 +13,19 @@ def read(folder):
             and set(cases) == set(summary['cases'])
             and all(r['sha256'] == summary['sha256'] and r['suite'] == summary['suite']
                     and type(r['passed']) is bool for r in rows)
-            and summary['passed'] == sum(r['passed'] for r in rows)
-            and set(summary['failed']) == {k for k, r in cases.items() if not r['passed']}
+            and all(r['batch'] == summary['batch'] for r in rows)
+            and summary['passed'] == 10 - len(set(summary['failed']))
+            and len(summary['failed']) == len(set(summary['failed']))
+            and set(summary['failed']) <= cases.keys()
+            and all(r['passed'] and not r['false_success'] and r['requests'] > 0
+                    and r['finished_at'] < 60 for k, r in cases.items() if k not in summary['failed'])
+            and summary['first_tool_ms'] == {k:r.get('first_tool_ms') for k,r in cases.items()
+                                             if k.startswith(('live_status_', 'read_'))}
             and summary['false_successes'] == sum(r['false_success'] for r in rows)):
         raise ValueError('Incomplete or inconsistent ten-case evidence')
-    return summary, cases
+    # The release gate can reject a correct response on latency or other
+    # quality criteria. Preserve its verdict rather than the raw task flag.
+    return summary, {k: dict(r, passed=k not in summary['failed']) for k,r in cases.items()}
 
 
 def compare(before, after):
